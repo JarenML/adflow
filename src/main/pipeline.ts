@@ -257,6 +257,10 @@ export class Pipeline {
     const item = (await this.library()).find((i) => i.id === sourceEpisodeId);
     if (!item) throw new Error('Este episodio ya no está disponible.');
     if (item.episodeId) return this.get(item.episodeId);
+    // Started (or finished) on another computer: it is only consulted here, never created again.
+    if (getSource(item.sourceId).shared && item.status !== 'pendiente') {
+      throw new Error('Este episodio empezó en otro dispositivo: aquí solo puedes consultarlo.');
+    }
     const settings = loadSettings();
     const pb = activePlaybook(settings);
     const root = resolveIn(pb, pb.episodesRoot);

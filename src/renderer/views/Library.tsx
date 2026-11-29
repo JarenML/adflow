@@ -2,7 +2,7 @@
 // Select several pending ones to create them and write their scripts in one batch.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CircleDashed, Eye, Layers, Play, RefreshCw, Search, Wand2 } from 'lucide-react';
+import { CircleDashed, Eye, Layers, MonitorSmartphone, Play, RefreshCw, Search, Wand2 } from 'lucide-react';
 import type { LibraryItem, TeamStatus } from '@shared/types';
 import { TEAM_STATUSES, TEAM_STATUS_LABEL } from '@shared/progress';
 import { api } from '../lib/api';
@@ -57,6 +57,8 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
     api.getSettings().then((s) => setMe(s.episodeSource === 'produccion-redes' ? s.team?.userName : undefined));
   }, []);
   const takenByOther = (i: LibraryItem) => !i.episodeId && !!i.assignee && !!me && i.assignee !== me;
+  /** Yours, already started (or finished) on another computer: it is only consulted here, never created. */
+  const startedElsewhere = (i: LibraryItem) => !i.episodeId && !!me && i.status !== 'pendiente' && !takenByOther(i);
   /** An episode someone else is producing, open read-only (never claimed nor created here). */
   const [watching, setWatching] = useState<string>();
   const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -120,7 +122,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   };
 
   const watched = watching ? items?.find((i) => i.id === watching) : undefined;
-  if (watched) return <WatchView item={watched} onBack={() => setWatching(undefined)} onRefresh={reload} />;
+  if (watched) return <WatchView item={watched} mine={!takenByOther(watched)} onBack={() => setWatching(undefined)} onRefresh={reload} />;
 
   return (
     <div className="mx-auto max-w-[1180px] px-8 py-8">
@@ -228,9 +230,13 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
                   <Button size="sm" variant="ghost" icon={<Eye className="size-3.5" />} title={`Lo lleva ${i.assignee}: solo puedes ver en qué paso va`} onClick={() => setWatching(i.id)}>
                     Ver
                   </Button>
+                ) : startedElsewhere(i) ? (
+                  <Button size="sm" variant="ghost" icon={<MonitorSmartphone className="size-3.5" />} title="Empezó en otro dispositivo: aquí solo puedes consultar en qué paso va" onClick={() => setWatching(i.id)}>
+                    Consultar
+                  </Button>
                 ) : (
                 <Button size="sm" variant={i.episodeId ? 'secondary' : 'ghost'} icon={i.episodeId ? <Play className="size-3.5" /> : <Wand2 className="size-3.5" />} onClick={() => open(i)}>
-                  {i.episodeId ? 'Abrir' : i.status === 'pendiente' ? 'Preparar' : 'Traer a AdFlow'}
+                  {i.episodeId ? 'Abrir' : 'Preparar'}
                 </Button>
                 )}
               </motion.div>
