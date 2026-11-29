@@ -193,8 +193,8 @@ export class Pipeline {
     }
     let e = local;
     if (e.publication) e = this.update(e.id, (x) => (x.publication = undefined));
-    if (remote.status === 'terminado' && !e.delivered && e.steps.prep.status === 'approved') {
-      return this.update(e.id, (x) => (x.delivered = { at: now() }));
+    if (remote.status === 'terminado' && (!e.delivered || e.steps.publish.status !== 'approved') && e.steps.prep.status === 'approved') {
+      return this.markDelivered(e.id, e.delivered?.version);
     }
     const mine = toTeamStatus(e);
     if (e.source && (mine.status !== remote.status || (mine.status === 'en_produccion' && mine.step !== remote.step))) {
