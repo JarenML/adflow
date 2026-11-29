@@ -15,6 +15,7 @@ import type {
   Publication,
   RenderReport,
   Settings,
+  SourceEpisode,
   QueueSnapshot,
   StepId,
 } from '@shared/types';
@@ -172,10 +173,35 @@ export class Pipeline {
         locals.find((e) => e.source?.id !== src.id && e.caseNumber === i.caseNumber && e.title === i.title);
       // The link follows the active source, so its progress is reported there.
       if (local && (local.source?.id !== src.id || local.source.episodeId !== i.id)) this.update(local.id, (x) => (x.source = { id: src.id, episodeId: i.id }));
-      const progress = local ? toTeamStatus(local) : undefined;
+      const synced = local && src.shared ? this.syncWithSource(local, i) : local;
+      const progress = synced ? toTeamStatus(synced) : undefined;
       const status = i.status === 'publicado' ? 'publicado' : (progress?.status ?? i.status);
       return { ...i, sourceId: src.id, episodeId: local?.id, progress, status, publication: local?.publication ?? i.publication };
     });
+  }
+
+  /**
+   * Keeps this computer and the team panel in step: Publicado is marked in the panel and read back here;
+   * the panel's Terminado means the final video is in the bucket (uploaded maybe before this computer
+   * knew it); anything else that differs is reported again (a report that failed once, e.g. a render
+   * that broke and was fixed later, is never resent by itself because the local status did not change).
+   */
+  private syncWithSource(local: EpisodeState, remote: SourceEpisode): EpisodeState {
+    if (remote.status === 'publicado' && remote.publication) {
+      const same = JSON.stringify(local.publication ?? null) === JSON.stringify(remote.publication);
+      return same ? local : this.update(local.id, (x) => (x.publication = remote.publication));
+    }
+    let e = local;
+    if (e.publication) e = this.update(e.id, (x) => (x.publication = undefined));
+    if (remote.status === 'terminado' && !e.delivered && e.steps.prep.status === 'approved') {
+      return this.update(e.id, (x) => (x.delivered = { at: now() }));
+    }
+    const mine = toTeamStatus(e);
+    if (e.source && (mine.status !== remote.status || (mine.status === 'en_produccion' && mine.step !== remote.step))) {
+      const settings = loadSettings();
+      getSource(e.source.id).report(activePlaybook(settings), e.source.episodeId, mine, settings.userName).catch(() => {});
+    }
+    return e;
   }
 
   private relFolder(e: EpisodeState): string {
@@ -442,13 +468,22 @@ export class Pipeline {
     return source ? getSource(source.id).brief(pb, source.episodeId) : '';
   }
 
-  /** The short reference every step gets; Publicación also gets the data of the ad's link. */
+  /** The short reference every step gets; Entrega also gets the data of the ad's link. */
   private async briefFor(id: string, step: StepId): Promise<string> {
     const e = this.get(id);
     const raw = await this.brief(id).catch(() => '');
     const ep = { title: e.title, businessType: e.businessType, solution: e.solution };
     const ref = scriptReference(raw, ep);
     return step === 'publish' ? [ref, adReference(raw, ep)].join('\n\n') : ref;
+  }
+
+  /** «Subir video final» worked: the video is in the team's bucket, so the episode is Terminado. */
+  markDelivered(id: string, version?: number): EpisodeState {
+    return this.update(id, (e) => {
+      e.delivered = { version, at: now() };
+      e.steps.publish = { ...e.steps.publish, status: 'approved', updatedAt: now(), error: undefined };
+      e.current = 'publish';
+    });
   }
 
   private markPublished(id: string, publication: Publication): EpisodeState {

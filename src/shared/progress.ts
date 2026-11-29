@@ -15,13 +15,22 @@ export const TEAM_STATUS_LABEL: Record<TeamStatus, string> = {
 export const TEAM_STATUS_HINT: Record<TeamStatus, string> = {
   pendiente: 'Sin iniciar',
   en_produccion: 'En proceso por el equipo',
-  terminado: 'Video final aprobado, pendiente de publicación',
+  terminado: 'Video final subido, pendiente de publicación',
   publicado: 'Publicado en redes',
 };
 
-export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'publication'>): TeamProgress {
+/**
+ * Publicado is marked in the panel (robles.ai) and read back into the episode; Terminado means the final
+ * video is uploaded («Subir video final» in Entrega); with the render approved but not uploaded yet it
+ * is still En proceso · Entrega.
+ */
+export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'publication' | 'delivered'>): TeamProgress {
   if (e.publication) return { status: 'publicado', step: 'publish', publication: e.publication };
-  if (e.steps.render.status === 'approved') return { status: 'terminado', step: 'publish' };
+  if (e.delivered) return { status: 'terminado', step: 'publish' };
+  if (e.steps.render.status === 'approved') {
+    const st = e.steps.publish.status;
+    return { status: 'en_produccion', step: 'publish', waitingForYou: st === 'review', error: st === 'error' };
+  }
   const step = e.current;
   const st = e.steps[step]?.status;
   // Preparación is for reading what the episode is about: it is still pending (though already taken by
@@ -48,8 +57,8 @@ export function describeProgress(p: TeamProgress): string {
 export function watchSteps(status: TeamStatus, step?: StepId): EpisodeState['steps'] {
   const at = status === 'pendiente' ? -1 : status === 'en_produccion' ? Math.max(0, STEP_IDS.indexOf(step ?? 'prep')) : STEP_IDS.length - 1;
   const statusOf = (i: number): StepStatus => {
-    if (status === 'publicado' || i < at) return 'approved';
-    if (i === at) return status === 'terminado' ? 'ready' : 'working';
+    if (status === 'publicado' || status === 'terminado' || i < at) return 'approved';
+    if (i === at) return 'working';
     return 'locked';
   };
   return Object.fromEntries(STEP_IDS.map((id, i) => [id, { status: statusOf(i) }])) as EpisodeState['steps'];

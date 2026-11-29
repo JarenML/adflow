@@ -188,13 +188,16 @@ function registerIpc() {
     const feed = pipeline.feedVideo(id);
     const files = [{ path: path.join(dir, video.file), format: '9x16' as const }, ...(feed ? [{ path: path.join(dir, feed.file), format: '4x5' as const }] : [])];
     let last = 0;
-    return uploadFinalVideo(remote, files, (sent, total) => {
+    const videos = await uploadFinalVideo(remote, files, (sent, total) => {
       // About 4 updates per second is plenty for a progress bar.
       if (sent === total || Date.now() - last > 250) {
         last = Date.now();
         broadcast('videoUpload', { episodeId: id, sent, total });
       }
     });
+    // The video is in the bucket: the episode is Terminado (the panel marks it too).
+    pipeline.markDelivered(id, videos[0]?.version);
+    return videos;
   });
   handle('renderReport', (id: string) => pipeline.renderReport(id));
   handle('library', () => pipeline.library());

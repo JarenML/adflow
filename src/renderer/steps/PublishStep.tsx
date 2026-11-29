@@ -1,14 +1,13 @@
-// Publication: the final video, the ad text and link Claude writes, and where it was published.
-// Marking it published moves the episode to «Publicado» for the whole team.
+// Entrega: the final video («Subir video final» makes the episode Terminado) and the ad text and link
+// Claude writes. Publicado is marked by the team in the panel (robles.ai), not here.
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CloudUpload, Copy, ExternalLink, FolderOpen, Megaphone, RotateCcw, Send, Wand2 } from 'lucide-react';
+import { Check, CloudUpload, Copy, FolderOpen, Megaphone, RotateCcw, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, uploadedAs, versionsOf, type FinalVideoUploads } from '@shared/finalVideo';
 import { api, useLive } from '../lib/api';
-import { Button, Card, cx, Empty, Field, inputCls, SectionTitle, Select, TeamStatusPill } from '../components/ui';
+import { Button, Card, cx, Empty, SectionTitle, TeamStatusPill } from '../components/ui';
 import { toTeamStatus } from '@shared/progress';
 
-const NETWORKS = ['Meta Ads', 'Instagram', 'Facebook', 'TikTok', 'YouTube Shorts', 'LinkedIn'];
 
 /** Splits anuncio.md into its "# Section" blocks. */
 function sections(md: string): Record<string, string> {
@@ -136,20 +135,8 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
   const shown = showFeed && feed ? feed : video;
   const ad = useMemo(() => sections(copy ?? ''), [copy]);
   const st = episode.steps.publish.status;
+  // Publicado is marked by the team in the panel (robles.ai); here it is only shown.
   const pub = episode.publication;
-  const [network, setNetwork] = useState(NETWORKS[0]);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    if (pub) {
-      setNetwork(pub.network);
-      setDate(pub.date);
-      setUrl(pub.url ?? '');
-    }
-  }, [pub]);
-
-  const markPublished = () =>
-    api.act(episode.id, { step: 'publish', type: 'markPublished', publication: { network, date, url: url.trim() || undefined, utmContent: ad['utm_content'] || undefined } });
 
   return (
     <div className="space-y-5">
@@ -235,43 +222,6 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
             </Card>
           )}
 
-          <Card className="p-5">
-            <SectionTitle title="Dónde se publicó" hint="Al marcarlo, el episodio aparecerá como «Publicado» para todo el equipo." />
-            <div className="grid grid-cols-[1fr_160px] gap-4">
-              <Field label="Red">
-                <Select value={network} onChange={setNetwork} options={NETWORKS.map((n) => ({ value: n, label: n }))} />
-              </Field>
-              <Field label="Fecha">
-                <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
-              </Field>
-            </div>
-            <div className="mt-4">
-              <Field label="Enlace del post o del anuncio (opcional)">
-                <input className={inputCls} placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
-              </Field>
-            </div>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              {pub?.url && (
-                <Button size="sm" variant="ghost" icon={<ExternalLink className="size-3.5" />} onClick={() => api.openPath(pub.url!)}>
-                  Ver publicación
-                </Button>
-              )}
-              {pub ? (
-                <>
-                  <Button size="sm" variant="ghost" onClick={() => api.act(episode.id, { step: 'publish', type: 'unpublish' })}>
-                    Quitar publicado
-                  </Button>
-                  <Button size="sm" icon={<Check className="size-3.5" />} onClick={markPublished}>
-                    Guardar cambios
-                  </Button>
-                </>
-              ) : (
-                <Button variant="primary" icon={<Send className="size-4" />} disabled={!date} onClick={markPublished}>
-                  Marcar como publicado
-                </Button>
-              )}
-            </div>
-          </Card>
         </div>
       </div>
     </div>

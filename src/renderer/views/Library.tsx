@@ -230,7 +230,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
                   </Button>
                 ) : (
                 <Button size="sm" variant={i.episodeId ? 'secondary' : 'ghost'} icon={i.episodeId ? <Play className="size-3.5" /> : <Wand2 className="size-3.5" />} onClick={() => open(i)}>
-                  {i.episodeId ? 'Abrir' : i.status === 'pendiente' ? 'Crear' : 'Traer a AdFlow'}
+                  {i.episodeId ? 'Abrir' : i.status === 'pendiente' ? 'Preparar' : 'Traer a AdFlow'}
                 </Button>
                 )}
               </motion.div>

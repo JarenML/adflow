@@ -99,7 +99,7 @@ cómodamente en ese tiempo (unas 8–10 palabras). Si un momento necesita más, 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
 anteriores en la carpeta de episodios, reutiliza sus personajes. La frase, las etiquetas y el enlace
-del anuncio no van en el video (se escriben en Publicación).
+del anuncio no van en el video (se escriben en Entrega).
 
 ${SCENE_FORMAT}`;
 }

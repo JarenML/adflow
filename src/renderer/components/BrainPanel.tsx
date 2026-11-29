@@ -149,7 +149,7 @@ export function BrainPanel({
             className={cx(inputCls, 'min-h-[76px] resize-none pr-11 text-[13px]')}
             placeholder={
               !canChat
-                ? 'El chat está disponible en Guion, Imágenes, Videos, Render final y Publicación.'
+                ? 'El chat está disponible en Guion, Imágenes, Videos, Render final y Entrega.'
                 : !hasOutput
                   ? 'Genera este paso para usar el chat.'
                   : step === 'publish'

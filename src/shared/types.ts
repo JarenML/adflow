@@ -7,7 +7,7 @@ export const STEPS = [
   { id: 'videos', label: 'Videos', hint: 'Clips del gancho y los diálogos' },
   { id: 'voice', label: 'Voz del narrador', hint: 'Voz, tomas y narración completa' },
   { id: 'render', label: 'Render final', hint: 'Montaje, mezcla y control de calidad' },
-  { id: 'publish', label: 'Publicación', hint: 'Texto del anuncio, enlace y dónde se publicó' },
+  { id: 'publish', label: 'Entrega', hint: 'Subir el video final y el texto del anuncio' },
 ] as const;
 
 export type StepId = (typeof STEPS)[number]['id'];
@@ -94,6 +94,11 @@ export interface TeamProgress {
 
 export interface EpisodeState {
   id: string;
+  /**
+   * The final video is in the team's bucket (owner's decision, Nov 2026: that is what Terminado means).
+   * Set when «Subir video final» succeeds, or read back from the panel.
+   */
+  delivered?: { version?: number; at: string };
   playbookId: string;
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
