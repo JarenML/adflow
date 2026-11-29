@@ -58,6 +58,26 @@ export interface ClaudeUsage {
   samples: number;
 }
 
+/** Codex subscription limits, read from the latest Codex session log on this computer. */
+export interface CodexUsage {
+  /** false = no Codex session with limits on this computer yet. */
+  found: boolean;
+  fiveHour?: LimitWindow;
+  sevenDay?: LimitWindow;
+  /** When they were read: asked to Codex now (live) or written by its last session here (log). */
+  at?: string;
+  source?: 'live' | 'log';
+  /** The subscription plan, when Codex says it (live reads). */
+  plan?: string;
+}
+
+/** The team this AdFlow works for, as set in the team admin (name and logo). */
+export interface TeamIdentity {
+  name: string;
+  /** data: URL of the logo, or null. */
+  logo: string | null;
+}
+
 export interface AppInfo extends UpdateState {
   version: string;
   /** False when running from source (npm run dev): the patch number is only set by the release workflow. */
@@ -147,6 +167,12 @@ export interface AdflowApi {
   claudeUsage(): Promise<ClaudeUsage>;
   /** Reads the limits now from Anthropic (no usage spent); a minimal Claude request only if the sign-in must be renewed. */
   refreshClaudeUsage(): Promise<ClaudeUsage>;
+  /** The Codex account's limits, from its latest session log (no usage spent). */
+  codexUsage(): Promise<CodexUsage>;
+  /** Asks Codex now for the account's real limits (no usage spent). */
+  refreshCodexUsage(): Promise<CodexUsage>;
+  /** The team of the connected admin panel (null when not working with a team panel). */
+  teamIdentity(): Promise<TeamIdentity | null>;
 
   on(channel: 'episode', cb: (e: EpisodeState) => void): () => void;
   on(channel: 'activity', cb: (a: ActivityEvent) => void): () => void;
@@ -207,4 +233,7 @@ export const API_METHODS = [
   'downloadUpdate',
   'claudeUsage',
   'refreshClaudeUsage',
+  'codexUsage',
+  'refreshCodexUsage',
+  'teamIdentity',
 ] as const;

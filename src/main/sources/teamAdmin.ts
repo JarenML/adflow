@@ -10,6 +10,7 @@ import { stepLabel } from '@shared/progress';
 import { videoContentType, type RemoteVideo, type VideoFormat } from '@shared/finalVideo';
 import { getDataDir, loadSettings, writeJson } from '../store';
 import type { EpisodeSource } from './types';
+import type { TeamIdentity } from '@shared/api';
 
 /** What the admin returns for an episode (shared/socialProduction.ts in robles.ai). */
 interface RemoteEpisode {
@@ -342,3 +343,53 @@ export const teamAdminSource: EpisodeSource = {
     }
   },
 };
+
+// ── Team identity ─────────────────────────────────────────────────────────────────────────────
+// The team this AdFlow works for: name and logo set in the admin (Producción de redes → Equipo), so
+// connecting to another team's panel shows that team. Kept on disk to show it offline too.
+
+interface CachedTeam extends TeamIdentity {
+  url: string;
+  logoUpdatedAt: string | null;
+}
+
+const teamFile = () => path.join(getDataDir(), 'team-identity.json');
+
+function readCachedTeam(): CachedTeam | null {
+  try {
+    return JSON.parse(fs.readFileSync(teamFile(), 'utf8')) as CachedTeam;
+  } catch {
+    return null;
+  }
+}
+
+/** The last team read from this panel (null for another panel or never read). */
+export function cachedTeam(): TeamIdentity | null {
+  const c = readCachedTeam();
+  try {
+    return c && c.url === baseUrl() ? { name: c.name, logo: c.logo } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the team from the panel; the logo is downloaded again only when it changed. */
+export async function fetchTeamIdentity(): Promise<TeamIdentity> {
+  const team = await api<{ name: string; logo: { contentType: string; updatedAt: string | null } }>('/team');
+  const url = baseUrl();
+  const cache = readCachedTeam();
+  let logo = cache && cache.url === url && cache.logoUpdatedAt === team.logo.updatedAt ? cache.logo : null;
+  if (!logo) {
+    try {
+      const res = await fetch(`${url}/api/adflow/team/logo`, { headers: { Authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(15_000) });
+      if (res.ok) {
+        const type = (res.headers.get('content-type') ?? team.logo.contentType).split(';')[0].trim();
+        logo = `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`;
+      }
+    } catch {
+      logo = cache && cache.url === url ? cache.logo : null;
+    }
+  }
+  writeJson(teamFile(), { url, name: team.name, logo, logoUpdatedAt: team.logo.updatedAt } satisfies CachedTeam);
+  return { name: team.name, logo };
+}

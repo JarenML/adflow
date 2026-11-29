@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { BriefcaseBusiness, Library, Settings as SettingsIcon, WandSparkles } from 'lucide-react';
 import type { AppInfo } from '@shared/api';
 import type { Settings, StepId } from '@shared/types';
-import { api, useClaudeUsage, useQueue } from './lib/api';
+import { api, useQueue, useTeamIdentity } from './lib/api';
 import { cx, Logo } from './components/ui';
-import { LimitBars } from './components/ClaudeUsage';
+import { TeamCard } from './components/TeamCard';
 import { Dashboard } from './views/Dashboard';
 import { CreateView } from './views/CreateView';
 import { LibraryView } from './views/Library';
@@ -31,9 +31,8 @@ export default function App() {
   const [route, setRoute] = useState<Route>(initialRoute);
   const [settings, setSettings] = useState<Settings>();
   const q = useQueue();
-  const claudeUsage = useClaudeUsage();
+  const team = useTeamIdentity();
   const running = q ? Object.values(q.lanes).reduce((a, l) => a + l.running, 0) : 0;
-  const waiting = q ? Object.values(q.lanes).reduce((a, l) => a + l.waiting, 0) : 0;
   useEffect(() => {
     api.getSettings().then(setSettings);
   }, [route.view]);
@@ -98,19 +97,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <div className="m-3 rounded-xl border border-line bg-panel-2/50 p-3">
-          <div className="flex items-center gap-2 text-[12px]">
-            <span className={cx('size-2 rounded-full', running ? 'animate-pulse bg-brand-2' : 'bg-faint')} />
-            <span className="text-mute">{running ? `${running} en curso` : 'Sin tareas'}</span>
-            {waiting > 0 && <span className="text-faint">· {waiting} en cola</span>}
-          </div>
-          {pb && <p className="mt-2 truncate text-[11px] text-faint" title={pb.rootDir}>{pb.name}</p>}
-          {(claudeUsage?.fiveHour || claudeUsage?.refreshing) && (
-            <div className="mt-3 border-t border-line pt-3">
-              <LimitBars usage={claudeUsage} />
-            </div>
-          )}
-        </div>
+        <TeamCard team={team} fallbackName={pb?.name} />
       </aside>
 
       <main className="min-w-0 flex-1 overflow-hidden">

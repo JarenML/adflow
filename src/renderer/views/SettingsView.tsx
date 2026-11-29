@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
 import { MAX_RENDERS } from '@shared/types';
 import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
-import { api } from '../lib/api';
+import type { CodexUsage } from '@shared/api';
+import { api, useClaudeUsage, useCodexUsage } from '../lib/api';
+import { CodexBars, LimitBars } from '../components/ClaudeUsage';
 import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
 import { billingTag, planTag, providerLabel } from '../steps/PrepStep';
 import { AboutTab } from './AboutTab';
@@ -362,6 +364,8 @@ export function SettingsView() {
                       </div>
                       <p className="mt-1 text-[11.5px] text-faint">{p.description}</p>
                       {!p.implemented && <p className="mt-1.5 text-[11px] text-mute">Próximamente</p>}
+                      {p.id === 'claude-cli' && <ClaudeUsageBox />}
+                      {p.id === 'codex-cli' && <CodexUsageBox />}
                     </div>
                   ))}
                 </div>
@@ -548,5 +552,72 @@ function SecretRow({ name, label, isSet, onSaved }: { name: string; label: strin
         )}
       </div>
     </div>
+  );
+}
+
+/** Usage of the subscription agents, folded inside their cards in «Proveedores disponibles». */
+function UsageBox({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3 border-t border-line pt-2.5">
+      <button className="no-drag flex w-full items-center justify-between gap-2 text-left" onClick={() => setOpen((x) => !x)} aria-expanded={open}>
+        <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-mute">
+          <Gauge className="size-3.5" /> Uso de la suscripción
+        </span>
+        <ChevronDown className={cx('size-3.5 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
+      </button>
+      {/* Mounted only while open: the usage is read when it is looked at. */}
+      {open && <div className="mt-2.5">{children}</div>}
+    </div>
+  );
+}
+
+function ClaudeUsageView() {
+  const usage = useClaudeUsage();
+  return usage?.fiveHour || usage?.refreshing ? (
+    <LimitBars usage={usage} />
+  ) : (
+    <div className="flex items-center justify-between gap-2">
+      <p className="text-[11px] text-faint">Todavía no se leyó el uso de esta cuenta.</p>
+      <button onClick={() => void api.refreshClaudeUsage()} className="no-drag flex shrink-0 items-center gap-1 text-[11px] text-mute hover:text-ink">
+        <RefreshCw className="size-3" /> Actualizar
+      </button>
+    </div>
+  );
+}
+
+function CodexUsageView() {
+  const logged = useCodexUsage();
+  const [live, setLive] = useState<CodexUsage>();
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string>();
+  const refresh = () => {
+    setRefreshing(true);
+    setError(undefined);
+    api
+      .refreshCodexUsage()
+      .then(setLive)
+      .catch((err) => setError(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
+      .finally(() => setRefreshing(false));
+  };
+  // Opening it asks Codex for the current usage once.
+  useEffect(refresh, []);
+  const usage = live && (!logged?.at || Date.parse(live.at ?? '') >= Date.parse(logged.at)) ? live : logged;
+  return <CodexBars usage={usage} refreshing={refreshing} error={error} onRefresh={refresh} />;
+}
+
+function ClaudeUsageBox() {
+  return (
+    <UsageBox>
+      <ClaudeUsageView />
+    </UsageBox>
+  );
+}
+
+function CodexUsageBox() {
+  return (
+    <UsageBox>
+      <CodexUsageView />
+    </UsageBox>
   );
 }

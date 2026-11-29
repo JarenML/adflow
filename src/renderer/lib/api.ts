@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AdflowApi, ClaudeUsage } from '@shared/api';
+import type { AdflowApi, ClaudeUsage, CodexUsage, TeamIdentity } from '@shared/api';
 import type { ActivityEvent, EpisodeState, QueueSnapshot } from '@shared/types';
 
 declare global {
@@ -48,6 +48,34 @@ export function useClaudeUsage(): ClaudeUsage | undefined {
   useEffect(() => {
     api.claudeUsage().then(setU);
     return api.on('claudeUsage', setU);
+  }, []);
+  return u;
+}
+
+/** The team of the connected panel (name and logo), read now and every 10 minutes. */
+export function useTeamIdentity(): TeamIdentity | null | undefined {
+  const [team, setTeam] = useState<TeamIdentity | null>();
+  useEffect(() => {
+    const read = () => void api.teamIdentity().then(setTeam).catch(() => {});
+    read();
+    const timer = setInterval(read, 10 * 60_000);
+    window.addEventListener('focus', read);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', read);
+    };
+  }, []);
+  return team;
+}
+
+/** The Codex account's limits, read every minute while shown (Codex writes them as it runs). */
+export function useCodexUsage(): CodexUsage | undefined {
+  const [u, setU] = useState<CodexUsage>();
+  useEffect(() => {
+    const read = () => void api.codexUsage().then(setU).catch(() => {});
+    read();
+    const timer = setInterval(read, 60_000);
+    return () => clearInterval(timer);
   }, []);
   return u;
 }

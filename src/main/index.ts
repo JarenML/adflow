@@ -10,7 +10,8 @@ import { runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { checkTeamConnection, listFinalVideos, TEAM_TOKEN_SECRET, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, fetchTeamIdentity, listFinalVideos, TEAM_TOKEN_SECRET, uploadFinalVideo } from './sources/teamAdmin';
+import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
 import { getSecrets, secretStatus, setSecret } from './secrets';
@@ -248,6 +249,13 @@ function registerIpc() {
   handle('checkForUpdates', () => checkForUpdates());
   handle('downloadUpdate', () => downloadUpdate());
   handle('claudeUsage', () => claudeUsage());
+  handle('codexUsage', () => codexUsage());
+  handle('refreshCodexUsage', () => refreshCodexUsage());
+  // The team of the connected panel; offline, the last one read from it.
+  handle('teamIdentity', async () => {
+    if (loadSettings().episodeSource !== 'produccion-redes') return null;
+    return fetchTeamIdentity().catch(() => cachedTeam());
+  });
   handle('refreshClaudeUsage', () => refreshClaudeUsage());
   handle('defaults', (cap) => loadSettings().defaults[cap as keyof ReturnType<typeof loadSettings>['defaults']]);
 }
