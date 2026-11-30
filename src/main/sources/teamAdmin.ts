@@ -3,11 +3,14 @@
 // taking an episode assigns it, and every change of status is reported. Reports that cannot be sent
 // (no connection) wait in an outbox and go out with the next call.
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
 import type { Playbook, SourceEpisode, StepId, TeamProgress, TeamStatus } from '@shared/types';
 import { stepLabel } from '@shared/progress';
+import { videoContentType, type RemoteVideo, type VideoFormat } from '@shared/finalVideo';
 import { getDataDir, loadSettings, writeJson } from '../store';
 import type { EpisodeSource } from './types';
+import type { TeamIdentity } from '@shared/api';
 
 /** What the admin returns for an episode (shared/socialProduction.ts in robles.ai). */
 interface RemoteEpisode {
@@ -50,7 +53,7 @@ function token(): string {
 
 function baseUrl(): string {
   const url = process.env.ADFLOW_TEAM_URL || loadSettings().team.url;
-  if (!url) throw new Error('Falta la dirección del admin en Ajustes → Fuente de episodios.');
+  if (!url) throw new Error('Falta la dirección del panel de administración en Ajustes → Playbook.');
   return url.replace(/\/+$/, '');
 }
 
@@ -66,7 +69,7 @@ export class TeamApiError extends Error {
 
 async function api<T>(route: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const t = token();
-  if (!t) throw new TeamApiError('Falta el token de AdFlow: généralo en el admin (Producción de redes → Conectar AdFlow).', 401);
+  if (!t) throw new TeamApiError('Falta el token de AdFlow. Genéralo en el panel de administración (Producción de redes → Conectar AdFlow).', 401);
   let res: Response;
   try {
     res = await fetch(`${baseUrl()}/api/adflow${route}`, {
@@ -76,24 +79,104 @@ async function api<T>(route: string, init: { method?: string; body?: unknown } =
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
-    throw new TeamApiError(`No se pudo conectar con el admin (${baseUrl()}): ${String((err as Error).message ?? err)}`, 0);
+    throw new TeamApiError(`No se pudo conectar con el panel de administración (${baseUrl()}): ${String((err as Error).message ?? err)}`, 0);
   }
   const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; by?: string };
   if (!res.ok) {
     const msg =
       json.code === 'social_episode_taken'
-        ? `Este episodio ya lo tiene ${json.by ?? 'otra persona'}.`
+        ? `Este episodio ya está asignado a ${json.by ?? 'otra persona'}.`
         : json.code === 'adflow_unauthorized'
           ? 'El token de AdFlow no es válido o fue revocado.'
           : json.code === 'adflow_forbidden'
             ? 'Tu usuario no tiene acceso a Producción de redes.'
-            : (json.error ?? `El admin respondió ${res.status}`);
+            : json.code && VIDEO_ERRORS[json.code]
+              ? VIDEO_ERRORS[json.code]
+              : (json.error ?? `El panel de administración respondió con el código ${res.status}.`);
     throw new TeamApiError(msg, res.status, json.code);
   }
   return json as T;
 }
 
 const remoteId = (episodeId: string) => Number(episodeId.replace(/^team:/, ''));
+
+/** What the admin answers when a final video cannot be uploaded (codes of robles.ai's socialRoutes). */
+const VIDEO_ERRORS: Record<string, string> = {
+  social_video_storage_off: 'El panel de administración todavía no tiene configurado el almacenamiento de videos.',
+  social_video_too_big: 'El video es demasiado grande para subirlo.',
+  social_video_bad_type: 'Solo se pueden subir videos MP4, MOV o WebM.',
+  social_video_bad_key: 'El panel de administración no reconoció la subida.',
+  social_video_missing: 'El archivo no llegó al almacenamiento. Vuelve a intentarlo.',
+  social_video_storage_error: 'Google Cloud Storage no respondió. Vuelve a intentarlo.',
+};
+
+// ── Final video («Subir video final») ────────────────────────────────────────────────────────
+
+/** The versions of the final video the admin keeps, and whether it has a bucket. */
+export function listFinalVideos(episodeId: string) {
+  return api<{ videos: RemoteVideo[]; storage: boolean }>(`/episodes/${remoteId(episodeId)}/videos`);
+}
+
+/** PUTs the file to the signed URL, reporting bytes sent. Content-Length is set, as the URL expects. */
+function putFile(url: string, file: string, contentType: string, size: number, onProgress: (sent: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = https.request(url, { method: 'PUT', headers: { 'Content-Type': contentType, 'Content-Length': size }, timeout: 120_000 }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () =>
+        res.statusCode && res.statusCode < 300
+          ? resolve()
+          : reject(new TeamApiError(`El almacenamiento rechazó el video (${res.statusCode}). ${/<Message>([^<]+)/.exec(body)?.[1] ?? ''}`.trim(), res.statusCode ?? 0)),
+      );
+    });
+    req.on('timeout', () => req.destroy(new Error('la conexión se quedó sin respuesta')));
+    req.on('error', (err) => reject(new TeamApiError(`Se cortó la subida del video: ${err.message}`, 0)));
+    let sent = 0;
+    const stream = fs.createReadStream(file);
+    stream.on('data', (chunk) => {
+      sent += chunk.length;
+      onProgress(sent);
+    });
+    stream.on('error', (err) => req.destroy(err));
+    stream.pipe(req);
+  });
+}
+
+/**
+ * Uploads the final video in every format it has (9:16 and 4:5) as one version: asks the admin for a
+ * signed URL per file (one file, a few minutes), sends each straight to the bucket and tells the admin
+ * they are there, which records them together as the current version.
+ */
+export async function uploadFinalVideo(
+  episodeId: string,
+  files: { path: string; format: VideoFormat }[],
+  onProgress: (sent: number, total: number) => void,
+): Promise<RemoteVideo[]> {
+  const list = files.map((f) => {
+    const contentType = videoContentType(f.path);
+    if (!contentType) throw new TeamApiError(VIDEO_ERRORS.social_video_bad_type, 400, 'social_video_bad_type');
+    return { ...f, contentType, size: fs.statSync(f.path).size };
+  });
+  const total = list.reduce((n, f) => n + f.size, 0);
+  const id = remoteId(episodeId);
+  const target = await api<{ uploads: { format: VideoFormat; uploadUrl: string; objectKey: string; contentType: string }[] }>(`/episodes/${id}/video/upload-url`, {
+    method: 'POST',
+    body: { files: list.map((f) => ({ format: f.format, size: f.size, contentType: f.contentType })) },
+  });
+  onProgress(0, total);
+  let done = 0;
+  for (const f of list) {
+    const u = target.uploads.find((x) => x.format === f.format);
+    if (!u) throw new TeamApiError('El panel de administración no devolvió dónde subir el video.', 500);
+    await putFile(u.uploadUrl, f.path, u.contentType, f.size, (sent) => onProgress(done + sent, total));
+    done += f.size;
+  }
+  const r = await api<{ videos: RemoteVideo[] }>(`/episodes/${id}/video/complete`, {
+    method: 'POST',
+    body: { objects: list.map((f) => ({ objectKey: target.uploads.find((x) => x.format === f.format)!.objectKey, fileName: path.basename(f.path) })) },
+  });
+  return r.videos;
+}
 
 export const fetchPlaybookManifest = () => api<PlaybookManifest>('/playbook');
 
@@ -108,7 +191,7 @@ export async function fetchPlaybookFile(rel: string): Promise<Buffer> {
   } catch (err) {
     throw new TeamApiError(`No se pudo descargar ${rel}: ${String((err as Error).message ?? err)}`, 0);
   }
-  if (!res.ok) throw new TeamApiError(`El admin no entregó ${rel} (${res.status})`, res.status);
+  if (!res.ok) throw new TeamApiError(`El panel de administración no devolvió ${rel} (${res.status}).`, res.status);
   return Buffer.from(await res.arrayBuffer());
 }
 
@@ -192,8 +275,8 @@ export async function checkTeamConnection(): Promise<{ name: string; email: stri
 
 export const teamAdminSource: EpisodeSource = {
   id: 'produccion-redes',
-  name: 'Producción de redes (admin)',
-  description: 'Episodios del equipo en el admin: quién lleva cada uno, en qué paso va y cuáles están publicados.',
+  name: 'Producción de redes',
+  description: 'Episodios del equipo: responsable, paso actual y estado de publicación.',
   implemented: true,
   shared: true,
 
@@ -211,6 +294,7 @@ export const teamAdminSource: EpisodeSource = {
       folder: r.folder ?? undefined,
       status: r.status,
       stepLabel: r.status === 'en_produccion' && r.step ? stepLabel(r.step) : undefined,
+      step: r.step ?? undefined,
       assignee: r.assigneeName ?? undefined,
       publication: r.publication ? { network: r.publication.network, date: r.publication.date, url: r.publication.url ?? undefined, utmContent: r.publication.utmContent ?? undefined } : undefined,
     }));
@@ -229,7 +313,7 @@ export const teamAdminSource: EpisodeSource = {
 
   async saveScript(_p, episodeId, s) {
     if (s.guion.length > SCRIPT_LIMITS.guion || (s.escenas?.length ?? 0) > SCRIPT_LIMITS.escenas) {
-      throw new Error('El guion es demasiado largo para guardarlo en el admin.');
+      throw new Error('El guion es demasiado largo para guardarlo en el panel de administración.');
     }
     try {
       await sendScript(episodeId, s);
@@ -259,3 +343,53 @@ export const teamAdminSource: EpisodeSource = {
     }
   },
 };
+
+// ── Team identity ─────────────────────────────────────────────────────────────────────────────
+// The team this AdFlow works for: name and logo set in the admin (Producción de redes → Equipo), so
+// connecting to another team's panel shows that team. Kept on disk to show it offline too.
+
+interface CachedTeam extends TeamIdentity {
+  url: string;
+  logoUpdatedAt: string | null;
+}
+
+const teamFile = () => path.join(getDataDir(), 'team-identity.json');
+
+function readCachedTeam(): CachedTeam | null {
+  try {
+    return JSON.parse(fs.readFileSync(teamFile(), 'utf8')) as CachedTeam;
+  } catch {
+    return null;
+  }
+}
+
+/** The last team read from this panel (null for another panel or never read). */
+export function cachedTeam(): TeamIdentity | null {
+  const c = readCachedTeam();
+  try {
+    return c && c.url === baseUrl() ? { name: c.name, logo: c.logo } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the team from the panel; the logo is downloaded again only when it changed. */
+export async function fetchTeamIdentity(): Promise<TeamIdentity> {
+  const team = await api<{ name: string; logo: { contentType: string; updatedAt: string | null } }>('/team');
+  const url = baseUrl();
+  const cache = readCachedTeam();
+  let logo = cache && cache.url === url && cache.logoUpdatedAt === team.logo.updatedAt ? cache.logo : null;
+  if (!logo) {
+    try {
+      const res = await fetch(`${url}/api/adflow/team/logo`, { headers: { Authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(15_000) });
+      if (res.ok) {
+        const type = (res.headers.get('content-type') ?? team.logo.contentType).split(';')[0].trim();
+        logo = `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`;
+      }
+    } catch {
+      logo = cache && cache.url === url ? cache.logo : null;
+    }
+  }
+  writeJson(teamFile(), { url, name: team.name, logo, logoUpdatedAt: team.logo.updatedAt } satisfies CachedTeam);
+  return { name: team.name, logo };
+}

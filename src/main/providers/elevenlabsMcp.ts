@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runBrain, type BrainEvent, type BrainUsageTag } from '../brain/claudeCli';
+import { clipParams, videoModel } from '@shared/videoModels';
 
 const EL = 'mcp__claude_ai_ElevenLabs__';
 
@@ -24,9 +25,6 @@ export const MCP_CLIP_TOOLS = [
   'creative_get_flow_run_status',
 ].map((t) => EL + t);
 
-/** Credits Veo 3.1 Fast charges per second of clip, with some margin for the cap. */
-const CREDITS_PER_SECOND = 910;
-
 export interface McpClipJob {
   /** Episode folder (Claude's working directory). */
   dir: string;
@@ -36,6 +34,8 @@ export interface McpClipJob {
   /** Output MP4 relative to dir. */
   file: string;
   prompt: string;
+  /** Veo model (a VIDEO_MODELS id). */
+  videoModel: string;
   durationS: number;
   resolution: '720p' | '1080p';
   audio: boolean;
@@ -60,20 +60,21 @@ export interface McpClipResult {
   costUsd?: number;
 }
 
-export function clipDuration(seconds: number): 4 | 6 | 8 {
-  return ([4, 6, 8] as const).find((d) => d >= seconds) ?? 8;
-}
-
 export function mcpClipPrompt(job: McpClipJob, imageAbs: string, size: number, resultFile: string): string {
-  const duration = clipDuration(job.durationS);
-  const maxCredits = Math.round(duration * CREDITS_PER_SECOND * 1.15);
+  const veo = videoModel(job.videoModel);
+  const params = clipParams(veo.id, job.durationS, job.resolution, job.audio);
+  const duration = params.duration_secs as number;
+  const paramsList = Object.entries(params)
+    .map(([k, v]) => `${k} ${JSON.stringify(v)}`)
+    .join(', ');
+  const maxCredits = Math.round(duration * veo.creditsPerSecond * 1.15);
   const mime = /\.jpe?g$/i.test(imageAbs) ? 'image/jpeg' : /\.webp$/i.test(imageAbs) ? 'image/webp' : 'image/png';
   return `Genera el clip de la escena ${job.sceneId} con las herramientas de ElevenLabs, siguiendo esta receta al pie de la letra.
 
 Datos:
 - Imagen (primer fotograma): ${imageAbs} · ${mime} · ${size} bytes
-- Modelo: veo-3.1-fast-generate-001
-- Parámetros: duration_secs ${duration}, aspect_ratio "9:16", resolution "${job.resolution}", generate_audio ${job.audio}
+- Modelo: ${veo.elevenId}
+- Parámetros: ${paramsList}
 - Precio máximo: ${maxCredits} créditos
 - Prompt (úsalo tal cual, sin cambiar una palabra):
 <<<PROMPT
@@ -95,7 +96,7 @@ Receta:
    otro puerto, desconéctala (creative_disconnect_flow_nodes) y conéctala con creative_connect_flow_nodes
    y target_port "start_frame".
 7. creative_update_node del nodo de video con model_parameters exactamente:
-   {"duration_secs": ${duration}, "aspect_ratio": "9:16", "resolution": "${job.resolution}", "generate_audio": ${job.audio}}
+   ${JSON.stringify(params)}
 8. creative_run_flow_nodes con estimate_only true. Si cuesta más de ${maxCredits} créditos, NO generes: escribe el
    resultado con ok false y el motivo.
 ${
@@ -203,7 +204,7 @@ export async function mcpClip(job: McpClipJob): Promise<McpClipResult> {
     /* Claude did not write it */
   }
   if (!out) {
-    const why = res.error || res.text || 'Claude no dejó el resultado del clip.';
+    const why = res.error || res.text || 'Claude no devolvió el resultado del clip.';
     const hint = charged
       ? ' La generación sí se lanzó: revisa el flow en ElevenLabs (Image & Video → History) antes de volver a intentar.'
       : /ElevenLabs|mcp|tool/i.test(why)

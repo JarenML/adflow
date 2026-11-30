@@ -61,22 +61,27 @@ export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; 
   const q = useQueue();
   const claudeUsage = useClaudeUsage();
   const [filter, setFilter] = useState<Filter>('all');
-  const list = episodes ?? [];
+  // A job starts with the script: an episode still in its Preparación is Pendiente and lives in the
+  // Biblioteca (Pendientes, with «Abrir»), not here.
+  const list = (episodes ?? []).filter((e) => toTeamStatus(e).status !== 'pendiente');
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: list.length, waiting: list.filter(needsYou).length };
     for (const s of TEAM_STATUSES) c[s] = list.filter((e) => toTeamStatus(e).status === s).length;
     return c;
   }, [list]);
-  const shown = list.filter((e) => filter === 'all' || (filter === 'waiting' ? needsYou(e) : toTeamStatus(e).status === filter));
+  // Most recent first: the date on each card (last activity) decides the order.
+  const shown = list
+    .filter((e) => filter === 'all' || (filter === 'waiting' ? needsYou(e) : toTeamStatus(e).status === filter))
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 
-  const filters: [Filter, string][] = [['all', 'Todos'], ...TEAM_STATUSES.map((s) => [s, TEAM_STATUS_LABEL[s]] as [Filter, string])];
+  const filters: [Filter, string][] = [['all', 'Todos'], ...TEAM_STATUSES.filter((s) => s !== 'pendiente').map((s) => [s, TEAM_STATUS_LABEL[s]] as [Filter, string])];
 
   return (
     <div className="mx-auto max-w-[1180px] px-8 py-8">
       <div className="mb-6 flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
-          <p className="mt-1 text-[13px] text-mute">Lo que estás produciendo. Varios episodios avanzan a la vez; tú apruebas cada paso.</p>
+          <p className="mt-1 text-[13px] text-mute">Episodios en proceso. Se procesan en paralelo y cada paso requiere tu aprobación.</p>
         </div>
         <Button variant="primary" icon={<Plus className="size-4" />} onClick={onCreate}>
           Crear
@@ -102,15 +107,15 @@ export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; 
             filter === 'waiting' ? 'border-warn/50 bg-warn/10 text-warn' : counts.waiting ? 'border-warn/30 text-warn hover:bg-warn/5' : 'border-line text-faint',
           )}
         >
-          <BellDot className="size-3.5" /> Esperando por ti <span className="ml-0.5">{counts.waiting}</span>
+          <BellDot className="size-3.5" /> Pendientes de revisión <span className="ml-0.5">{counts.waiting}</span>
         </button>
       </div>
 
       {!list.length ? (
         <Empty
           icon={<Library className="size-5" />}
-          title="Aún no hay episodios en producción"
-          hint="Empieza uno en Crear: eliges el episodio, cómo se produce y Claude escribe el guion."
+          title="Aún no hay episodios en proceso"
+          hint="Un episodio aparece aquí cuando apruebas su Preparación y empieza el guion."
           action={
             <Button variant="primary" icon={<ArrowRight className="size-4" />} onClick={onCreate}>
               Ir a Crear
@@ -118,7 +123,7 @@ export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; 
           }
         />
       ) : (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-2">
           {shown.map((e, i) => {
             return (
               <motion.button
@@ -127,21 +132,23 @@ export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; 
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.03 }}
                 onClick={() => onOpen(e.id)}
-                className="no-drag group rounded-2xl border border-line bg-panel p-4 text-left transition-colors hover:border-line-2 hover:bg-[#10131a]"
+                className="no-drag group flex items-center gap-5 rounded-2xl border border-line bg-panel px-4 py-3 text-left transition-colors hover:border-line-2 hover:bg-[#10131a]"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-[14px] font-semibold">{e.title}</p>
-                    <p className="truncate text-[12px] text-faint">{e.businessType}</p>
-                  </div>
-                  <TeamStatusPill progress={toTeamStatus(e)} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-semibold">{e.title}</p>
+                  <p className="truncate text-[12px] text-faint">
+                    {e.businessType}
+                    <span className="ml-2">
+                      <ClaudeCardLine episode={e} usage={claudeUsage} />
+                    </span>
+                  </p>
                 </div>
-                <div className="mt-4 flex items-center justify-between">
+                <div className="shrink-0">
                   <MiniTimeline episode={e} />
-                  <span className="text-[11px] text-faint">{formatDate(e.updatedAt)}</span>
                 </div>
-                <div className="mt-2">
-                  <ClaudeCardLine episode={e} usage={claudeUsage} />
+                <span className="w-32 shrink-0 text-right text-[11px] text-faint">{formatDate(e.updatedAt)}</span>
+                <div className="flex w-56 shrink-0 justify-end">
+                  <TeamStatusPill progress={toTeamStatus(e)} />
                 </div>
               </motion.button>
             );

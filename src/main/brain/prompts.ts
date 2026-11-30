@@ -76,7 +76,7 @@ esos ids. "inicio" y "fin" son segundos acumulados y la suma total cumple la dur
 de notas, nombres de quien habla ni diálogos de personajes, que van en "dialogo". El logo no lleva
 locución y la escena final deja "locucion" en null (su texto fijo lo pone la plantilla).`;
 
-export function scriptPrompt(title: string, closingVoice: string): string {
+export function scriptPrompt(title: string): string {
   return `Paso 1 del playbook: guion y escenas del episodio «${title}».
 
 Escribe en la carpeta actual:
@@ -85,7 +85,7 @@ Escribe en la carpeta actual:
    plan de música y efectos.
 2. escenas.json — exactamente con el formato de abajo.
 
-Voz del cierre: ${closingVoice === 'template' ? 'la de la plantilla' : 'la del narrador del video'}.
+Voz del cierre: la del narrador del video (la escena final la dice el mismo narrador, nunca la voz de la plantilla).
 
 Qué escenas son clip de video lo decides aquí y es definitivo (AdFlow genera exactamente esas): tipo
 real_clip solo para el gancho y las escenas donde un personaje habla («dialogo»); las demás escenas
@@ -99,7 +99,7 @@ cómodamente en ese tiempo (unas 8–10 palabras). Si un momento necesita más, 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
 anteriores en la carpeta de episodios, reutiliza sus personajes. La frase, las etiquetas y el enlace
-del anuncio no van en el video (se escriben en Publicación).
+del anuncio no van en el video (se escriben en Entrega).
 
 ${SCENE_FORMAT}`;
 }
@@ -161,17 +161,23 @@ const CLIP_FORMAT = (example: ClipScene) => `{
       "archivo": "video/${example.id.toLowerCase()}.mp4",
       "prompt": "prompt en inglés con el bloque fijo de reglas para clips, la vestimenta completa del personaje y, si hay diálogo, la frase en español entre comillas",
       "audio": ${example.dialogue ? 'true' : 'false'},
-      "duracion_s": 4,
-      "motivo": "una frase corta: por qué esta escena necesita movimiento real"
+      "duracion_s": ${MAX_CLIP_S}
     }
   ]
 }`;
 
+/** Every clip is generated at MAX_CLIP_S: the character's line has to fit, or Veo cuts it or rushes it. */
+const CLIP_TIMING = `Cada clip dura exactamente ${MAX_CLIP_S} s. Si la escena tiene diálogo, la frase entre comillas del prompt se
+tiene que poder decir con calma en unos ${MAX_CLIP_S - 0.5} s (unas 8–10 palabras como máximo): usa la del guion tal cual y
+no le agregues palabras. Describe una sola acción que quepa en ese tiempo.`;
+
 const clipLine = (s: ClipScene) => `- ${s.id} · ${s.image} · ${s.dialogue ? `con diálogo (audio true): «${s.dialogue}»` : 'sin diálogo (audio false)'}`;
 
 /** Paso 4: the clips are already decided by the script; the brain only writes their prompts. */
-export function videosPrompt(scenes: ClipScene[]): string {
+export function videosPrompt(scenes: ClipScene[], model: string): string {
   return `Paso 4 del playbook: prompts de los clips de video.
+
+Los clips se generarán con ${model}: escribe los prompts pensando en ese modelo.
 
 Qué escenas llevan clip ya lo decidió el guion (tipo real_clip en escenas.json); no lo vuelvas a decidir.
 Escribe el prompt de exactamente estas escenas, ni una más ni una menos:
@@ -180,6 +186,7 @@ ${scenes.map(clipLine).join('\n')}
 Lee escenas.json (lo que pasa en cada escena) y prompts_imagenes.json (personajes y vestimenta) y escribe
 prompts_video.json con una entrada por escena de la lista, en ese orden:
 ${CLIP_FORMAT(scenes[0])}
+${CLIP_TIMING}
 Escribe además prompts_firefly.md con los mismos prompts legibles para quien los genere a mano.
 No cambies escenas.json ni otros archivos.`;
 }
@@ -194,11 +201,12 @@ ${clipLine(scene)}
 Agrega su entrada a prompts_video.json (no cambies las demás) y su sección a prompts_firefly.md, con el
 mismo formato:
 ${CLIP_FORMAT(scene)}
+${CLIP_TIMING} Si la frase de esta escena no cabe, acórtala en el prompt del clip y dilo en tu respuesta.
 No cambies escenas.json ni otros archivos.`;
 }
 
 export function videoFeedbackPrompt(sceneId: string | undefined, message: string): string {
-  return `La persona revisó ${sceneId ? `el clip de ${sceneId}` : 'los clips'} y pide:\n\n"${message}"\n\nCorrige el prompt afectado en prompts_video.json y en prompts_firefly.md. No agregues ni quites clips: eso lo decide el guion.`;
+  return `La persona revisó ${sceneId ? `el clip de ${sceneId}` : 'los clips'} y pide:\n\n"${message}"\n\nCorrige el prompt afectado en prompts_video.json y en prompts_firefly.md. No agregues ni quites clips: eso lo decide el guion.\n\n${CLIP_TIMING} Si lo que pide no cabe en ${MAX_CLIP_S} s, ajústalo para que quepa y dilo en tu respuesta.`;
 }
 
 export function adCopyPrompt(): string {
@@ -228,7 +236,42 @@ export function adCopyFeedbackPrompt(message: string): string {
   return `La persona revisó el texto del anuncio y pide:\n\n"${message}"\n\nAplícalo en anuncio.md sin cambiar el formato.`;
 }
 
-export function renderPrompt(material: string): string {
+/** How the music of the video is made, as the render prompt tells Claude (see shared/music.ts). */
+export type RenderMusic = { kind: 'none' } | { kind: 'elevenlabs' } | { kind: 'claude'; numpy: boolean };
+
+const MUSIC_TIMES = `public/musica/tiempos.json con los segundos de TU montaje:
+  {"total_s": duración total, "logo": [inicio, fin] del logo, "drop_s": inicio de la primera escena
+  real del «después» (el drop), "final": [inicio, fin] de la escena final, "cortes": [inicio de cada
+  escena después de la primera]} (los cortes sirven para alinearlos al golpe de la música)`;
+
+const MUSIC_RULES = `con las reglas del playbook §4: calla en el logo (fundido de 0,15 s; la plantilla trae su
+  audio), entra el drop en la primera escena real del «después», y en la escena final sigue baja bajo
+  la voz del narrador y se corta (fundido de 0,1 s) a los 4,85 s de esa escena`;
+
+function musicBlock(m: RenderMusic): string {
+  if (m.kind === 'none') return '- Música: este episodio va sin música (MUSIC_FILE = null).';
+  if (m.kind === 'elevenlabs')
+    return `- Música (ElevenLabs Music, la genera AdFlow después de tu montaje y calzada a tus tiempos):
+  escribe ${MUSIC_TIMES}.
+  En src/audio.tsx usa MUSIC_FILE = 'musica.mp3' (solo el nombre: el código ya antepone musica/;
+  todavía no existe, AdFlow la crea en public/musica/ antes del
+  render) ${MUSIC_RULES}.`;
+  return `- Música (la compones tú en código, playbook §4 opción 3): escribe ../musica/componer.py, que
+  genere ../musica/musica.wav (44,1 kHz, estéreo, 16 bits) con la duración exacta de tu montaje:
+  tensión en tono menor → silencio en el logo → solución en mayor con energía media → drop en la
+  primera escena real del «después» → baja bajo la voz en la escena final y corte a los 4,85 s. Debe
+  sonar a producción, no a demo de sintetizador, y dejar libre el rango de la voz (evita 300–3000 Hz
+  al frente). Elige un tempo de 100–130 BPM con el que el inicio del logo, el drop y el inicio de la
+  escena final caigan al inicio de un compás (4/4), y marca el pulso con claridad. ${m.numpy ? 'Puedes usar numpy (está instalado).' : 'Usa solo la biblioteca estándar de Python (wave, math, struct, random): numpy no está instalado.'}
+  Fija la semilla de todo lo aleatorio (random.seed / numpy) para que el mismo script dé siempre el
+  mismo WAV. Usa rutas relativas al propio script (os.path.dirname(__file__)), no al directorio actual. No lo
+  ejecutes: AdFlow lo corre después de tu montaje y deja el WAV en
+  public/musica/. Escribe también ${MUSIC_TIMES}.
+  En src/audio.tsx usa MUSIC_FILE = 'musica.wav' (solo el nombre: el código ya antepone musica/)
+  ${MUSIC_RULES}.`;
+}
+
+export function renderPrompt(material: string, music: RenderMusic = { kind: 'none' }, feed = true): string {
   return `Pasos 8 y 9 del playbook: ensamblar el video final en Remotion.
 
 Tu directorio de trabajo es el proyecto Remotion del episodio (ya instalado). La carpeta del episodio
@@ -238,8 +281,16 @@ Haz el montaje completo según escenas.json y el playbook:
 - src/Root.tsx: la composición "Video" (no cambies su id ni el script de render) con todas las
   escenas, sus duraciones (voz + retraso + 0,1–0,25 s), transiciones del mapa, puente al logo,
   <EscenaLogo /> y <EscenaFinal /> de las plantillas. Total dentro de la duración del playbook.
-- src/voz.tsx: registra las tomas de public/voz/ y en qué escena va cada una, con subtítulos.
-- src/audio.tsx: efectos de public/sfx/ y música (si no hay, MUSIC_FILE = null).
+${
+    feed
+      ? `- El formato 4:5 para los feeds: la composición "Feed" (y feed-<id>) muestra la misma línea de
+  tiempo, como en la plantilla. Arma todo en la zona segura y revisa también feed-<id>; usa feedY o
+  useSafeTop solo donde algo importante quede cortado.
+`
+      : ''
+  }- src/voz.tsx: registra las tomas de public/voz/ y en qué escena va cada una, con subtítulos.
+- src/audio.tsx: efectos de public/sfx/ y la música.
+${musicBlock(music)}
 - Escenas 2D: créalas en src/scenes/ reutilizando las piezas de ui.tsx, flat.tsx y los ejemplos.
 - Imágenes: staticFile('escenas/…'); clips: staticFile('clips/…'). Una escena real sin clip usa la
   imagen con Still (acercamiento y paneo).
@@ -251,15 +302,93 @@ Si falta material (una voz o un clip), arma la escena con lo que hay y dilo en t
 ${material}`;
 }
 
-export function renderFeedbackPrompt(message: string): string {
+export function renderFeedbackPrompt(message: string, music: RenderMusic = { kind: 'none' }): string {
+  // The music instructions go with every change: the project may have been assembled before music
+  // was chosen, and a change of durations must keep it in time.
+  const keep =
+    music.kind === 'none'
+      ? ''
+      : `\n\nMúsica de este episodio (si el proyecto aún no la tiene, agrégala así; si cambias duraciones,
+actualiza public/musica/tiempos.json${music.kind === 'claude' ? ' y ../musica/componer.py' : ''} para que siga calzando):
+${musicBlock(music)}`;
   return `La persona vio el video renderizado y pide este cambio:
 
 "${message}"
 
-Aplícalo sobre el mismo proyecto (no cambies lo que no pidió). AdFlow vuelve a renderizar al terminar.`;
+Aplícalo sobre el mismo proyecto (no cambies lo que no pidió). AdFlow vuelve a renderizar al terminar.${keep}`;
 }
 
-export function renderFixPrompt(error: string): string {
+/** The music chosen in Preparación is not in the assembled project yet (or it changed): add it. */
+export function musicAddPrompt(music: RenderMusic): string {
+  if (music.kind === 'none')
+    return 'Este episodio ahora va sin música: en src/audio.tsx pon MUSIC_FILE = null. No cambies nada más.';
+  return `Este episodio ahora lleva música y el montaje todavía no la tiene. Agrégala al proyecto tal como
+está, sin cambiar escenas, duraciones ni voces:
+${musicBlock(music)}`;
+}
+
+/**
+ * AdFlow measured the track (Claude cannot hear it): the whole picture goes to its beat — the cuts and,
+ * inside each scene, the camera moves, the clicks and zooms of the page demos, the pop-ins and the 2D
+ * transitions. The logo and the closing scene are fixed templates with their own sound, so they, the
+ * drop and the total never move.
+ */
+export function musicAlignPrompt(report: string, grid: string, image: string | null): string {
+  return `La música ya está lista. Tú no puedes oírla, así que AdFlow la midió contra tu montaje:
+
+${report}
+
+Grilla de golpes de cada escena (segundos desde que empieza la escena; «|» = inicio de compás):
+${grid}
+${image ? `\nMira también ${image}: el espectrograma de la pista (arriba, claro = más fuerte) y su volumen (abajo, con un tick por golpe), con líneas rojas en el logo y la escena final (fijos), verde en el drop y blancas en los demás cortes.\n` : ''}
+Haz que todo el video vaya al ritmo de la música, para que se vea más producido:
+1. Cortes: mueve al golpe más cercano los marcados con «→» (como mucho 0,3 s cada uno), ajustando la
+   duración de las escenas vecinas dentro del mismo tramo, y actualiza "cortes" en
+   public/musica/tiempos.json.
+2. Dentro de cada escena, cuadra con la grilla los momentos visuales: el arranque de los acercamientos
+   y paneos de cámara, los clics, zooms y cambios en las demostraciones de la página, la aparición de
+   tarjetas, chips, textos y burbujas, los gestos de Robly y las transiciones 2D. Los momentos grandes
+   (la revelación, el dato que se destaca, el zoom a la cita) van en un inicio de compás «|»; los
+   pequeños, en cualquier golpe. Mueve cada uno lo mínimo (al golpe más cercano) y convierte segundos
+   a cuadros con el FPS de common.tsx.
+3. No toques lo que va atado a la voz (subtítulos y tomas de voz) ni el sonido de los efectos que ya
+   coincide con su acción; si una animación debe seguir a una palabra, la palabra manda.
+4. El logo intermedio y la escena final son plantillas fijas con su propio sonido: no cambies su
+   duración ni su contenido. El inicio del logo, el drop, el inicio de la escena final y la duración
+   total deben quedar exactamente igual. No cambies la música ni src/audio.tsx.
+Revisa con \`npx tsc --noEmit\` y algunos cuadros con \`npx remotion still\`. Al final, di en una lista corta qué
+moviste.`;
+}
+
+export function musicFixPrompt(error: string): string {
+  return `AdFlow ejecutó ../musica/componer.py y falló con este error:
+
+${error}
+
+Corrige el script (que siga escribiendo ../musica/musica.wav con la misma música). No lo ejecutes.`;
+}
+
+/** The project was assembled before the 4:5 existed: add it without touching the 9:16. */
+export function feedAddPrompt(templateSrc: string): string {
+  return `Este proyecto todavía no tiene el formato 4:5 para los feeds. Agrégalo sin cambiar el video 9:16
+(composición "Video", escenas, duraciones, voces ni música):
+
+- Copia de la plantilla del playbook (${templateSrc}) lo que hace falta para el 4:5: en common.tsx,
+  Stage, feedOffset, useVisible, useSafeTop y FEED_H; en Root.tsx, FeedStage, la composición "Feed"
+  (720×900, misma línea de tiempo) y las composiciones feed-<id>. Si EscenaFinal o PuenteLogo usan
+  el alto del video, ya vienen adaptados desde la plantilla.
+- Revisa con \`npx remotion still src/index.ts feed-<id> out/check.png --frame=N\` las escenas con
+  textos cerca de los bordes; usa feedY o useSafeTop solo donde algo importante quede cortado.`;
+}
+
+export function renderFixPrompt(error: string, composition = 'Video'): string {
+  if (composition !== 'Video') {
+    return `El render de la composición "${composition}" (formato 4:5) falló con este error:
+
+${error}
+
+Corrige el proyecto para que renderice sin cambiar el contenido creativo ni el video 9:16.`;
+  }
   return `El render de Remotion falló con este error:
 
 ${error}

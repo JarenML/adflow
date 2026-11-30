@@ -74,7 +74,6 @@ export const videoPromptsSchema = z.object({
         prompt: z.string().min(20),
         audio: z.boolean().default(false),
         duracion_s: z.number().default(4),
-        motivo: z.string().default(''),
       }),
     )
     // Empty when the script has no clip scenes (AdFlow writes it; Claude never does).

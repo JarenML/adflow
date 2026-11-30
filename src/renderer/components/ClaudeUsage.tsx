@@ -2,10 +2,11 @@
 // Costs are the USD equivalent Claude Code reports (covered by the subscription, not charged);
 // the % of the 5-hour limit is an estimate learned from AdFlow's own runs (see main/brain/claudeLimits.ts).
 import { useState } from 'react';
-import { Gauge } from 'lucide-react';
-import type { ClaudeUsage, LimitWindow } from '@shared/api';
+import { Gauge, RefreshCw } from 'lucide-react';
+import type { ClaudeUsage, CodexUsage, LimitWindow } from '@shared/api';
 import type { CostEntry, EpisodeState, StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
+import { api } from '../lib/api';
 import { cx } from './ui';
 
 export interface ClaudeTotals {
@@ -54,7 +55,7 @@ export function ClaudeCardLine({ episode, usage }: { episode: EpisodeState; usag
   if (!total.runs) return null;
   const est = estimatePct(total.usd, usage);
   return (
-    <span className="text-[11px] text-faint" title="Uso de Claude de este episodio (equivalente en USD; con suscripción no se cobra)">
+    <span className="text-[11px] text-faint" title="Uso de Claude en este episodio (equivalente en USD; incluido en tu suscripción)">
       Claude {est !== null && <>≈ {pct(est)} de 5 h · </>}
       {usd(total.usd)}
     </span>
@@ -77,25 +78,86 @@ function Bar({ label, w, sub, hint }: { label: string; w: LimitWindow; sub: stri
   );
 }
 
-/** The account's 5-hour and weekly limits, as Claude Code last reported them. */
+/** The default account's 5-hour and weekly limits, as Anthropic last reported them. */
 export function LimitBars({ usage }: { usage?: ClaudeUsage }) {
-  if (!usage?.fiveHour) return null;
-  const { fiveHour, sevenDay } = usage;
-  const expired = fiveHour.resetsAt < Date.now();
+  if (!usage?.fiveHour && !usage?.refreshing) return null;
+  const { fiveHour, sevenDay, refreshing } = usage;
+  const expired = fiveHour && fiveHour.resetsAt < Date.now();
   return (
     <div className="space-y-2">
-      <Bar
-        label="Claude · 5 h"
-        w={expired ? { ...fiveHour, pct: 0 } : fiveHour}
-        sub={expired ? 'Ya se reinició' : `Se reinicia a las ${clock(fiveHour.resetsAt)}`}
-        hint="Uso del límite de 5 horas de tu cuenta de Claude (todo lo que la usa, no solo AdFlow). Se actualiza cada vez que AdFlow llama a Claude."
-      />
+      <div className="flex items-center justify-between gap-2 text-[10.5px] text-faint">
+        <span className="truncate" title={usage.account ? `Cuenta de Claude: ${usage.account}` : undefined}>
+          {usage.account ?? 'Cuenta de Claude'}
+        </span>
+        <button
+          onClick={() => void api.refreshClaudeUsage()}
+          disabled={refreshing}
+          className="no-drag flex shrink-0 items-center gap-1 rounded px-1 transition-colors hover:text-ink disabled:cursor-default disabled:hover:text-faint"
+          title="Consultar ahora el uso de esta cuenta en Anthropic (no consume uso)"
+        >
+          <RefreshCw className={cx('size-3', refreshing && 'animate-spin')} />
+          {refreshing ? 'Consultando' : usage.at ? clock(Date.parse(usage.at)) : ''}
+        </button>
+      </div>
+      {fiveHour && (
+        <Bar
+          label="Claude · 5 h"
+          w={expired ? { ...fiveHour, pct: 0 } : fiveHour}
+          sub={expired ? 'Restablecido' : `Se restablece a las ${clock(fiveHour.resetsAt)}`}
+          hint="Uso del límite de 5 horas de tu cuenta de Claude, incluido el uso fuera de AdFlow. Es el mismo dato que muestran claude.ai y /usage; se actualiza cada minuto."
+        />
+      )}
       {sevenDay && (
         <Bar
           label="Claude · semana"
           w={sevenDay.resetsAt < Date.now() ? { ...sevenDay, pct: 0 } : sevenDay}
-          sub={sevenDay.resetsAt < Date.now() ? 'Ya se reinició' : `Se reinicia el ${day(sevenDay.resetsAt)}`}
+          sub={sevenDay.resetsAt < Date.now() ? 'Restablecido' : `Se restablece el ${day(sevenDay.resetsAt)}`}
           hint="Uso del límite semanal de tu cuenta de Claude."
+        />
+      )}
+    </div>
+  );
+}
+
+/** The Codex account's 5-hour and weekly limits: asked to Codex now, or from its last session here. */
+export function CodexBars({ usage, refreshing, error, onRefresh }: { usage?: CodexUsage; refreshing: boolean; error?: string; onRefresh: () => void }) {
+  const now = Date.now();
+  const at = usage?.at ? Date.parse(usage.at) : NaN;
+  const when = Number.isNaN(at) ? '' : at > now - 20 * 3600_000 ? clock(at) : `${day(at)} ${clock(at)}`;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2 text-[10.5px] text-faint">
+        <span
+          className="truncate"
+          title={usage?.source === 'log' ? 'Codex guarda su uso en esta computadora cada vez que se usa. Pulsa Actualizar para pedirle el uso actual.' : 'Uso consultado a Codex con la sesión de esta computadora (no consume uso).'}
+        >
+          {!usage?.found ? 'Sin datos de Codex todavía' : usage.source === 'live' ? `Uso actual${usage.plan ? ` · plan ${usage.plan}` : ''}` : 'Según la última sesión de Codex'}
+        </span>
+        <button
+          onClick={onRefresh}
+          disabled={refreshing}
+          className="no-drag flex shrink-0 items-center gap-1 rounded px-1 transition-colors hover:text-ink disabled:cursor-default disabled:hover:text-faint"
+          title="Consultar ahora el uso real de tu cuenta de Codex (no consume uso)"
+        >
+          <RefreshCw className={cx('size-3', refreshing && 'animate-spin')} />
+          {refreshing ? 'Consultando' : when || 'Actualizar'}
+        </button>
+      </div>
+      {error && <p className="text-[11px] text-warn">{error}</p>}
+      {usage?.fiveHour && (
+        <Bar
+          label="Codex · 5 h"
+          w={usage.fiveHour.resetsAt < now ? { ...usage.fiveHour, pct: 0 } : usage.fiveHour}
+          sub={usage.fiveHour.resetsAt < now ? 'Restablecido' : `Se restablece a las ${clock(usage.fiveHour.resetsAt)}`}
+          hint="Uso del límite de 5 horas de tu cuenta de Codex, incluido el uso fuera de AdFlow (el mismo dato que /status en Codex)."
+        />
+      )}
+      {usage?.sevenDay && (
+        <Bar
+          label="Codex · semana"
+          w={usage.sevenDay.resetsAt < now ? { ...usage.sevenDay, pct: 0 } : usage.sevenDay}
+          sub={usage.sevenDay.resetsAt < now ? 'Restablecido' : `Se restablece el ${day(usage.sevenDay.resetsAt)}`}
+          hint="Uso del límite semanal de tu cuenta de Codex."
         />
       )}
     </div>
@@ -150,9 +212,9 @@ export function EpisodeClaudeUsage({ episode, usage }: { episode: EpisodeState; 
             <p className="mt-3 text-[11px] leading-relaxed text-mute">
               USD equivalentes: lo que costaría por la API. Con tu suscripción no se cobra; sirve para comparar.{' '}
               {usage?.pctPerUsd
-                ? `El % del límite de 5 h es una estimación aprendida de ${usage.samples} sesiones de AdFlow en esta cuenta.`
-                : 'El % del límite de 5 h aparece después de unas sesiones: AdFlow lo aprende de tu cuenta.'}{' '}
-              Tokens y tiempo solo de sesiones desde la versión 0.1.4.
+                ? `El % del límite de 5 h es una estimación basada en ${usage.samples} sesiones de esta cuenta.`
+                : 'El % del límite de 5 h estará disponible tras algunas sesiones.'}{' '}
+              Tokens y tiempo registrados desde la versión 0.1.4.
             </p>
           </div>
         </>

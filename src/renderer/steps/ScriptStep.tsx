@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowRight, CircleAlert, CircleCheck, Clapperboard, Clock, FileText, Mic, RefreshCw, Sparkles, Type, Wand2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { CircleAlert, CircleCheck, Clapperboard, Clock, FileText, Mic, RefreshCw, Sparkles, Type, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { isClipScene, sceneDuration, sceneKind, sceneNarration, screenTexts, type Scene, type SceneKind } from '@shared/schemas';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Empty, SectionTitle, Tag } from '../components/ui';
+import { ApproveButton } from '../components/ApproveButton';
 
 export const KIND_STYLE: Record<SceneKind, { label: string; bar: string; tag: 'cyan' | 'brand' | 'warn' | 'ok' | 'default' }> = {
   real: { label: 'Real', bar: 'bg-brand-2', tag: 'cyan' },
@@ -124,6 +125,89 @@ function SceneCard({ s, i }: { s: Scene; i: number }) {
   );
 }
 
+const SCRIPT_PHASES = [
+  'Leyendo el playbook de la serie',
+  'Revisando episodios anteriores',
+  'Buscando el gancho de los primeros segundos',
+  'Definiendo el arco de la historia',
+  'Dividiendo la historia en escenas',
+  'Escribiendo la locución del narrador',
+  'Ajustando el tono de cada voz',
+  'Eligiendo qué escenas llevan clip de video',
+  'Diseñando las transiciones',
+  'Afinando los textos en pantalla',
+  'Cuadrando la duración a 40–50 segundos',
+  'Puliendo el cierre y la frase final',
+  'Planeando la música',
+  'Revisando el ritmo escena por escena',
+  'Repasando que todo siga el playbook',
+];
+
+/** Fake-but-honest progress: eases toward 95 % and only completes when the script lands. */
+function progressAt(elapsedS: number) {
+  return 95 * (1 - Math.exp(-elapsedS / 70));
+}
+
+function ScriptProgress({ startedAt }: { startedAt?: string }) {
+  const [start] = useState(() => {
+    const t = startedAt ? Date.parse(startedAt) : NaN;
+    return Number.isFinite(t) && t <= Date.now() ? t : Date.now();
+  });
+  const [now, setNow] = useState(() => Date.now());
+  const [order] = useState(() => {
+    const rest = SCRIPT_PHASES.slice(1).sort(() => Math.random() - 0.5);
+    return [SCRIPT_PHASES[0], ...rest];
+  });
+  const [phase, setPhase] = useState(0);
+
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(tick);
+  }, []);
+  useEffect(() => {
+    // Irregular pacing so the copy feels alive instead of metronomic.
+    const t = setTimeout(() => setPhase((p) => (p + 1) % order.length), 2200 + Math.random() * 1800);
+    return () => clearTimeout(t);
+  }, [phase, order.length]);
+
+  const pct = progressAt((now - start) / 1000);
+  return (
+    <div className="overflow-hidden rounded-xl border border-brand-2/20 bg-brand-2/5 px-4 py-3.5">
+      <div className="flex items-center gap-3 text-[13px]">
+        <Sparkles className="size-4 shrink-0 animate-pulse text-brand-2" />
+        <div className="relative h-5 min-w-0 flex-1 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={phase}
+              className="absolute inset-0 truncate text-brand-2"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.25 }}
+            >
+              {order[phase]}…
+            </motion.span>
+          </AnimatePresence>
+        </div>
+        <span className="shrink-0 font-mono text-[12px] tabular-nums text-brand-2/80">{Math.floor(pct)}%</span>
+      </div>
+      <div className="relative mt-3 h-1.5 overflow-hidden rounded-full bg-brand-2/10">
+        <motion.div
+          className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-brand to-brand-2"
+          animate={{ width: `${pct}%` }}
+          transition={{ duration: 0.5, ease: 'linear' }}
+        />
+        <motion.div
+          className="absolute inset-y-0 w-1/4 bg-gradient-to-r from-transparent via-white/25 to-transparent"
+          animate={{ left: ['-25%', '100%'] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+        />
+      </div>
+      <p className="mt-2 text-[11.5px] text-faint">Claude está escribiendo el guion y las escenas siguiendo el playbook. Suele tardar un par de minutos.</p>
+    </div>
+  );
+}
+
 export function ScriptStep({ episode }: { episode: EpisodeState }) {
   const [data] = useLive(() => api.script(episode.id), [episode.id, episode.updatedAt], episode.id);
   const [tab, setTab] = useState<'scenes' | 'md'>('scenes');
@@ -133,9 +217,7 @@ export function ScriptStep({ episode }: { episode: EpisodeState }) {
   if (!script && st === 'working') {
     return (
       <div className="space-y-3">
-        <div className="flex items-center gap-3 rounded-xl border border-brand-2/20 bg-brand-2/5 px-4 py-3 text-[13px] text-brand-2">
-          <Sparkles className="size-4 animate-pulse" /> Claude está escribiendo el guion y las escenas siguiendo el playbook…
-        </div>
+        <ScriptProgress startedAt={episode.steps.script.updatedAt} />
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="shimmer h-28 rounded-xl" />
         ))}
@@ -147,7 +229,7 @@ export function ScriptStep({ episode }: { episode: EpisodeState }) {
       <Empty
         icon={<FileText className="size-5" />}
         title={st === 'error' ? 'El guion no se pudo generar' : 'Todavía no hay guion'}
-        hint={episode.steps.script.error ?? data?.error ?? 'Claude escribirá guion.md y escenas.json con el formato del playbook.'}
+        hint={episode.steps.script.error ?? data?.error ?? 'Claude escribirá el guion y las escenas con el formato del playbook.'}
         action={
           <Button variant="primary" icon={<Wand2 className="size-4" />} onClick={() => api.act(episode.id, { step: 'script', type: 'generate' })}>
             Generar guion
@@ -174,9 +256,7 @@ export function ScriptStep({ episode }: { episode: EpisodeState }) {
             <Button size="sm" icon={<RefreshCw className="size-3.5" />} disabled={st === 'working'} onClick={() => api.act(episode.id, { step: 'script', type: 'regenerate' })}>
               Otra versión
             </Button>
-            <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} disabled={st === 'working' || st === 'approved'} onClick={() => api.act(episode.id, { step: 'script', type: 'approve' })}>
-              {st === 'approved' ? 'Aprobado' : 'Aprobar y seguir'}
-            </Button>
+            <ApproveButton episode={episode} step="script" disabled={st === 'working'} />
           </div>
         </div>
         <DurationBar scenes={script.escenas} />
@@ -187,8 +267,8 @@ export function ScriptStep({ episode }: { episode: EpisodeState }) {
             <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-mute">
               <Clapperboard className="size-3.5 text-warn" />
               {clipIds.length
-                ? `Clips de video: ${clipIds.join(', ')} (${clipIds.length} · ≈ ${(clipIds.length * 3640).toLocaleString('es-PE')} créditos de ElevenLabs a 4 s). El resto de escenas reales van como imagen con movimiento.`
-                : 'Sin clips de video: todas las escenas reales van como imagen con movimiento.'}
+                ? `Clips de video: ${clipIds.join(', ')} (${clipIds.length} · ≈ ${(clipIds.length * 3640).toLocaleString('es-PE')} créditos de ElevenLabs a 4 s). Las demás escenas se mostrarán como imagen con movimiento.`
+                : 'Sin clips de video: todas las escenas se mostrarán como imagen con movimiento.'}
             </p>
           );
         })()}

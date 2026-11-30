@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { BriefcaseBusiness, Library, Settings as SettingsIcon, WandSparkles } from 'lucide-react';
 import type { AppInfo } from '@shared/api';
 import type { Settings, StepId } from '@shared/types';
-import { api, useClaudeUsage, useQueue } from './lib/api';
+import { api, useQueue, useTeamIdentity } from './lib/api';
 import { cx, Logo } from './components/ui';
-import { LimitBars } from './components/ClaudeUsage';
+import { TeamCard } from './components/TeamCard';
 import { Dashboard } from './views/Dashboard';
 import { CreateView } from './views/CreateView';
 import { LibraryView } from './views/Library';
@@ -22,6 +22,8 @@ function initialRoute(): Route {
   }
   if (h.startsWith('create:')) return { view: 'create', pick: h.slice(7) };
   if (h === 'jobs' || h === 'library' || h === 'settings') return { view: h };
+  if (h.startsWith('settings:')) return { view: 'settings' }; // the tab is read by SettingsView
+
   return { view: 'create' };
 }
 
@@ -29,9 +31,8 @@ export default function App() {
   const [route, setRoute] = useState<Route>(initialRoute);
   const [settings, setSettings] = useState<Settings>();
   const q = useQueue();
-  const claudeUsage = useClaudeUsage();
+  const team = useTeamIdentity();
   const running = q ? Object.values(q.lanes).reduce((a, l) => a + l.running, 0) : 0;
-  const waiting = q ? Object.values(q.lanes).reduce((a, l) => a + l.waiting, 0) : 0;
   useEffect(() => {
     api.getSettings().then(setSettings);
   }, [route.view]);
@@ -59,7 +60,12 @@ export default function App() {
           <span className="text-[16px] font-semibold tracking-tight">
             Ad<span className="brand-text">Flow</span>
           </span>
-          {appInfo && <span className="font-mono text-[11px] text-mute">v{appInfo.version}</span>}
+          {appInfo && (
+            <span className="font-mono text-[11px] text-mute">
+              {/* In dev, package.json only holds major.minor; the patch comes from the release workflow. */}
+              {appInfo.packaged ? `v${appInfo.version}` : `v${appInfo.version.split('.').slice(0, 2).join('.')} · dev`}
+            </span>
+          )}
         </div>
         <nav className="flex-1 space-y-1 px-3 pt-2">
           {nav.map((n) => (
@@ -78,32 +84,20 @@ export default function App() {
         </nav>
         {appInfo?.readyVersion && (
           <div className="mx-3 rounded-xl border border-brand/30 bg-brand/10 p-3">
-            <p className="text-[12px] font-medium text-ink">v{appInfo.readyVersion} lista</p>
+            <p className="text-[12px] font-medium text-ink">Versión {appInfo.readyVersion} lista</p>
             <p className="mt-0.5 text-[11px] text-mute">
-              {running ? 'Se instala al cerrar AdFlow. Para reiniciar ahora, espera a que terminen las tareas.' : 'Se instala al cerrar AdFlow, o ahora:'}
+              {running ? 'Se instalará al cerrar AdFlow. Para instalarla ahora, espera a que terminen las tareas en curso.' : 'Se instalará al cerrar AdFlow, o puedes instalarla ahora.'}
             </p>
             <button
               onClick={() => api.restartToUpdate()}
               disabled={running > 0}
               className="no-drag mt-2 w-full rounded-lg bg-brand px-3 py-1.5 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Reiniciar ahora
+              Reiniciar e instalar
             </button>
           </div>
         )}
-        <div className="m-3 rounded-xl border border-line bg-panel-2/50 p-3">
-          <div className="flex items-center gap-2 text-[12px]">
-            <span className={cx('size-2 rounded-full', running ? 'animate-pulse bg-brand-2' : 'bg-faint')} />
-            <span className="text-mute">{running ? `${running} en curso` : 'Sin tareas'}</span>
-            {waiting > 0 && <span className="text-faint">· {waiting} en cola</span>}
-          </div>
-          {pb && <p className="mt-2 truncate text-[11px] text-faint" title={pb.rootDir}>{pb.name}</p>}
-          {claudeUsage?.fiveHour && (
-            <div className="mt-3 border-t border-line pt-3">
-              <LimitBars usage={claudeUsage} />
-            </div>
-          )}
-        </div>
+        <TeamCard team={team} fallbackName={pb?.name} />
       </aside>
 
       <main className="min-w-0 flex-1 overflow-hidden">
@@ -114,7 +108,7 @@ export default function App() {
             <div className="drag h-10" />
             {route.view === 'create' && <CreateView key={route.pick ?? ''} initialPick={route.pick} onOpen={open} onLibrary={() => setRoute({ view: 'library' })} onSettings={() => setRoute({ view: 'settings' })} />}
             {route.view === 'jobs' && <Dashboard onOpen={(id) => open(id)} onCreate={() => setRoute({ view: 'create' })} />}
-            {route.view === 'library' && <LibraryView onOpen={(id) => open(id)} />}
+            {route.view === 'library' && <LibraryView onOpen={(id) => open(id)} onCreate={(pick) => setRoute({ view: 'create', pick })} />}
             {route.view === 'settings' && <SettingsView />}
           </div>
         )}

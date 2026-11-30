@@ -3,11 +3,11 @@
 export const STEPS = [
   { id: 'prep', label: 'Preparación', hint: 'Episodio, datos y conexiones' },
   { id: 'script', label: 'Guion', hint: 'Escenas, locución y transiciones' },
-  { id: 'images', label: 'Imágenes', hint: 'Un cuadro por escena real' },
+  { id: 'images', label: 'Imágenes', hint: 'Una imagen por escena' },
   { id: 'videos', label: 'Videos', hint: 'Clips del gancho y los diálogos' },
   { id: 'voice', label: 'Voz del narrador', hint: 'Voz, tomas y narración completa' },
   { id: 'render', label: 'Render final', hint: 'Montaje, mezcla y control de calidad' },
-  { id: 'publish', label: 'Publicación', hint: 'Texto del anuncio, enlace y dónde se publicó' },
+  { id: 'publish', label: 'Entrega', hint: 'Subir el video final y el texto del anuncio' },
 ] as const;
 
 export type StepId = (typeof STEPS)[number]['id'];
@@ -34,6 +34,8 @@ export interface ProviderInfo {
   secret?: string;
   /** Short note about cost, shown next to estimates. */
   costNote: string;
+  /** Lowest plan of the provider's account that can use it (e.g. "Creator"), shown as a tag. */
+  minPlan?: string;
 }
 
 export interface StepState {
@@ -92,6 +94,11 @@ export interface TeamProgress {
 
 export interface EpisodeState {
   id: string;
+  /**
+   * The final video is in the team's bucket (owner's decision, Nov 2026: that is what Terminado means).
+   * Set when «Subir video final» succeeds, or read back from the panel.
+   */
+  delivered?: { version?: number; at: string };
   playbookId: string;
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
@@ -112,10 +119,15 @@ export interface EpisodeState {
   voice?: VoiceChoice;
   /** Max ElevenLabs credits one narrator run may spend (it stops before passing it). */
   voiceCreditLimit?: number;
-  /** Max HeyGen premium credits one narrator run may spend (worst case of its characters). */
+  /** Max HeyGen premium credits one narrator run may spend (measured on the real balance after each line). */
   heygenCreditLimit?: number;
+  /** «Sin límite»: the narrator run spends what it needs (ElevenLabs / HeyGen). */
+  voiceUnlimited?: boolean;
+  heygenUnlimited?: boolean;
   closingVoice: 'narrator' | 'template';
   videoConfig?: VideoClipConfig;
+  /** The 4:5 for the feeds is rendered with the 9:16 unless this is false (Preparación). */
+  feed45?: boolean;
   costs: CostEntry[];
   versions: Partial<Record<StepId, number>>;
 }
@@ -135,6 +147,8 @@ export interface SourceEpisode {
   status: TeamStatus;
   /** Step label as the source knows it (e.g. "8 · Revisión" or "Imágenes"). */
   stepLabel?: string;
+  /** The step it is on, when the source knows it (an episode someone else is producing). */
+  step?: StepId;
   assignee?: string;
   publication?: Publication;
   notes?: string;
@@ -194,6 +208,8 @@ export interface Settings {
   userName: string;
   /** Where episode folders are created. Empty = AdFlow's own storage (<app data>/episodios). */
   storageDir: string;
+  /** On: new versions are looked for every 30 minutes and downloaded alone. Off: only with «Buscar ahora», and downloaded on request. */
+  autoUpdate: boolean;
 }
 
 /** State of the playbook copy downloaded from the team admin. */
@@ -284,7 +300,6 @@ export interface ClipItem {
   prompt: string;
   audio: boolean;
   durationS: number;
-  reason: string;
   file: string;
   exists: boolean;
   url?: string;
@@ -357,4 +372,7 @@ export interface RenderReport {
   sizeMB: number;
   mastered: boolean;
   note?: string;
+  /** The 4:5 rendered with it (file in the episode folder), or why there is none. */
+  feed?: { file: string; sizeMB: number } | null;
+  feedNote?: string;
 }

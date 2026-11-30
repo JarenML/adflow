@@ -11,50 +11,47 @@ export function lineCredits(text: string): number {
 }
 
 /**
- * HeyGen Voice: characters add up in a meter shared by every generation, and 1 premium credit is
- * charged each time the meter reaches 1,000 (nothing is charged before that).
+ * HeyGen Voice: every request is charged on its own, at least 1 premium credit (1 per started
+ * 1,000 characters). Measured: 10 lines of 24–67 characters cost 10 credits (976 → 966).
  */
 export const HEYGEN_CHARS_PER_CREDIT = 1000;
 
-/** Premium credits a text adds to the HeyGen meter (fractions: 400 characters = 0.4 credit). */
-export function heygenCredits(chars: number): number {
-  return chars / HEYGEN_CHARS_PER_CREDIT;
+/** Premium credits one line costs on HeyGen (one request): at least 1. */
+export function heygenLineCredits(text: string): number {
+  return Math.max(1, Math.ceil(text.length / HEYGEN_CHARS_PER_CREDIT));
 }
 
-/** Default HeyGen limit per run, in premium credits (a ~400-character narration needs at most 1). */
+/** Default HeyGen limit per run, in premium credits. */
 export const DEFAULT_HEYGEN_CREDIT_LIMIT = 2;
-
-/**
- * The most premium credits some characters can cost on HeyGen. The meter may already be close to
- * 1,000, so N characters can trigger up to ceil(N / 1,000) charges: the limit is checked against this.
- */
-export function heygenMaxCredits(chars: number): number {
-  return Math.ceil(chars / HEYGEN_CHARS_PER_CREDIT);
-}
 
 export interface HeygenPlan {
   /** Characters of all the lines. */
   chars: number;
-  /** Characters of the lines that fit under the limit. */
-  allowedChars: number;
+  /** Premium credits of all the lines. */
+  credits: number;
+  /** Premium credits of the lines that fit under the limit. */
+  allowedCredits: number;
   /** How many lines fit, in order. */
   fits: number;
 }
 
-/** Pure: lines in order while the worst case of their characters stays within the limit. */
+/** Pure: lines in order while their credits stay within the limit; stops at the first that doesn't. */
 export function planHeygenRun(texts: string[], limitCredits: number): HeygenPlan {
   let chars = 0;
-  let allowedChars = 0;
+  let credits = 0;
+  let allowedCredits = 0;
   let fits = 0;
   let stopped = false;
   for (const t of texts) {
+    const c = heygenLineCredits(t);
     chars += t.length;
-    if (!stopped && heygenMaxCredits(allowedChars + t.length) <= limitCredits) {
-      allowedChars += t.length;
+    credits += c;
+    if (!stopped && allowedCredits + c <= limitCredits) {
+      allowedCredits += c;
       fits++;
     } else stopped = true;
   }
-  return { chars, allowedChars, fits };
+  return { chars, credits, allowedCredits, fits };
 }
 
 export interface VoicePlan {

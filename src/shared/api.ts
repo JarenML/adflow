@@ -19,10 +19,21 @@ import type {
   VoiceOption,
 } from './types';
 import type { Script, ScriptCheck } from './schemas';
+import type { FinalVideoUploads, RemoteVideo, VideoUploadProgress } from './finalVideo';
 
 /** An update downloaded and installed when AdFlow closes (or now, with restartToUpdate). */
 export interface UpdateState {
   readyVersion: string | null;
+  /** dev: running from source, there is nothing to update. */
+  /** available: found but not downloaded, because automatic updates are off. */
+  status: 'dev' | 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'error';
+  /** The version found or being downloaded (status 'available' or 'downloading'). */
+  newVersion?: string;
+  /** 0–100 while downloading. */
+  progress?: number;
+  /** When the last check finished (ISO). */
+  checkedAt?: string;
+  error?: string;
 }
 
 /** One usage limit of the Claude account, as Claude Code reports it. */
@@ -34,17 +45,52 @@ export interface LimitWindow {
 }
 
 export interface ClaudeUsage {
+  /** The email of the account these limits belong to (the default account in Settings). */
+  account?: string;
   fiveHour?: LimitWindow;
   sevenDay?: LimitWindow;
-  /** When Claude Code last reported them. */
+  /** When they were last read (from Anthropic, or from a Claude Code run). */
   at?: string;
+  /** They are being read now. */
+  refreshing?: boolean;
   /** Learned from AdFlow's own runs: % of the 5-hour limit per USD equivalent (null until there is enough data). */
   pctPerUsd: number | null;
   samples: number;
 }
 
+/** Codex subscription limits, read from the latest Codex session log on this computer. */
+export interface CodexUsage {
+  /** false = no Codex session with limits on this computer yet. */
+  found: boolean;
+  fiveHour?: LimitWindow;
+  sevenDay?: LimitWindow;
+  /** When they were read: asked to Codex now (live) or written by its last session here (log). */
+  at?: string;
+  source?: 'live' | 'log';
+  /** The subscription plan, when Codex says it (live reads). */
+  plan?: string;
+}
+
+/** The team this AdFlow works for, as set in the team admin (name and logo). */
+export interface TeamIdentity {
+  name: string;
+  /** data: URL of the logo, or null. */
+  logo: string | null;
+}
+
 export interface AppInfo extends UpdateState {
   version: string;
+  /** False when running from source (npm run dev): the patch number is only set by the release workflow. */
+  packaged: boolean;
+  electron: string;
+  chrome: string;
+  node: string;
+  /** e.g. "win32 x64" */
+  platform: string;
+  /** AdFlow's data folder (settings, logs, caches). */
+  dataDir: string;
+  /** GitHub releases page the updates come from. */
+  releasesUrl: string;
 }
 
 export interface AdflowApi {
@@ -54,7 +100,7 @@ export interface AdflowApi {
   secretStatus(): Promise<Record<string, boolean>>;
   secretLabels(): Promise<Record<string, string>>;
   providers(): Promise<ProviderInfo[]>;
-  estimate(providerId: string, units: number): Promise<string>;
+  estimate(providerId: string, units: number, model?: string): Promise<string>;
   diagnostics(): Promise<DiagnosticItem[]>;
   playbookSections(): Promise<{ id: string; title: string; found: boolean }[]>;
   playbookConfigOrigin(): Promise<{ origin: 'playbook' | 'preset' | 'empty'; error?: string }>;
@@ -73,7 +119,7 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'closingVoice' | 'videoConfig' | 'brain'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
   activity(id: string): Promise<ActivityEvent[]>;
   queue(): Promise<QueueSnapshot>;
@@ -92,7 +138,17 @@ export interface AdflowApi {
   voiceById(providerId: string, voiceId: string): Promise<VoiceOption>;
   voiceSample(voiceId: string, previewUrl: string): Promise<string>;
   adCopy(id: string): Promise<string | null>;
-  finalVideo(id: string): Promise<{ file: string; url: string } | null>;
+  finalVideo(id: string): Promise<{ file: string; url: string; size: number } | null>;
+  /** The 4:5 render for the feeds, when there is one. */
+  feedVideo(id: string): Promise<{ file: string; url: string; size: number } | null>;
+  /** False for episodes made outside AdFlow: no Remotion project, so no re-render. */
+  hasProject(id: string): Promise<boolean>;
+  /** «Renderizar de nuevo» of an episode made outside AdFlow: its 4:5 cut from the 9:16. */
+  cropFeed(id: string): Promise<{ file: string; sizeMB: number }>;
+  /** The versions of the final video already in the team admin (Producción de redes episodes). */
+  finalVideoUploads(id: string): Promise<FinalVideoUploads>;
+  /** «Subir video final»: uploads the newest render (9:16 and, if there is one, 4:5) as one version; progress arrives as 'videoUpload' events. */
+  uploadFinalVideo(id: string): Promise<RemoteVideo[]>;
   renderReport(id: string): Promise<RenderReport | null>;
 
   openPath(p: string): Promise<void>;
@@ -103,14 +159,27 @@ export interface AdflowApi {
   appInfo(): Promise<AppInfo>;
   /** Closes AdFlow, installs the downloaded update and opens the new version. */
   restartToUpdate(): Promise<void>;
+  /** Looks for a new version now (it is also checked every 30 minutes); progress arrives as 'update' events. */
+  checkForUpdates(): Promise<UpdateState>;
+  /** Downloads the version found by a check (when automatic updates are off). */
+  downloadUpdate(): Promise<UpdateState>;
   /** The Claude account's usage limits, as last reported by Claude Code. */
   claudeUsage(): Promise<ClaudeUsage>;
+  /** Reads the limits now from Anthropic (no usage spent); a minimal Claude request only if the sign-in must be renewed. */
+  refreshClaudeUsage(): Promise<ClaudeUsage>;
+  /** The Codex account's limits, from its latest session log (no usage spent). */
+  codexUsage(): Promise<CodexUsage>;
+  /** Asks Codex now for the account's real limits (no usage spent). */
+  refreshCodexUsage(): Promise<CodexUsage>;
+  /** The team of the connected admin panel (null when not working with a team panel). */
+  teamIdentity(): Promise<TeamIdentity | null>;
 
   on(channel: 'episode', cb: (e: EpisodeState) => void): () => void;
   on(channel: 'activity', cb: (a: ActivityEvent) => void): () => void;
   on(channel: 'queue', cb: (q: QueueSnapshot) => void): () => void;
   on(channel: 'update', cb: (u: UpdateState) => void): () => void;
   on(channel: 'claudeUsage', cb: (u: ClaudeUsage) => void): () => void;
+  on(channel: 'videoUpload', cb: (p: VideoUploadProgress) => void): () => void;
 }
 
 export const API_METHODS = [
@@ -131,6 +200,11 @@ export const API_METHODS = [
   'storagePath',
   'adCopy',
   'finalVideo',
+  'feedVideo',
+  'hasProject',
+  'cropFeed',
+  'finalVideoUploads',
+  'uploadFinalVideo',
   'renderReport',
   'library',
   'sourceBrief',
@@ -155,5 +229,11 @@ export const API_METHODS = [
   'defaults',
   'appInfo',
   'restartToUpdate',
+  'checkForUpdates',
+  'downloadUpdate',
   'claudeUsage',
+  'refreshClaudeUsage',
+  'codexUsage',
+  'refreshCodexUsage',
+  'teamIdentity',
 ] as const;

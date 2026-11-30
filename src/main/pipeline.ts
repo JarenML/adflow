@@ -14,6 +14,8 @@ import type {
   PipelineAction,
   Publication,
   RenderReport,
+  Settings,
+  SourceEpisode,
   QueueSnapshot,
   StepId,
 } from '@shared/types';
@@ -29,7 +31,7 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { masterAudio, mediaDuration, prepareProject, renderVideo, writeMaterialList } from './render';
+import { addAudio, cropToFeed, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, writeMaterialList } from './render';
 import * as P from './brain/prompts';
 import { episodeSlug, serieSlug } from './playbookParse';
 import { stepContext } from './playbook';
@@ -39,9 +41,14 @@ import { toTeamStatus } from '@shared/progress';
 import { adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
 import { provider, SECRET_LABELS } from './providers/registry';
-import { elevenClip, elevenUsedCredits } from './providers/elevenlabs';
-import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenMaxCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
+import { elevenClip, elevenMusic, elevenUsedCredits } from './providers/elevenlabs';
+import { audioMusicFile, buildMusicPlan, MUSIC_CLAUDE, MUSIC_ELEVENLABS, MUSIC_FILE, MUSIC_TIMES_FILE, musicAnchors, musicCredits, musicPlanKey, parseMusicTimes } from '@shared/music';
+import { beatsByScene, cutsToAlign, describeAnalysis } from '@shared/musicAnalysis';
+import { analyzedAlready, analyzeMusic } from './musicAnalyze';
+import { runCli } from './proc';
+import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRun } from '@shared/voiceCredits';
 import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
+import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
 import { synthesize } from './providers/voices';
 import { WorkQueue } from './queue';
@@ -56,6 +63,9 @@ import {
   saveEpisode,
   writeJson,
 } from './store';
+
+/** The 4:5 render for the feeds sits next to the 9:16 as <slug>-4x5.mp4. */
+const FEED_FILE = /-4x5\.mp4$/i;
 
 export interface PipelineEvents {
   episode: (e: EpisodeState) => void;
@@ -78,8 +88,8 @@ function keys(): Record<string, string> {
 /** Why a provider cannot be used now (not connected, credits not allowed, key missing), or null. */
 export function providerBlock(providerId: string, allowPaid: boolean, secrets: Record<string, string>): string | null {
   const p = provider(providerId);
-  if (!p?.implemented) return `${p?.name ?? providerId} todavía no está conectado en AdFlow.`;
-  if (p.billing === 'credits' && !allowPaid) return `${p.name} gasta créditos: actívalo en Ajustes → Proveedores («Permitir proveedores con créditos»).`;
+  if (!p?.implemented) return `${p?.name ?? providerId} aún no está disponible en AdFlow.`;
+  if (p.billing === 'credits' && !allowPaid) return `${p.name} consume créditos. Habilítalo en Ajustes → Proveedores.`;
   if (p.secret && !secrets[p.secret]) return `Falta la ${SECRET_LABELS[p.secret] ?? p.secret} en Ajustes → Proveedores.`;
   return null;
 }
@@ -88,6 +98,14 @@ export function providerBlock(providerId: string, allowPaid: boolean, secrets: R
 export function fileUrl(abs: string): string {
   const v = fs.existsSync(abs) ? Math.round(fs.statSync(abs).mtimeMs) : 0;
   return `adflow://file/${encodeURIComponent(pathToFileURL(abs).href)}?v=${v}`;
+}
+
+/**
+ * The Claude account an episode runs with. If the one it was created with has since been removed, the current default
+ * account is used, never silently the system session (an empty config dir).
+ */
+export function brainAccount(claude: Settings['claude'], accountId: string): Settings['claude']['accounts'][number] | undefined {
+  return claude.accounts.find((a) => a.id === accountId) ?? claude.accounts.find((a) => a.id === claude.defaultAccount);
 }
 
 function readJsonFile<T>(file: string): T | null {
@@ -101,6 +119,8 @@ function readJsonFile<T>(file: string): T | null {
 export class Pipeline {
   readonly queue: WorkQueue;
   private dirs = new Map<string, string>();
+  /** Episodes being taken in their source right now («Comenzar con el guion»): true once they are ours. */
+  private claiming = new Map<string, Promise<boolean>>();
 
   constructor(private ev: PipelineEvents) {
     // Every Claude run made for an episode (steps, format fixes, clips, voices) lands in its costs.
@@ -124,7 +144,7 @@ export class Pipeline {
       let changed = false;
       for (const id of STEP_IDS) {
         if (e.steps[id].status === 'working') {
-          e.steps[id] = { ...e.steps[id], status: 'error', error: 'Se interrumpió (la app se cerró).' };
+          e.steps[id] = { ...e.steps[id], status: 'error', error: 'Se interrumpió porque AdFlow se cerró.' };
           changed = true;
         }
       }
@@ -153,10 +173,35 @@ export class Pipeline {
         locals.find((e) => e.source?.id !== src.id && e.caseNumber === i.caseNumber && e.title === i.title);
       // The link follows the active source, so its progress is reported there.
       if (local && (local.source?.id !== src.id || local.source.episodeId !== i.id)) this.update(local.id, (x) => (x.source = { id: src.id, episodeId: i.id }));
-      const progress = local ? toTeamStatus(local) : undefined;
+      const synced = local && src.shared ? this.syncWithSource(local, i) : local;
+      const progress = synced ? toTeamStatus(synced) : undefined;
       const status = i.status === 'publicado' ? 'publicado' : (progress?.status ?? i.status);
       return { ...i, sourceId: src.id, episodeId: local?.id, progress, status, publication: local?.publication ?? i.publication };
     });
+  }
+
+  /**
+   * Keeps this computer and the team panel in step: Publicado is marked in the panel and read back here;
+   * the panel's Terminado means the final video is in the bucket (uploaded maybe before this computer
+   * knew it); anything else that differs is reported again (a report that failed once, e.g. a render
+   * that broke and was fixed later, is never resent by itself because the local status did not change).
+   */
+  private syncWithSource(local: EpisodeState, remote: SourceEpisode): EpisodeState {
+    if (remote.status === 'publicado' && remote.publication) {
+      const same = JSON.stringify(local.publication ?? null) === JSON.stringify(remote.publication);
+      return same ? local : this.update(local.id, (x) => (x.publication = remote.publication));
+    }
+    let e = local;
+    if (e.publication) e = this.update(e.id, (x) => (x.publication = undefined));
+    if (remote.status === 'terminado' && (!e.delivered || e.steps.publish.status !== 'approved') && e.steps.prep.status === 'approved') {
+      return this.markDelivered(e.id, e.delivered?.version);
+    }
+    const mine = toTeamStatus(e);
+    if (e.source && (mine.status !== remote.status || (mine.status === 'en_produccion' && mine.step !== remote.step))) {
+      const settings = loadSettings();
+      getSource(e.source.id).report(activePlaybook(settings), e.source.episodeId, mine, settings.userName).catch(() => {});
+    }
+    return e;
   }
 
   private relFolder(e: EpisodeState): string {
@@ -174,7 +219,7 @@ export class Pipeline {
   get(id: string): EpisodeState {
     const dir = this.dirs.get(id);
     const e = dir ? loadEpisode(dir) : null;
-    if (!e) throw new Error(`No existe el episodio ${id}`);
+    if (!e) throw new Error(`No se encontró el episodio ${id}.`);
     return e;
   }
 
@@ -192,7 +237,7 @@ export class Pipeline {
     return e;
   }
 
-  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'closingVoice' | 'videoConfig' | 'brain'>>): EpisodeState {
+  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): EpisodeState {
     return this.update(id, (e) => Object.assign(e, patch));
   }
 
@@ -204,15 +249,20 @@ export class Pipeline {
     return scriptReference(raw, { title: item?.title ?? '', businessType: item?.businessType, solution: item?.solution, summary: item?.summary });
   }
 
-  /** Creates (or opens) the local episode of a source episode and claims it in the source. */
+  /**
+   * Creates (or opens) the local episode of a source episode. It is not taken in the source yet: the
+   * name goes on it when its script starts (owner's decision, Nov 2026), see takeInSource.
+   */
   async createFromSource(sourceEpisodeId: string): Promise<EpisodeState> {
     const item = (await this.library()).find((i) => i.id === sourceEpisodeId);
-    if (!item) throw new Error('Ese episodio ya no está en la fuente.');
+    if (!item) throw new Error('Este episodio ya no está disponible.');
     if (item.episodeId) return this.get(item.episodeId);
+    // Started (or finished) on another computer: it is only consulted here, never created again.
+    if (getSource(item.sourceId).shared && item.status !== 'pendiente') {
+      throw new Error('Este episodio empezó en otro dispositivo: aquí solo puedes consultarlo.');
+    }
     const settings = loadSettings();
     const pb = activePlaybook(settings);
-    // Take it in the source first: if someone else has it, nothing is created here.
-    await getSource(item.sourceId).claim(pb, item.id, settings.userName);
     const root = resolveIn(pb, pb.episodesRoot);
     const folder = item.folder ?? `${serieSlug(item.businessType)}/${episodeSlug(item.title)}`;
     const dir = path.join(root, folder);
@@ -249,8 +299,10 @@ export class Pipeline {
     };
     // An episode made by hand that already has its script starts at the script review.
     if (fs.existsSync(path.join(dir, 'escenas.json'))) {
+      // It starts in process, so it is taken now: if someone else has it, nothing is created here.
+      await getSource(item.sourceId).claim(pb, item.id, settings.userName);
       e.steps.prep = { status: 'approved', updatedAt: now() };
-      e.steps.script = { status: 'review', updatedAt: now(), note: 'Guion guardado del episodio: revísalo y apruébalo para seguir.' };
+      e.steps.script = { status: 'review', updatedAt: now(), note: 'Se cargó el guion guardado del episodio. Revísalo y apruébalo para continuar.' };
       e.current = 'script';
     }
     this.dirs.set(e.id, dir);
@@ -264,8 +316,17 @@ export class Pipeline {
   // ── Actions ───────────────────────────────────────────────────────────────────────────────
 
   async act(id: string, a: PipelineAction): Promise<unknown> {
+    // «Comenzar con el guion» sends the approval and the script right after: the script waits until
+    // the episode is ours in its source.
+    if (a.step === 'script' && this.claiming.has(id) && !(await this.claiming.get(id))) return;
     switch (a.type) {
       case 'approve':
+        if (a.step === 'prep' && this.get(id).source && this.get(id).steps.prep.status !== 'approved') {
+          const taking = this.takeInSource(id);
+          this.claiming.set(id, taking);
+          const ok = await taking.finally(() => setTimeout(() => this.claiming.delete(id), 5_000));
+          if (!ok) return;
+        }
         if (a.step === 'voice') {
           const pending = this.narration(id).filter(needsTake);
           if (pending.length) return void this.setStatus(id, 'voice', 'error', { error: voiceProblem(pending) });
@@ -299,10 +360,10 @@ export class Pipeline {
   /** Every action except approve, reopen and cancel. */
   private async run(id: string, a: PipelineAction): Promise<unknown> {
     if (a.step === 'script') {
-      if (a.type === 'generate') return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.get(id).closingVoice), { fresh: true });
+      if (a.type === 'generate') return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title), { fresh: true });
       if (a.type === 'regenerate') {
         this.archive(id, 'script', ['guion.md', 'escenas.json']);
-        return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.get(id).closingVoice), { fresh: true });
+        return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title), { fresh: true });
       }
       if (a.type === 'feedback') return this.brainStep(id, 'script', P.scriptFeedbackPrompt(a.message));
     }
@@ -325,7 +386,14 @@ export class Pipeline {
       if (a.type === 'removeClip') return void this.removeClip(id, a.sceneId);
       if (a.type === 'feedback') return this.brainStep(id, 'videos', P.videoFeedbackPrompt(a.sceneId, a.message));
       if (a.type === 'import') return this.importClip(id, a.sceneId);
-      if (a.type === 'generate') return this.generateClips(id, a.sceneIds);
+      if (a.type === 'generate') {
+        // The prompts are an inner detail of generating: written (for the chosen model) on the first run.
+        if (!this.clips(id).length) {
+          await this.prepareClips(id, true);
+          if (this.get(id).steps.videos.status === 'error' || !this.clips(id).length) return;
+        }
+        return this.generateClips(id, a.sceneIds?.length ? a.sceneIds : undefined);
+      }
     }
     if (a.step === 'voice') {
       if (a.type === 'generate') return this.generateVoices(id, a.lineIds);
@@ -347,13 +415,29 @@ export class Pipeline {
     }
   }
 
+  /**
+   * Takes the episode in its source when its script starts: from here it is En proceso and carries
+   * this person's name. False (and the reason on Preparación) when someone else took it first.
+   */
+  private async takeInSource(id: string): Promise<boolean> {
+    const e = this.get(id);
+    if (!e.source) return true;
+    const settings = loadSettings();
+    try {
+      await getSource(e.source.id).claim(activePlaybook(settings), e.source.episodeId, settings.userName);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setStatus(id, 'prep', 'error', { error: `No se pudo tomar el episodio: ${msg}` });
+      this.activity(id, 'prep', 'error', `No se pudo tomar el episodio: ${msg}`);
+      return false;
+    }
+  }
+
   private approve(id: string, step: StepId): EpisodeState {
     if (step === 'script') void this.shareScript(id);
-    // Approving the images opens Videos with the clips the script decided (tipo real_clip) and their
-    // prompts, ready to generate one by one.
-    if (step === 'images' && !fs.existsSync(path.join(this.get(id).dir, 'prompts_video.json'))) {
-      setTimeout(() => void this.act(id, { step: 'videos', type: 'prepare' }), 0);
-    }
+    // Videos goes in order: the person picks the model first, then asks for the prompts (they are
+    // written for that model), then generates. So approving Imágenes prepares nothing by itself.
     return this.update(id, (e) => {
       e.steps[step] = { ...e.steps[step], status: 'approved', updatedAt: now(), error: undefined };
       const next = STEP_IDS[STEP_IDS.indexOf(step) + 1];
@@ -374,9 +458,9 @@ export class Pipeline {
     if (!guion) return;
     try {
       await src.saveScript(activePlaybook(loadSettings()), e.source.episodeId, { guion, escenas: read('escenas.json') });
-      this.activity(id, 'script', 'info', 'Guion guardado en el admin del equipo');
+      this.activity(id, 'script', 'info', 'Guion guardado en el panel de administración');
     } catch (err) {
-      this.activity(id, 'script', 'error', `No se pudo guardar el guion en el admin: ${String((err as Error)?.message ?? err)}`);
+      this.activity(id, 'script', 'error', `No se pudo guardar el guion en el panel de administración: ${String((err as Error)?.message ?? err)}`);
     }
   }
 
@@ -392,13 +476,22 @@ export class Pipeline {
     return source ? getSource(source.id).brief(pb, source.episodeId) : '';
   }
 
-  /** The short reference every step gets; Publicación also gets the data of the ad's link. */
+  /** The short reference every step gets; Entrega also gets the data of the ad's link. */
   private async briefFor(id: string, step: StepId): Promise<string> {
     const e = this.get(id);
     const raw = await this.brief(id).catch(() => '');
     const ep = { title: e.title, businessType: e.businessType, solution: e.solution };
     const ref = scriptReference(raw, ep);
     return step === 'publish' ? [ref, adReference(raw, ep)].join('\n\n') : ref;
+  }
+
+  /** «Subir video final» worked: the video is in the team's bucket, so the episode is Terminado. */
+  markDelivered(id: string, version?: number): EpisodeState {
+    return this.update(id, (e) => {
+      e.delivered = { version, at: now() };
+      e.steps.publish = { ...e.steps.publish, status: 'approved', updatedAt: now(), error: undefined };
+      e.current = 'publish';
+    });
   }
 
   private markPublished(id: string, publication: Publication): EpisodeState {
@@ -416,12 +509,52 @@ export class Pipeline {
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   }
 
-  /** Newest MP4 at the top of the episode folder (where the final render goes). */
-  finalVideo(id: string): { file: string; url: string } | null {
+  /** Newest 9:16 MP4 at the top of the episode folder (where the final render goes). */
+  finalVideo(id: string): { file: string; url: string; size: number } | null {
+    return this.newestMp4(id, (f) => !FEED_FILE.test(f));
+  }
+
+  /** True when the episode has its own Remotion project (episodes made outside AdFlow do not). */
+  hasProject(id: string): boolean {
+    return hasProject(this.get(id).dir);
+  }
+
+  /**
+   * «Renderizar de nuevo» of an episode made outside AdFlow: cuts the final 9:16 to the window
+   * over the safe zone. The 9:16 and the step's status are not touched.
+   */
+  async cropFeed(id: string): Promise<{ file: string; sizeMB: number }> {
+    const e = this.get(id);
+    const video = this.finalVideo(id);
+    if (!video) throw new Error('Aún no hay video final (.mp4) en la carpeta del episodio.');
+    const out = path.join(e.dir, `${e.slug}-4x5.mp4`);
+    let r: Awaited<ReturnType<typeof cropToFeed>> = { ok: false, error: 'no se ejecutó' };
+    await this.queue.add(id, 'render', 'render', 'Recorte 4:5', async (signal) => {
+      this.activity(id, 'render', 'tool', 'Recorta el 9:16 a 4:5 (1080×1350)');
+      r = await cropToFeed(path.join(e.dir, video.file), out, signal);
+    });
+    if (!r.ok) {
+      this.activity(id, 'render', 'error', `No se pudo crear el 4:5: ${r.error ?? ''}`);
+      throw new Error(`No se pudo crear el 4:5: ${r.error ?? ''}`);
+    }
+    const feed = { file: path.basename(out), sizeMB: Math.round((fs.statSync(out).size / 1048576) * 10) / 10 };
+    const report = this.renderReport(id);
+    if (report) writeJson(this.renderReportFile(id), { ...report, feed, feedNote: 'recortado del 9:16' });
+    this.activity(id, 'render', 'result', `Formato 4:5 (recortado del 9:16): ${feed.file} · ${feed.sizeMB} MB`);
+    this.ev.episode(this.get(id));
+    return feed;
+  }
+
+  /** The 4:5 for the feeds (<slug>-4x5.mp4), when it was rendered. */
+  feedVideo(id: string): { file: string; url: string; size: number } | null {
+    return this.newestMp4(id, (f) => FEED_FILE.test(f));
+  }
+
+  private newestMp4(id: string, keep: (f: string) => boolean): { file: string; url: string; size: number } | null {
     const dir = this.get(id).dir;
-    const mp4 = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.mp4')) : [];
-    const pick = mp4.map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t)[0]?.f;
-    return pick ? { file: pick, url: fileUrl(path.join(dir, pick)) } : null;
+    const mp4 = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.mp4') && keep(f)) : [];
+    const pick = mp4.map((f) => ({ f, st: fs.statSync(path.join(dir, f)) })).sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)[0];
+    return pick ? { file: pick.f, url: fileUrl(path.join(dir, pick.f)), size: pick.st.size } : null;
   }
 
   private activity(id: string, step: StepId, kind: ActivityEvent['kind'], text: string) {
@@ -496,7 +629,7 @@ export class Pipeline {
         const e = this.get(id);
         const caseBlock = await this.briefFor(id, step);
         const ctx = stepContext(pb, step);
-        const account = settings.claude.accounts.find((a) => a.id === e.brain.account);
+        const account = brainAccount(settings.claude, e.brain.account);
         const onEvent = (b: BrainEvent) => this.activity(id, step, b.kind, b.text);
         const run = (p: string, sessionId?: string) =>
           runBrain({
@@ -624,7 +757,7 @@ export class Pipeline {
     const prov = e.providers.image;
     const info = provider(prov);
     if (!info?.implemented) {
-      this.setStatus(id, 'images', 'error', { error: `${info?.name ?? prov} todavía no está conectado en AdFlow.` });
+      this.setStatus(id, 'images', 'error', { error: `${info?.name ?? prov} aún no está disponible en AdFlow.` });
       return;
     }
     const list = this.images(id).filter((i) => (only ? only.includes(i.sceneId) : !i.exists || i.status === 'error'));
@@ -703,17 +836,24 @@ export class Pipeline {
     return wanted.filter((w) => !kept.some((c) => c.escena === w));
   }
 
+  /** The video model the episode's clips use (Videos → Configuración). */
+  private clipModel(id: string) {
+    const e = this.get(id);
+    return videoModelFor(e.videoConfig?.provider ?? e.providers.video, e.videoConfig?.model ?? DEFAULT_VIDEO_MODEL);
+  }
+
   /** Writes the prompts of the script's clip scenes (no clips: an empty list, nothing to generate). */
-  private async prepareClips(id: string): Promise<void> {
+  private async prepareClips(id: string, thenGenerate = false): Promise<void> {
     const scenes = this.clipScenes(id);
     if (!scenes.length) {
       writeJson(this.videoPromptsFile(id), { clips: [] });
-      this.activity(id, 'videos', 'info', 'El guion no tiene escenas con clip: todas van como imagen con movimiento.');
+      this.activity(id, 'videos', 'info', 'El guion no tiene escenas con clip; todas se mostrarán como imagen con movimiento.');
       this.setStatus(id, 'videos', 'review', { error: undefined, note: 'El guion no lleva clips de video.' });
       return;
     }
-    this.activity(id, 'videos', 'info', `Clips del guion: ${scenes.map((s) => s.id).join(', ')}. Claude escribe sus prompts.`);
-    await this.brainStep(id, 'videos', P.videosPrompt(scenes), { fresh: true });
+    const model = this.clipModel(id).label;
+    this.activity(id, 'videos', 'info', `Clips del guion: ${scenes.map((s) => s.id).join(', ')}. Claude está escribiendo sus prompts para ${model}.`);
+    await this.brainStep(id, 'videos', P.videosPrompt(scenes, model), { fresh: true, keepWorking: thenGenerate });
     const missing = this.syncClipList(id);
     if (missing.length) this.setStatus(id, 'videos', 'error', { error: `Falta el prompt de ${missing.join(', ')}` });
   }
@@ -731,7 +871,7 @@ export class Pipeline {
 
   private async addClip(id: string, sceneId: string): Promise<void> {
     this.setSceneClip(id, sceneId, true);
-    this.activity(id, 'videos', 'info', `${sceneId} pasa a ser clip en el guion. Claude escribe su prompt.`);
+    this.activity(id, 'videos', 'info', `${sceneId} ahora es un clip. Claude está escribiendo su prompt.`);
     const scene = this.clipScenes(id).find((s) => s.id === sceneId);
     if (!scene) return;
     if (!fs.existsSync(this.videoPromptsFile(id))) writeJson(this.videoPromptsFile(id), { clips: [] });
@@ -746,7 +886,7 @@ export class Pipeline {
     const state = this.clipState(id);
     delete state[sceneId];
     writeJson(this.clipStateFile(id), state);
-    this.activity(id, 'videos', 'info', `${sceneId} vuelve a ser imagen con movimiento (su clip, si había, queda en la carpeta video/).`);
+    this.activity(id, 'videos', 'info', `${sceneId} ahora es una imagen con movimiento. Su clip anterior, si lo había, se conserva en la carpeta video/.`);
     this.update(id, () => {});
   }
 
@@ -787,7 +927,6 @@ export class Pipeline {
         prompt: c.prompt,
         audio: c.audio,
         durationS: c.duracion_s,
-        reason: c.motivo,
         file: c.archivo,
         exists: fs.existsSync(abs),
         url: fs.existsSync(abs) ? fileUrl(abs) : undefined,
@@ -811,9 +950,12 @@ export class Pipeline {
   /** Generates the clips with the episode's video provider (ElevenLabs API or MCP), one queue job per clip. */
   private async generateClips(id: string, sceneIds?: string[]): Promise<void> {
     const e = this.get(id);
-    const cfg = { provider: e.providers.video, model: 'veo-3.1-fast', durationS: 4, resolution: '1080p' as const, ...e.videoConfig };
+    // Every clip lasts CLIP_S (the script is written for it), whatever an older episode saved.
+    const saved = { provider: e.providers.video, model: DEFAULT_VIDEO_MODEL, resolution: '1080p' as const, ...e.videoConfig, durationS: CLIP_S };
+    // A model the provider does not offer (Lite through the API) falls back to the default.
+    const cfg = { ...saved, model: videoModelFor(saved.provider, saved.model).id };
     const generates = cfg.provider === 'elevenlabs-video' || cfg.provider === 'elevenlabs-mcp';
-    const blocked = generates ? providerBlock(cfg.provider, loadSettings().allowPaidProviders, keys()) : 'Este proveedor de video no genera desde AdFlow: sube el clip a mano.';
+    const blocked = generates ? providerBlock(cfg.provider, loadSettings().allowPaidProviders, keys()) : 'Este proveedor no permite generar desde AdFlow. Sube el clip manualmente.';
     if (blocked) {
       this.setStatus(id, 'videos', 'error', { error: blocked });
       return;
@@ -836,17 +978,18 @@ export class Pipeline {
 
     if (cfg.provider === 'elevenlabs-mcp') {
       const settings = loadSettings();
-      const account = settings.claude.accounts.find((a) => a.id === e.brain.account);
+      const account = brainAccount(settings.claude, e.brain.account);
       await Promise.all(
         clips.map((c) =>
           this.queue.add(id, 'videos', 'clip', `Clip ${c.sceneId} (MCP)`, async (signal) => {
-            this.activity(id, 'videos', 'tool', `Claude genera el clip ${c.sceneId} con el MCP de ElevenLabs`);
+            this.activity(id, 'videos', 'tool', `Generando el clip ${c.sceneId} con ElevenLabs (${videoModel(cfg.model).label})`);
             const res = await mcpClip({
               dir: e.dir,
               sceneId: c.sceneId,
               image: c.image,
               file: c.file,
               prompt: c.prompt,
+              videoModel: cfg.model,
               durationS: cfg.durationS,
               resolution: cfg.resolution,
               audio: c.audio,
@@ -881,14 +1024,13 @@ export class Pipeline {
     await Promise.all(
       clips.map((c) =>
         this.queue.add(id, 'videos', 'clip', `Clip ${c.sceneId}`, async (signal) => {
-          this.activity(id, 'videos', 'tool', `ElevenLabs genera el clip ${c.sceneId}`);
+          this.activity(id, 'videos', 'tool', `Generando el clip ${c.sceneId} con ElevenLabs`);
           try {
             await elevenClip({
               key: keys().elevenlabs,
               image: path.join(e.dir, c.image),
               prompt: c.prompt,
-              // Always Veo 3.1 Fast (decision of the owner): cheaper and enough for 4–8 s clips.
-              model: 'veo-3.1-fast',
+              model: cfg.model,
               durationS: cfg.durationS,
               resolution: cfg.resolution,
               audio: c.audio,
@@ -931,9 +1073,20 @@ export class Pipeline {
       log(error, 'error');
       this.setStatus(id, 'render', 'error', { error: error.split(/\r?\n/)[0].slice(0, 300) });
     };
+    // An episode made outside AdFlow has no Remotion project of its own (never borrow another
+    // episode's): «Renderizar de nuevo» only cuts its 9:16 to 4:5, and a change would mean assembling
+    // it again from scratch. Its 9:16 and status stay as they are.
+    if (mode !== 'build' && !hasProject(e.dir)) {
+      if (mode === 'rerender') {
+        await this.cropFeed(id).catch(() => {});
+        return;
+      }
+      log('Este episodio se armó fuera de AdFlow y no tiene su proyecto de Remotion: para cambiarlo habría que rehacer el montaje.', 'error');
+      return;
+    }
     // An old take (the script changed after it) or a missing one never reaches the video.
     const pending = this.narration(id).filter(needsTake);
-    if (pending.length) return fail(`${voiceProblem(pending)} Vuelve a Voz del narrador antes de renderizar.`);
+    if (pending.length) return fail(`${voiceProblem(pending)} Revisa la Voz del narrador antes de renderizar.`);
     this.setStatus(id, 'render', 'working', { error: undefined });
 
     // 1. The project, with the episode's latest images, clips and voices.
@@ -960,8 +1113,25 @@ export class Pipeline {
         tools: [...BRAIN_FILE_TOOLS, 'Bash'],
         allowedTools: ['Bash(npx remotion still:*)', 'Bash(npx remotion compositions:*)', 'Bash(npx tsc:*)'],
       });
-    if (mode === 'build') await brain(P.renderPrompt(material), !e.brain.sessions.render);
-    if (mode === 'feedback' && message) await brain(P.renderFeedbackPrompt(message));
+    const music = await this.renderMusic(e.providers.music);
+    if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false), !e.brain.sessions.render);
+    if (mode === 'feedback' && message) await brain(P.renderFeedbackPrompt(message, music));
+    if (this.get(id).steps.render.status === 'error') return;
+
+    // 2b. The music chosen in Preparación is enough: if the assembled project does not have it yet
+    // (it was made before choosing it, or the choice changed), Claude adds it here, also on a re-render.
+    if (this.musicMissing(e, project, music)) {
+      log(music.kind === 'none' ? 'Quita la música del montaje (elegiste «Sin música»)' : 'El montaje aún no tiene la música elegida: Claude la agrega', 'info');
+      await brain(P.musicAddPrompt(music));
+      if (this.get(id).steps.render.status === 'error') return;
+    }
+
+    // 2c. The music, now that the timeline exists (ElevenLabs Music or the script Claude wrote).
+    const musicProblem = await this.ensureMusic(id, project, (fix) => brain(P.musicFixPrompt(fix)));
+    if (musicProblem) return fail(musicProblem);
+
+    // 2d. AdFlow «listens» to a new track and Claude lines the cuts up with its beat (once per track).
+    await this.alignToMusic(id, project, (p) => brain(p));
     if (this.get(id).steps.render.status === 'error') return;
 
     // 3. Render; one fix by Claude if it fails.
@@ -975,7 +1145,7 @@ export class Pipeline {
     };
     let res = await render();
     if (!res.ok && mode !== 'rerender') {
-      log('El render falló: Claude lo corrige', 'info');
+      log('El render falló. Claude está corrigiendo el error', 'info');
       await brain(P.renderFixPrompt(res.error ?? ''));
       res = await render();
     }
@@ -995,10 +1165,209 @@ export class Pipeline {
       }
     });
     const durationS = await mediaDuration(project, final);
-    const report: RenderReport = { at: now(), file: path.basename(final), durationS, sizeMB: Math.round((fs.statSync(final).size / 1048576) * 10) / 10, mastered, note };
+    const mb = (f: string) => Math.round((fs.statSync(f).size / 1048576) * 10) / 10;
+
+    // 5. The 4:5 for the feeds (unless it was turned off in Preparación): same timeline, same audio.
+    let feed: RenderReport['feed'] = null;
+    let feedNote: string | undefined;
+    if (this.get(id).feed45 !== false) {
+      const r = await this.renderFeed(id, project, final, mode, (p) => brain(p), (t, k) => log(t, k));
+      if (r.file) feed = { file: path.basename(r.file), sizeMB: mb(r.file) };
+      feedNote = r.note;
+    }
+
+    const report: RenderReport = { at: now(), file: path.basename(final), durationS, sizeMB: mb(final), mastered, note, feed, feedNote };
     writeJson(this.renderReportFile(id), report);
     log(`Video final: ${report.file} · ${durationS?.toFixed(1) ?? '?'} s · ${report.sizeMB} MB${note ? ` · ${note}` : ''}`, 'result');
-    this.setStatus(id, 'render', 'review', { note: `Listo: ${report.file}` });
+    if (feed) log(`Formato 4:5: ${feed.file} · ${feed.sizeMB} MB`, 'result');
+    else if (feedNote) log(`Sin formato 4:5: ${feedNote}`, 'info');
+    this.setStatus(id, 'render', 'review', { note: `Listo: ${report.file}${feed ? ' + 4:5' : ''}` });
+  }
+
+  /**
+   * The 4:5: Claude adds the «Feed» composition if the project predates it (also on «Renderizar de
+   * nuevo», so older episodes end up like the new ones), AdFlow renders it muted and puts the 9:16's
+   * mastered sound on it. A failure never touches the 9:16.
+   */
+  private async renderFeed(
+    id: string,
+    project: string,
+    final: string,
+    mode: string,
+    brain: (prompt: string) => Promise<unknown>,
+    log: (text: string, kind?: ActivityEvent['kind']) => void,
+  ): Promise<{ file?: string; note?: string }> {
+    const e = this.get(id);
+    let added = false;
+    if (!hasFeedComposition(project)) {
+      log('El proyecto se armó antes del formato 4:5: Claude lo agrega', 'info');
+      const pb = activePlaybook(loadSettings());
+      await brain(P.feedAddPrompt(path.join(path.dirname(resolveIn(pb, pb.masterPrompt)), 'plantilla-proyecto', 'src')));
+      if (!hasFeedComposition(project)) return { note: 'no se pudo agregar la composición «Feed» al proyecto' };
+      added = true;
+    }
+    const render = async () => {
+      let res: Awaited<ReturnType<typeof renderVideo>> = { ok: false, file: '', error: 'No se ejecutó el render.' };
+      await this.queue.add(id, 'render', 'render', 'Render 4:5', async (signal) => {
+        log('Renderiza el formato 4:5 (1080×1350)');
+        res = await renderVideo(project, (pct) => log(`Render 4:5 ${pct} %`, 'info'), signal, clampRenders(loadSettings().concurrency.render), {
+          composition: 'Feed',
+          out: 'out/feed.mp4',
+          muted: true,
+        });
+      });
+      return res;
+    };
+    let res = await render();
+    // A plain re-render never asks Claude for fixes, except for the 4:5 it has just added.
+    if (!res.ok && (mode !== 'rerender' || added)) {
+      log('El render 4:5 falló. Claude está corrigiendo el error', 'info');
+      await brain(P.renderFixPrompt(res.error ?? '', 'Feed'));
+      res = await render();
+    }
+    if (!res.ok) return { note: `el render 4:5 falló (${(res.error ?? '').split('\n').pop()?.slice(0, 200) ?? ''})` };
+    const out = path.join(e.dir, `${e.slug}-4x5.mp4`);
+    let joined = false;
+    await this.queue.add(id, 'render', 'render', 'Audio del 4:5', async (signal) => {
+      joined = await addAudio(project, res.file, final, out, signal);
+    });
+    return joined ? { file: out } : { note: 'no se pudo poner el audio al formato 4:5' };
+  }
+
+  /**
+   * Measures the episode's track against the timeline (tempo, beats, drop) and asks Claude to put the
+   * whole picture on its beat: the cuts and, inside each scene, camera moves, page-demo clicks and
+   * zooms, pop-ins and 2D transitions. Only for a track not measured yet, so a re-render with the same
+   * music does not ask again. Never blocks the render.
+   */
+  private async alignToMusic(id: string, project: string, brain: (prompt: string) => Promise<unknown>): Promise<void> {
+    const e = this.get(id);
+    const providerId = e.providers.music;
+    if (providerId !== MUSIC_ELEVENLABS && providerId !== MUSIC_CLAUDE) return;
+    const log = (t: string, kind: ActivityEvent['kind'] = 'tool') => this.activity(id, 'render', kind, t);
+    const file = path.join(e.dir, 'musica', MUSIC_FILE[providerId]);
+    const timesFile = path.join(project, MUSIC_TIMES_FILE);
+    const times = parseMusicTimes(fs.existsSync(timesFile) ? fs.readFileSync(timesFile, 'utf8') : null);
+    if (!fs.existsSync(file) || !times || analyzedAlready(file)) return;
+    let report: Awaited<ReturnType<typeof analyzeMusic>> = null;
+    await this.queue.add(id, 'render', 'render', 'Análisis de la música', async (signal) => {
+      log('Analiza la música: tempo, golpes y drop contra los cortes del video');
+      report = await analyzeMusic(project, file, times, providerId === MUSIC_ELEVENLABS ? buildMusicPlan(times).bpm : undefined, signal);
+    });
+    const r = report as Awaited<ReturnType<typeof analyzeMusic>>;
+    if (!r) return log('No se pudo analizar la música; el video se renderiza igual.', 'info');
+    log(describeAnalysis(r.analysis), 'info');
+    for (const w of r.analysis.warnings) log(w, 'info');
+    const toMove = cutsToAlign(r.analysis);
+    log(
+      `Claude pone el video al ritmo de la música: ${toMove.length ? `${toMove.length === 1 ? '1 corte' : `${toMove.length} cortes`} y ` : ''}los acercamientos, clics, apariciones y transiciones de cada escena (el logo y la escena final no se mueven)`,
+      'info',
+    );
+    const before = musicAnchors(times).map((a) => a.t);
+    await brain(P.musicAlignPrompt(describeAnalysis(r.analysis), beatsByScene(r.analysis, times), r.image ? path.relative(project, r.image).replace(/\\/g, '/') : null));
+    // The anchors must not move (they decide the music): if Claude moved one, say so.
+    const after = parseMusicTimes(fs.existsSync(timesFile) ? fs.readFileSync(timesFile, 'utf8') : null);
+    const moved = after ? musicAnchors(after).some((a, i) => Math.abs(a.t - (before[i] ?? a.t)) > 0.02) : false;
+    if (moved) log('Ojo: al ajustar los cortes se movió el logo, el drop o la escena final; la música ya no calza con ellos. Pídele a Claude que los deje como estaban.', 'error');
+  }
+
+  /** True when the assembled project does not match the music chosen in Preparación. */
+  private musicMissing(e: EpisodeState, project: string, music: P.RenderMusic): boolean {
+    const audioFile = path.join(project, 'src', 'audio.tsx');
+    const audio = fs.existsSync(audioFile) ? fs.readFileSync(audioFile, 'utf8') : '';
+    const playing = audioMusicFile(audio);
+    const uses = (f: string) => playing === f;
+    if (music.kind === 'none') return playing !== null;
+    if (music.kind === 'elevenlabs') return !uses(MUSIC_FILE[MUSIC_ELEVENLABS]) || !fs.existsSync(path.join(project, MUSIC_TIMES_FILE));
+    return !uses(MUSIC_FILE[MUSIC_CLAUDE]) || !fs.existsSync(path.join(e.dir, 'musica', 'componer.py'));
+  }
+
+  /** What the render prompt says about the music of this episode. */
+  private async renderMusic(providerId: string): Promise<P.RenderMusic> {
+    if (providerId === MUSIC_ELEVENLABS) return { kind: 'elevenlabs' };
+    if (providerId !== MUSIC_CLAUDE) return { kind: 'none' };
+    const r = await runCli('python', ['-c', 'import numpy'], { timeoutMs: 30_000, shell: false });
+    return { kind: 'claude', numpy: r.code === 0 };
+  }
+
+  /**
+   * Makes the episode's music after Claude assembled the video, and puts it in the Remotion project.
+   * ElevenLabs Music follows the timeline Claude wrote (public/musica/tiempos.json); the same plan
+   * reuses the track already made, so a re-render costs nothing. «Claude compone» runs the script
+   * Claude wrote (../musica/componer.py), with one fix by Claude if it fails. Returns a problem, if any.
+   */
+  private async ensureMusic(id: string, project: string, fix: (error: string) => Promise<unknown>): Promise<string | null> {
+    const e = this.get(id);
+    const providerId = e.providers.music;
+    if (providerId !== MUSIC_ELEVENLABS && providerId !== MUSIC_CLAUDE) return null;
+    const log = (t: string, kind: ActivityEvent['kind'] = 'tool') => this.activity(id, 'render', kind, t);
+    const dir = path.join(e.dir, 'musica');
+    const file = path.join(dir, MUSIC_FILE[providerId]);
+    const toProject = () => {
+      const pub = path.join(project, 'public', 'musica');
+      fs.mkdirSync(pub, { recursive: true });
+      fs.copyFileSync(file, path.join(pub, path.basename(file)));
+    };
+
+    if (providerId === MUSIC_ELEVENLABS) {
+      const blocked = providerBlock(providerId, loadSettings().allowPaidProviders, keys());
+      if (blocked) return blocked;
+      const timesFile = path.join(project, MUSIC_TIMES_FILE);
+      const times = parseMusicTimes(fs.existsSync(timesFile) ? fs.readFileSync(timesFile, 'utf8') : null);
+      if (!times) return 'Claude no dejó los tiempos de la música (public/musica/tiempos.json). Pídele en el chat de Render final que los escriba y vuelve a renderizar.';
+      const { plan, totalMs, bpm } = buildMusicPlan(times);
+      const planFile = path.join(dir, 'plan.json');
+      const previous = fs.existsSync(planFile) ? fs.readFileSync(planFile, 'utf8') : null;
+      if (fs.existsSync(file) && previous !== null && previous === musicPlanKey(plan)) {
+        log('Música: el montaje no cambió, se reutiliza la pista de ElevenLabs (sin créditos)', 'info');
+        toProject();
+        return null;
+      }
+      const credits = musicCredits(totalMs);
+      const key = keys().elevenlabs;
+      let problem: string | null = null;
+      await this.queue.add(id, 'render', 'render', 'Música (ElevenLabs)', async (signal) => {
+        log(`Genera la música con ElevenLabs Music: ${(totalMs / 1000).toFixed(1)} s a ${bpm} BPM en ${plan.chunks.length} secciones (${plan.chunks.map((s) => s.text.replace(/[[\]]/g, '')).join(' · ')}), ≈ ${credits} créditos`);
+        const before = await elevenUsedCredits(key).catch(() => null);
+        try {
+          await elevenMusic(key, plan, file, signal);
+        } catch (err) {
+          problem = String((err as Error)?.message ?? err);
+          return;
+        }
+        fs.writeFileSync(planFile, musicPlanKey(plan));
+        const after = await elevenUsedCredits(key).catch(() => null);
+        const real = before !== null && after !== null ? after - before : null;
+        log(`Música lista: ${path.basename(file)}${real !== null ? ` · ElevenLabs registra ${real} créditos` : ''}`, 'result');
+        this.update(id, (x) => x.costs.push({ at: now(), step: 'render', provider: MUSIC_ELEVENLABS, label: `Música · ${real ?? credits} créditos`, credits: real ?? credits }));
+      });
+      if (problem) return problem;
+      toProject();
+      return null;
+    }
+
+    // «Claude» (it composes the music): the script Claude wrote while assembling.
+    const script = path.join(dir, 'componer.py');
+    if (!fs.existsSync(script)) return 'Claude no escribió la música (../musica/componer.py). Pídele en el chat de Render final que la componga y vuelve a renderizar.';
+    const compose = async () => {
+      let r: { code: number | null; stdout: string; stderr: string } = { code: -1, stdout: '', stderr: '' };
+      await this.queue.add(id, 'render', 'render', 'Música (Claude)', async (signal) => {
+        log('Genera la música que compuso Claude (python musica/componer.py)');
+        fs.rmSync(file, { force: true });
+        r = await runCli('python', [script], { cwd: project, timeoutMs: 10 * 60_000, shell: false, signal });
+      });
+      return r.code === 0 && fs.existsSync(file) ? null : (r.stderr || r.stdout || 'El script no escribió musica/musica.wav.').trim().split(/\r?\n/).slice(-20).join('\n');
+    };
+    let error = await compose();
+    if (error) {
+      log('La música falló. Claude está corrigiendo el script', 'info');
+      await fix(error);
+      error = await compose();
+    }
+    if (error) return `La música de Claude falló: ${error.split(/\r?\n/).pop()}`;
+    log(`Música lista: musica/${path.basename(file)}`, 'result');
+    toProject();
+    return null;
   }
 
   // ── Voice ─────────────────────────────────────────────────────────────────────────────────
@@ -1048,12 +1417,12 @@ export class Pipeline {
 
   async previewVoice(id: string, text: string): Promise<{ url?: string; error?: string }> {
     const e = this.get(id);
-    if (!e.voice) return { error: 'Elige una voz primero.' };
+    if (!e.voice) return { error: 'Elige una voz para continuar.' };
     const blocked = providerBlock(e.voice.provider, loadSettings().allowPaidProviders, keys());
     if (blocked) return { error: blocked };
     if (e.voice.provider === 'heygen-voice') {
       // One line through the HeyGen MCP (one call, never repeated).
-      const r = await heygenSpeech({ dir: e.dir, outDir: path.join(e.dir, '.adflow', 'preview'), voiceId: e.voice.voiceId, lines: [{ id: `muestra-${Date.now()}`, text }] });
+      const r = await heygenSpeech({ dir: e.dir, outDir: path.join(e.dir, '.adflow', 'preview'), voiceId: e.voice.voiceId, lines: [{ id: `muestra-${Date.now()}`, text }], creditLimit: heygenLineCredits(text) });
       const file = Object.values(r.files)[0];
       return file ? { url: fileUrl(file) } : { error: Object.values(r.errors)[0] ?? r.error ?? 'HeyGen no devolvió audio.' };
     }
@@ -1067,38 +1436,39 @@ export class Pipeline {
     const e = this.get(id);
     const requested = this.narration(id).filter((l) => !lineIds?.length || lineIds.includes(l.id));
     if (!requested.length) return;
-    // The credit limit: only the lines whose characters fit (worst case, ceil(chars / 1,000)) are
-    // sent to Claude, and the hook lets it speak only those texts. The rest keep their old take.
-    const limit = e.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT;
-    const plan = planHeygenRun(requested.map((l) => l.text), limit);
-    const lines = requested.slice(0, plan.fits);
-    const stoppedAt = plan.fits < requested.length ? requested[plan.fits].id : null;
-    if (!lines.length) {
-      this.setStatus(id, 'voice', 'error', {
-        error: `Límite de ${limit} crédito(s) premium de HeyGen: ${requested[0].id} ya lo pasaría (hasta ${heygenMaxCredits(requested[0].text.length)}). Sube el límite.`,
-      });
+    // The credit limit is checked on the real HeyGen balance after every line (see heygenSpeech): the run
+    // stops before the line that would pass it. The lines not sent keep their old take.
+    const limit = e.heygenUnlimited ? Infinity : (e.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT);
+    const lines = requested;
+    if (limit < 1) {
+      this.setStatus(id, 'voice', 'error', { error: 'El límite de créditos premium de HeyGen es 0: auméntalo para generar.' });
       return;
     }
     this.setStatus(id, 'voice', 'working', { error: undefined });
     let failed = 0;
+    let limitReached = false;
     await this.queue.add(id, 'voice', 'voice', `Voces HeyGen (${lines.length})`, async (signal) => {
       this.activity(
         id,
         'voice',
         'info',
-        `Límite de esta ejecución: ${limit} crédito(s) premium. ${plan.allowedChars} caracteres caben (como máximo ${heygenMaxCredits(plan.allowedChars)}).${stoppedAt ? ` Se detiene antes de ${stoppedAt}: no se envía.` : ''}`,
+        Number.isFinite(limit)
+          ? `Límite de esta ejecución: ${limit} crédito(s) premium. AdFlow lee tu saldo en HeyGen después de cada frase y se detiene antes de pasarlo.`
+          : 'Sin límite de créditos premium: se generan todas las frases.',
       );
-      this.activity(id, 'voice', 'tool', `Claude genera ${lines.length} frase(s) con el MCP de HeyGen (una llamada por frase)`);
+      this.activity(id, 'voice', 'tool', `Generando ${lines.length} frase(s) con HeyGen (una solicitud por frase)`);
       const r = await heygenSpeech({
         dir: e.dir,
         outDir: path.join(e.dir, 'voces', '.heygen'),
         voiceId: e.voice!.voiceId,
         lines: lines.map((l) => ({ id: l.id, text: l.text })),
+        creditLimit: limit,
         signal,
         onEvent: (b) => this.activity(id, 'voice', b.kind, b.text),
         usageFor: { episodeId: id, step: 'voice', label: 'Claude · voz (HeyGen)' },
       });
       if (r.error) this.activity(id, 'voice', 'error', r.error);
+      limitReached = !!r.limitReached;
       for (const l of lines) {
         const file = r.files[l.id];
         if (file) {
@@ -1120,8 +1490,8 @@ export class Pipeline {
       );
       this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'heygen-voice', label: `Voz del narrador (HeyGen)${spent !== null ? ` · ${spent} créditos premium` : ''}` }));
     });
-    if (stoppedAt) {
-      this.setStatus(id, 'voice', 'error', { error: `Límite de ${limit} crédito(s) premium de HeyGen: se detuvo antes de ${stoppedAt}. Sube el límite o genera las que faltan.` });
+    if (limitReached) {
+      this.setStatus(id, 'voice', 'error', { error: `Se llegó al límite de ${limit} crédito(s) premium de HeyGen. Aumenta el límite para generar las frases restantes.` });
       return;
     }
     const missing = this.narration(id).filter(needsTake).length;
@@ -1131,7 +1501,7 @@ export class Pipeline {
   private async generateVoices(id: string, lineIds?: string[]): Promise<void> {
     const e = this.get(id);
     if (!e.voice) {
-      this.setStatus(id, 'voice', 'error', { error: 'Elige una voz primero.' });
+      this.setStatus(id, 'voice', 'error', { error: 'Elige una voz para continuar.' });
       return;
     }
     const blocked = providerBlock(e.voice.provider, loadSettings().allowPaidProviders, keys());
@@ -1147,7 +1517,7 @@ export class Pipeline {
     // The plan is made before anything is sent (in line order), so lines generated in parallel
     // can never pass the limit. A failed call may still be charged: every sent line counts.
     const paid = e.voice.provider === 'elevenlabs';
-    const limit = e.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT;
+    const limit = e.voiceUnlimited ? Infinity : (e.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT);
     const plan = paid ? planVoiceRun(lines.map((l) => l.text), limit) : { total: 0, allowed: 0, fits: lines.length };
     const toSend = lines.slice(0, plan.fits);
     const stoppedAt: string | null = plan.fits < lines.length ? lines[plan.fits].id : null;
@@ -1155,10 +1525,10 @@ export class Pipeline {
     const key = keys().elevenlabs;
     const before = paid && key ? await elevenUsedCredits(key).catch(() => null) : null;
     if (paid) {
-      this.activity(id, 'voice', 'info', `Límite de esta ejecución: ${limit.toLocaleString('es-PE')} créditos (estimado de todas las frases: ${plan.total.toLocaleString('es-PE')}).`);
+      this.activity(id, 'voice', 'info', `${Number.isFinite(limit) ? `Límite de esta ejecución: ${limit.toLocaleString('es-PE')} créditos` : 'Sin límite de créditos'} (estimado de todas las frases: ${plan.total.toLocaleString('es-PE')}).`);
       if (stoppedAt) {
         const cost = lineCredits(lines[plan.fits].text);
-        this.activity(id, 'voice', 'error', `Se detiene en ${stoppedAt}: costaría ${cost} créditos y llevaría la ejecución a ${plan.allowed + cost} de ${limit}. No se envía.`);
+        this.activity(id, 'voice', 'error', `Se detuvo en ${stoppedAt}: costaría ${cost} créditos y superaría el límite (${plan.allowed + cost} de ${limit}).`);
       }
     }
     // One queue job per line: the episode's voice limit decides how many go at the same time.
@@ -1180,12 +1550,12 @@ export class Pipeline {
     if (paid && spent) {
       const after = key && before !== null ? await elevenUsedCredits(key).catch(() => null) : null;
       const real = before !== null && after !== null ? after - before : null;
-      this.activity(id, 'voice', 'result', `Gastado en esta ejecución: ≈ ${spent.toLocaleString('es-PE')} créditos${real !== null ? ` (ElevenLabs registra ${real.toLocaleString('es-PE')})` : ''} de un límite de ${limit.toLocaleString('es-PE')}.`);
+      this.activity(id, 'voice', 'result', `Consumido en esta ejecución: ≈ ${spent.toLocaleString('es-PE')} créditos${real !== null ? ` (ElevenLabs registra ${real.toLocaleString('es-PE')})` : ''} de un límite de ${limit.toLocaleString('es-PE')}.`);
       this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'elevenlabs', label: `Voz del narrador · ${real ?? spent} créditos` }));
     }
     const missing = this.narration(id).filter(needsTake).length;
     if (stoppedAt) {
-      this.setStatus(id, 'voice', 'error', { error: `Límite de ${limit.toLocaleString('es-PE')} créditos: se detuvo en ${stoppedAt}. Sube el límite o genera de nuevo para completar.` });
+      this.setStatus(id, 'voice', 'error', { error: `Límite de ${limit.toLocaleString('es-PE')} créditos: se detuvo en ${stoppedAt}. Aumenta el límite y vuelve a generar para completar.` });
       return;
     }
     this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : {});
@@ -1197,7 +1567,7 @@ function voiceProblem(lines: NarrationLine[]): string {
   const changed = lines.filter((l) => l.stale).map((l) => l.id);
   const missing = lines.filter((l) => !l.file).map((l) => l.id);
   return [
-    changed.length && `El texto cambió en el guion: ${changed.join(', ')} (genera de nuevo su audio).`,
+    changed.length && `El texto cambió en el guion: ${changed.join(', ')}. Vuelve a generar su audio.`,
     missing.length && `Sin audio: ${missing.join(', ')}.`,
   ]
     .filter(Boolean)

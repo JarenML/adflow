@@ -2,11 +2,12 @@
 // Select several pending ones to create them and write their scripts in one batch.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CircleDashed, Layers, Play, RefreshCw, Search, Wand2 } from 'lucide-react';
+import { CircleDashed, Eye, Layers, MonitorSmartphone, Play, RefreshCw, Search, Wand2 } from 'lucide-react';
 import type { LibraryItem, TeamStatus } from '@shared/types';
 import { TEAM_STATUSES, TEAM_STATUS_LABEL } from '@shared/progress';
 import { api } from '../lib/api';
 import { Button, cx, Empty, inputCls, Tag, TeamStatusPill } from '../components/ui';
+import { WatchView } from './WatchView';
 
 /** Groups spellings of the same business type ("Clínicas…" / "clinicas…  "). */
 function businessKey(b?: string): string {
@@ -15,12 +16,12 @@ function businessKey(b?: string): string {
 
 const TAB_LABEL: Record<TeamStatus, string> = {
   pendiente: 'Pendientes',
-  en_produccion: 'En producción',
+  en_produccion: 'En proceso',
   terminado: 'Terminados',
   publicado: 'Publicados',
 };
 
-export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
+export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void; onCreate: (sourceEpisodeId: string) => void }) {
   const [items, setItems] = useState<LibraryItem[]>();
   const [loadError, setLoadError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -56,6 +57,10 @@ export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
     api.getSettings().then((s) => setMe(s.episodeSource === 'produccion-redes' ? s.team?.userName : undefined));
   }, []);
   const takenByOther = (i: LibraryItem) => !i.episodeId && !!i.assignee && !!me && i.assignee !== me;
+  /** Yours, already started (or finished) on another computer: it is only consulted here, never created. */
+  const startedElsewhere = (i: LibraryItem) => !i.episodeId && !!me && i.status !== 'pendiente' && !takenByOther(i);
+  /** An episode someone else is producing, open read-only (never claimed nor created here). */
+  const [watching, setWatching] = useState<string>();
   const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   const list = items ?? [];
   /** Business types present in the current tab (with how many episodes each), A→Z. */
@@ -86,6 +91,9 @@ export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
 
   const open = async (i: LibraryItem) => {
     setError('');
+    // A pending episode goes to Crear: its Preparación is only a draft there and nothing is saved on
+    // this computer until «Siguiente: Guion».
+    if (!i.episodeId && i.status === 'pendiente') return onCreate(i.id);
     try {
       const e = await api.createEpisode(i.id);
       reload();
@@ -113,12 +121,15 @@ export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
     reload();
   };
 
+  const watched = watching ? items?.find((i) => i.id === watching) : undefined;
+  if (watched) return <WatchView item={watched} mine={!takenByOther(watched)} onBack={() => setWatching(undefined)} onRefresh={reload} />;
+
   return (
     <div className="mx-auto max-w-[1180px] px-8 py-8">
       <div className="mb-6 flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Biblioteca de episodios</h1>
-          <p className="mt-1 text-[13px] text-mute">Todos los episodios de la fuente elegida en Ajustes, por estado.</p>
+          <p className="mt-1 text-[13px] text-mute">Todos los episodios, organizados por estado.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button icon={<RefreshCw className={cx('size-4', refreshing && 'animate-spin')} />} disabled={refreshing} onClick={() => void reload()}>
@@ -163,7 +174,7 @@ export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
             </button>
           ))}
           {business && !businesses.some((b) => b.key === business) && (
-            <span className="text-faint">· el negocio elegido no tiene episodios en esta pestaña</span>
+            <span className="text-faint">· no hay episodios de este negocio en esta pestaña</span>
           )}
         </div>
       )}
@@ -172,7 +183,7 @@ export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
       {error && <div className="selectable mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-[12.5px] text-bad">{error}</div>}
 
       {!items ? null : !list.length ? (
-        <Empty icon={<CircleDashed className="size-5" />} title="La fuente no tiene episodios" hint="Revisa la fuente de episodios y la carpeta del playbook en Ajustes." />
+        <Empty icon={<CircleDashed className="size-5" />} title="La fuente no tiene episodios" hint="Revisa la conexión y el playbook en Ajustes." />
       ) : !shown.length ? (
         <Empty icon={<CircleDashed className="size-5" />} title={`Ningún episodio ${TEAM_STATUS_LABEL[tab].toLowerCase()}`} />
       ) : (
@@ -216,10 +227,16 @@ export function LibraryView({ onOpen }: { onOpen: (id: string) => void }) {
                   {i.summary && <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-mute">{i.summary}</p>}
                 </div>
                 {takenByOther(i) ? (
-                  <span className="text-[12px] text-faint">Lo lleva {i.assignee}</span>
+                  <Button size="sm" variant="ghost" icon={<Eye className="size-3.5" />} title={`Lo lleva ${i.assignee}: solo puedes ver en qué paso va`} onClick={() => setWatching(i.id)}>
+                    Ver
+                  </Button>
+                ) : startedElsewhere(i) ? (
+                  <Button size="sm" variant="ghost" icon={<MonitorSmartphone className="size-3.5" />} title="Empezó en otro dispositivo: aquí solo puedes consultar en qué paso va" onClick={() => setWatching(i.id)}>
+                    Consultar
+                  </Button>
                 ) : (
                 <Button size="sm" variant={i.episodeId ? 'secondary' : 'ghost'} icon={i.episodeId ? <Play className="size-3.5" /> : <Wand2 className="size-3.5" />} onClick={() => open(i)}>
-                  {i.episodeId ? 'Abrir' : i.status === 'pendiente' ? 'Crear' : 'Traer a AdFlow'}
+                  {i.episodeId ? 'Abrir' : 'Preparar'}
                 </Button>
                 )}
               </motion.div>

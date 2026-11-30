@@ -8,6 +8,7 @@ import { runCli, startCli } from './proc';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { getDataDir, resolveIn } from './store';
+import { feedCrop } from '@shared/finalVideo';
 
 /** The playbook's templates live next to its master prompt (creative/social/playbook/ in robles.ai). */
 const templatesDir = (pb: Playbook) => path.dirname(resolveIn(pb, pb.masterPrompt));
@@ -78,7 +79,7 @@ async function linkRuntime(project: string, log: (text: string) => void, signal?
   const key = createHash('sha256').update(fs.readFileSync(lockFile)).digest('hex').slice(0, 12);
   const runtime = path.join(getDataDir(), 'remotion', key);
   if (!fs.existsSync(path.join(runtime, 'node_modules', 'remotion'))) {
-    log('Instala Remotion (solo la primera vez: después lo comparten todos los episodios)');
+    log('Instala Remotion (solo la primera vez)');
     fs.mkdirSync(runtime, { recursive: true });
     for (const f of ['package.json', 'package-lock.json']) if (fs.existsSync(path.join(project, f))) fs.copyFileSync(path.join(project, f), path.join(runtime, f));
     const lock = fs.existsSync(path.join(runtime, 'package-lock.json'));
@@ -120,7 +121,7 @@ export async function prepareProject(
   let createdFrom: string | undefined;
   if (!isProject(dest)) {
     const src = projectSource(pb, episodeDir, serie);
-    if (!isProject(src.dir)) throw new Error('No se encontró la plantilla de Remotion en el playbook: actualízalo en Ajustes.');
+    if (!isProject(src.dir)) throw new Error('No se encontró la plantilla de Remotion en el playbook. Actualízalo desde Ajustes.');
     log(`Crea el proyecto Remotion desde ${src.label}`);
     fs.mkdirSync(dest, { recursive: true });
     for (const f of ['package.json', 'package-lock.json', 'tsconfig.json']) {
@@ -162,7 +163,7 @@ export async function prepareProject(
   if (!fs.readdirSync(sfx).some((f) => f.endsWith('.wav')) && fs.existsSync(tool)) {
     log('Sintetiza los efectos de sonido');
     const r = await runCli('python', [tool, sfx], { timeoutMs: 120_000, shell: false, signal });
-    if (r.code !== 0) log('No se pudieron sintetizar los efectos (falta Python): el video sale sin ellos.');
+    if (r.code !== 0) log('No se pudieron generar los efectos de sonido porque falta Python. El video se renderizará sin ellos.');
   }
 
   syncMaterial(episodeDir, dest);
@@ -211,15 +212,60 @@ export async function writeMaterialList(project: string): Promise<string> {
  * `parallel` is how many renders the queue lets run at once: with more than one, each gets an equal
  * share of the CPU threads (Remotion alone takes half of them per render, and two would fight).
  */
+/**
+ * True when the episode has its own Remotion project made from the playbook template (with the
+ * composition «Video» AdFlow renders). Episodes made outside AdFlow have none, or one of their own
+ * (e.g. «VideoA»/«VideoB»), and AdFlow never prepares or renders those: their 4:5 is a crop.
+ */
+export const hasProject = (episodeDir: string) => {
+  const dir = remotionDir(episodeDir);
+  if (!isProject(dir)) return false;
+  return /id=["'`]Video["'`]/.test(fs.readFileSync(path.join(dir, 'src', 'Root.tsx'), 'utf8'));
+};
+
+/** A folder where Remotion is installed, to borrow its ffmpeg (null: none yet, use the system's). */
+function remotionRuntime(): string | null {
+  const base = path.join(getDataDir(), 'remotion');
+  if (!fs.existsSync(base)) return null;
+  const dir = fs.readdirSync(base).map((d) => path.join(base, d)).find((d) => fs.existsSync(path.join(d, 'node_modules', 'remotion')));
+  return dir ?? null;
+}
+
+/**
+ * The 4:5 of an episode made outside AdFlow (no Remotion project to render it from): the 9:16 cut to
+ * the window over the safe zone, with its sound as it is.
+ */
+export async function cropToFeed(video: string, out: string, signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
+  const runtime = remotionRuntime();
+  const tool = (name: 'ffmpeg' | 'ffprobe', args: string[]) =>
+    runtime ? runCli('npx', ['remotion', name, ...args], { cwd: runtime, timeoutMs: 15 * 60_000, signal }) : runCli(name, args, { timeoutMs: 15 * 60_000, signal });
+  const probe = await tool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video]);
+  const [width, height] = probe.stdout.trim().split(',').map(Number);
+  if (!width || !height) return { ok: false, error: 'no se pudo leer el tamaño del video (falta ffmpeg)' };
+  if (height / width < 1.5) return { ok: false, error: 'el video no es vertical 9:16' };
+  const c = feedCrop(width, height);
+  const r = await tool('ffmpeg', ['-y', '-i', video, '-vf', `crop=${c.w}:${c.h}:0:${c.y}`, '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out]);
+  return r.code === 0 && fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
+}
+
+/** The 4:5 for the feeds lives in the same project as the composition «Feed» (playbook template). */
+export const hasFeedComposition = (project: string) => {
+  const root = path.join(project, 'src', 'Root.tsx');
+  return fs.existsSync(root) && /id=["'`]Feed["'`]/.test(fs.readFileSync(root, 'utf8'));
+};
+
 export function renderVideo(
   project: string,
   onProgress: (pct: number) => void,
   signal?: AbortSignal,
   parallel = 1,
+  opts: { composition?: string; out?: string; muted?: boolean } = {},
 ): Promise<{ ok: boolean; file: string; error?: string }> {
-  const out = path.join(project, 'out', 'video.mp4');
+  const rel = opts.out ?? 'out/video.mp4';
+  const out = path.join(project, rel);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const args = ['remotion', 'render', 'src/index.ts', 'Video', 'out/video.mp4', '--scale=1.5', '--crf=19'];
+  const args = ['remotion', 'render', 'src/index.ts', opts.composition ?? 'Video', rel, '--scale=1.5', '--crf=19'];
+  if (opts.muted) args.push('--muted');
   if (parallel > 1) args.push(`--concurrency=${Math.max(1, Math.floor(os.availableParallelism() / parallel))}`);
   return new Promise((resolve) => {
     const child = startCli('npx', args, { cwd: project });
@@ -248,6 +294,16 @@ export function renderVideo(
       resolve({ ok, file: out, error: ok ? undefined : tail.trim().split('\n').slice(-25).join('\n') || `Remotion terminó con código ${code}` });
     });
   });
+}
+
+/** Puts the (already mastered) audio of one video on another: the 4:5 takes the 9:16's sound. */
+export async function addAudio(project: string, video: string, audioFrom: string, out: string, signal?: AbortSignal): Promise<boolean> {
+  const r = await runCli(
+    'npx',
+    ['remotion', 'ffmpeg', '-y', '-i', video, '-i', audioFrom, '-map', '0:v', '-map', '1:a', '-c', 'copy', '-shortest', '-movflags', '+faststart', out],
+    { cwd: project, timeoutMs: 10 * 60_000, signal },
+  );
+  return r.code === 0 && fs.existsSync(out);
 }
 
 /** Brings the mix to −14 LUFS with the playbook's tool and puts it back on the video. Needs Python. */
