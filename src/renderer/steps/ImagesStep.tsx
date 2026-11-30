@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, ChevronDown, CircleAlert, Clapperboard, Eye, ImageIcon, MessageSquare, RefreshCw, Wand2 } from 'lucide-react';
+import { ChevronDown, CircleAlert, Clapperboard, Eye, ImageIcon, MessageSquare, RefreshCw, Wand2 } from 'lucide-react';
 import type { EpisodeState, ImageItem } from '@shared/types';
 import { api, useLive } from '../lib/api';
 import type { ChatTarget } from '../components/BrainPanel';
 import { Button, Card, cx, Empty, SectionTitle, Tag } from '../components/ui';
 import { SceneModal } from '../components/SceneModal';
+import { ApproveButton } from '../components/ApproveButton';
 
 function ImageCard({ img, episode, onAsk, onView, active }: { img: ImageItem; episode: EpisodeState; onAsk: () => void; onView: () => void; active: boolean }) {
   const [open, setOpen] = useState(false);
@@ -128,9 +129,7 @@ export function ImagesStep({ episode, onTarget, target }: { episode: EpisodeStat
                   Generar faltantes ({pending})
                 </Button>
               )}
-              <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} disabled={st === 'working' || st === 'approved' || done < list.length} onClick={() => api.act(episode.id, { step: 'images', type: 'approve' })}>
-                {st === 'approved' ? 'Aprobado' : 'Aprobar y seguir'}
-              </Button>
+              <ApproveButton episode={episode} step="images" disabled={st === 'working' || done < list.length} />
             </div>
           }
         />

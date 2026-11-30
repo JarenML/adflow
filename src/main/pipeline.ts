@@ -46,7 +46,7 @@ import { audioMusicFile, buildMusicPlan, MUSIC_CLAUDE, MUSIC_ELEVENLABS, MUSIC_F
 import { beatsByScene, cutsToAlign, describeAnalysis } from '@shared/musicAnalysis';
 import { analyzedAlready, analyzeMusic } from './musicAnalyze';
 import { runCli } from './proc';
-import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenMaxCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
+import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRun } from '@shared/voiceCredits';
 import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
@@ -237,7 +237,7 @@ export class Pipeline {
     return e;
   }
 
-  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): EpisodeState {
+  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): EpisodeState {
     return this.update(id, (e) => Object.assign(e, patch));
   }
 
@@ -386,7 +386,14 @@ export class Pipeline {
       if (a.type === 'removeClip') return void this.removeClip(id, a.sceneId);
       if (a.type === 'feedback') return this.brainStep(id, 'videos', P.videoFeedbackPrompt(a.sceneId, a.message));
       if (a.type === 'import') return this.importClip(id, a.sceneId);
-      if (a.type === 'generate') return this.generateClips(id, a.sceneIds);
+      if (a.type === 'generate') {
+        // The prompts are an inner detail of generating: written (for the chosen model) on the first run.
+        if (!this.clips(id).length) {
+          await this.prepareClips(id, true);
+          if (this.get(id).steps.videos.status === 'error' || !this.clips(id).length) return;
+        }
+        return this.generateClips(id, a.sceneIds?.length ? a.sceneIds : undefined);
+      }
     }
     if (a.step === 'voice') {
       if (a.type === 'generate') return this.generateVoices(id, a.lineIds);
@@ -429,11 +436,8 @@ export class Pipeline {
 
   private approve(id: string, step: StepId): EpisodeState {
     if (step === 'script') void this.shareScript(id);
-    // Approving the images opens Videos with the clips the script decided (tipo real_clip) and their
-    // prompts, ready to generate one by one.
-    if (step === 'images' && !fs.existsSync(path.join(this.get(id).dir, 'prompts_video.json'))) {
-      setTimeout(() => void this.act(id, { step: 'videos', type: 'prepare' }), 0);
-    }
+    // Videos goes in order: the person picks the model first, then asks for the prompts (they are
+    // written for that model), then generates. So approving Imágenes prepares nothing by itself.
     return this.update(id, (e) => {
       e.steps[step] = { ...e.steps[step], status: 'approved', updatedAt: now(), error: undefined };
       const next = STEP_IDS[STEP_IDS.indexOf(step) + 1];
@@ -832,8 +836,14 @@ export class Pipeline {
     return wanted.filter((w) => !kept.some((c) => c.escena === w));
   }
 
+  /** The video model the episode's clips use (Videos → Configuración). */
+  private clipModel(id: string) {
+    const e = this.get(id);
+    return videoModelFor(e.videoConfig?.provider ?? e.providers.video, e.videoConfig?.model ?? DEFAULT_VIDEO_MODEL);
+  }
+
   /** Writes the prompts of the script's clip scenes (no clips: an empty list, nothing to generate). */
-  private async prepareClips(id: string): Promise<void> {
+  private async prepareClips(id: string, thenGenerate = false): Promise<void> {
     const scenes = this.clipScenes(id);
     if (!scenes.length) {
       writeJson(this.videoPromptsFile(id), { clips: [] });
@@ -841,8 +851,9 @@ export class Pipeline {
       this.setStatus(id, 'videos', 'review', { error: undefined, note: 'El guion no lleva clips de video.' });
       return;
     }
-    this.activity(id, 'videos', 'info', `Clips del guion: ${scenes.map((s) => s.id).join(', ')}. Claude está escribiendo sus prompts.`);
-    await this.brainStep(id, 'videos', P.videosPrompt(scenes), { fresh: true });
+    const model = this.clipModel(id).label;
+    this.activity(id, 'videos', 'info', `Clips del guion: ${scenes.map((s) => s.id).join(', ')}. Claude está escribiendo sus prompts para ${model}.`);
+    await this.brainStep(id, 'videos', P.videosPrompt(scenes, model), { fresh: true, keepWorking: thenGenerate });
     const missing = this.syncClipList(id);
     if (missing.length) this.setStatus(id, 'videos', 'error', { error: `Falta el prompt de ${missing.join(', ')}` });
   }
@@ -916,7 +927,6 @@ export class Pipeline {
         prompt: c.prompt,
         audio: c.audio,
         durationS: c.duracion_s,
-        reason: c.motivo,
         file: c.archivo,
         exists: fs.existsSync(abs),
         url: fs.existsSync(abs) ? fileUrl(abs) : undefined,
@@ -1412,7 +1422,7 @@ export class Pipeline {
     if (blocked) return { error: blocked };
     if (e.voice.provider === 'heygen-voice') {
       // One line through the HeyGen MCP (one call, never repeated).
-      const r = await heygenSpeech({ dir: e.dir, outDir: path.join(e.dir, '.adflow', 'preview'), voiceId: e.voice.voiceId, lines: [{ id: `muestra-${Date.now()}`, text }] });
+      const r = await heygenSpeech({ dir: e.dir, outDir: path.join(e.dir, '.adflow', 'preview'), voiceId: e.voice.voiceId, lines: [{ id: `muestra-${Date.now()}`, text }], creditLimit: heygenLineCredits(text) });
       const file = Object.values(r.files)[0];
       return file ? { url: fileUrl(file) } : { error: Object.values(r.errors)[0] ?? r.error ?? 'HeyGen no devolvió audio.' };
     }
@@ -1426,26 +1436,25 @@ export class Pipeline {
     const e = this.get(id);
     const requested = this.narration(id).filter((l) => !lineIds?.length || lineIds.includes(l.id));
     if (!requested.length) return;
-    // The credit limit: only the lines whose characters fit (worst case, ceil(chars / 1,000)) are
-    // sent to Claude, and the hook lets it speak only those texts. The rest keep their old take.
-    const limit = e.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT;
-    const plan = planHeygenRun(requested.map((l) => l.text), limit);
-    const lines = requested.slice(0, plan.fits);
-    const stoppedAt = plan.fits < requested.length ? requested[plan.fits].id : null;
-    if (!lines.length) {
-      this.setStatus(id, 'voice', 'error', {
-        error: `${requested[0].id} superaría el límite de ${limit} crédito(s) premium de HeyGen (hasta ${heygenMaxCredits(requested[0].text.length)}). Aumenta el límite.`,
-      });
+    // The credit limit is checked on the real HeyGen balance after every line (see heygenSpeech): the run
+    // stops before the line that would pass it. The lines not sent keep their old take.
+    const limit = e.heygenUnlimited ? Infinity : (e.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT);
+    const lines = requested;
+    if (limit < 1) {
+      this.setStatus(id, 'voice', 'error', { error: 'El límite de créditos premium de HeyGen es 0: auméntalo para generar.' });
       return;
     }
     this.setStatus(id, 'voice', 'working', { error: undefined });
     let failed = 0;
+    let limitReached = false;
     await this.queue.add(id, 'voice', 'voice', `Voces HeyGen (${lines.length})`, async (signal) => {
       this.activity(
         id,
         'voice',
         'info',
-        `Límite de esta ejecución: ${limit} crédito(s) premium. ${plan.allowedChars} caracteres caben (como máximo ${heygenMaxCredits(plan.allowedChars)}).${stoppedAt ? ` Se detiene antes de ${stoppedAt}: no se envía.` : ''}`,
+        Number.isFinite(limit)
+          ? `Límite de esta ejecución: ${limit} crédito(s) premium. AdFlow lee tu saldo en HeyGen después de cada frase y se detiene antes de pasarlo.`
+          : 'Sin límite de créditos premium: se generan todas las frases.',
       );
       this.activity(id, 'voice', 'tool', `Generando ${lines.length} frase(s) con HeyGen (una solicitud por frase)`);
       const r = await heygenSpeech({
@@ -1453,11 +1462,13 @@ export class Pipeline {
         outDir: path.join(e.dir, 'voces', '.heygen'),
         voiceId: e.voice!.voiceId,
         lines: lines.map((l) => ({ id: l.id, text: l.text })),
+        creditLimit: limit,
         signal,
         onEvent: (b) => this.activity(id, 'voice', b.kind, b.text),
         usageFor: { episodeId: id, step: 'voice', label: 'Claude · voz (HeyGen)' },
       });
       if (r.error) this.activity(id, 'voice', 'error', r.error);
+      limitReached = !!r.limitReached;
       for (const l of lines) {
         const file = r.files[l.id];
         if (file) {
@@ -1479,8 +1490,8 @@ export class Pipeline {
       );
       this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'heygen-voice', label: `Voz del narrador (HeyGen)${spent !== null ? ` · ${spent} créditos premium` : ''}` }));
     });
-    if (stoppedAt) {
-      this.setStatus(id, 'voice', 'error', { error: `Límite de ${limit} crédito(s) premium de HeyGen: se detuvo antes de ${stoppedAt}. Aumenta el límite para generar las frases restantes.` });
+    if (limitReached) {
+      this.setStatus(id, 'voice', 'error', { error: `Se llegó al límite de ${limit} crédito(s) premium de HeyGen. Aumenta el límite para generar las frases restantes.` });
       return;
     }
     const missing = this.narration(id).filter(needsTake).length;
@@ -1506,7 +1517,7 @@ export class Pipeline {
     // The plan is made before anything is sent (in line order), so lines generated in parallel
     // can never pass the limit. A failed call may still be charged: every sent line counts.
     const paid = e.voice.provider === 'elevenlabs';
-    const limit = e.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT;
+    const limit = e.voiceUnlimited ? Infinity : (e.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT);
     const plan = paid ? planVoiceRun(lines.map((l) => l.text), limit) : { total: 0, allowed: 0, fits: lines.length };
     const toSend = lines.slice(0, plan.fits);
     const stoppedAt: string | null = plan.fits < lines.length ? lines[plan.fits].id : null;
@@ -1514,7 +1525,7 @@ export class Pipeline {
     const key = keys().elevenlabs;
     const before = paid && key ? await elevenUsedCredits(key).catch(() => null) : null;
     if (paid) {
-      this.activity(id, 'voice', 'info', `Límite de esta ejecución: ${limit.toLocaleString('es-PE')} créditos (estimado de todas las frases: ${plan.total.toLocaleString('es-PE')}).`);
+      this.activity(id, 'voice', 'info', `${Number.isFinite(limit) ? `Límite de esta ejecución: ${limit.toLocaleString('es-PE')} créditos` : 'Sin límite de créditos'} (estimado de todas las frases: ${plan.total.toLocaleString('es-PE')}).`);
       if (stoppedAt) {
         const cost = lineCredits(lines[plan.fits].text);
         this.activity(id, 'voice', 'error', `Se detuvo en ${stoppedAt}: costaría ${cost} créditos y superaría el límite (${plan.allowed + cost} de ${limit}).`);

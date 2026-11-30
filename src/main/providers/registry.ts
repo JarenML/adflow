@@ -67,10 +67,10 @@ export const PROVIDERS: ProviderInfo[] = [
     capability: 'video',
     name: 'ElevenLabs MCP',
     description:
-      'Claude genera cada clip con el conector de ElevenLabs de tu cuenta de Claude: sube la imagen de la escena como primer fotograma y usa el modelo Veo que elijas, 9:16. Funciona con cualquier plan de ElevenLabs que incluya Image & Video (desde Free).',
+      'Claude genera cada clip con el conector de ElevenLabs de tu cuenta de Claude: sube la imagen de la escena como primer fotograma y usa el modelo que elijas (Veo o Gemini Omni), 9:16. Funciona con cualquier plan de ElevenLabs que incluya Image & Video (desde Free).',
     billing: 'credits',
     implemented: true,
-    costNote: 'Créditos de ElevenLabs por clip según el modelo (Veo 3.1 Fast ≈ 3,640 por clip de 4 s). Conecta ElevenLabs en claude.ai → Connectors.',
+    costNote: 'Créditos de ElevenLabs por clip según el modelo (Veo 3.1 Fast ≈ 3,640 y Gemini Omni 1.2 Flash ≈ 2,592 por clip de 4 s). Conecta ElevenLabs en claude.ai → Connectors.',
   },
   {
     id: 'elevenlabs-video',

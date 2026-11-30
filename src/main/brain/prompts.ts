@@ -161,8 +161,7 @@ const CLIP_FORMAT = (example: ClipScene) => `{
       "archivo": "video/${example.id.toLowerCase()}.mp4",
       "prompt": "prompt en inglés con el bloque fijo de reglas para clips, la vestimenta completa del personaje y, si hay diálogo, la frase en español entre comillas",
       "audio": ${example.dialogue ? 'true' : 'false'},
-      "duracion_s": ${MAX_CLIP_S},
-      "motivo": "una frase corta: por qué esta escena necesita movimiento real"
+      "duracion_s": ${MAX_CLIP_S}
     }
   ]
 }`;
@@ -175,8 +174,10 @@ no le agregues palabras. Describe una sola acción que quepa en ese tiempo.`;
 const clipLine = (s: ClipScene) => `- ${s.id} · ${s.image} · ${s.dialogue ? `con diálogo (audio true): «${s.dialogue}»` : 'sin diálogo (audio false)'}`;
 
 /** Paso 4: the clips are already decided by the script; the brain only writes their prompts. */
-export function videosPrompt(scenes: ClipScene[]): string {
+export function videosPrompt(scenes: ClipScene[], model: string): string {
   return `Paso 4 del playbook: prompts de los clips de video.
+
+Los clips se generarán con ${model}: escribe los prompts pensando en ese modelo.
 
 Qué escenas llevan clip ya lo decidió el guion (tipo real_clip en escenas.json); no lo vuelvas a decidir.
 Escribe el prompt de exactamente estas escenas, ni una más ni una menos:

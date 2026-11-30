@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, CircleAlert, Coins, Hash, Loader2, Mic, Pause, Play, RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, Coins, Hash, Loader2, Mic, Pause, Play, RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, Settings, VoiceOption } from '@shared/types';
-import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenCredits, heygenMaxCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
+import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
 import { languageOptions, matchesVoice, voiceIdFromQuery, type GenderFilter } from '@shared/voiceFilter';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Empty, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
+import { ApproveButton } from '../components/ApproveButton';
 import { billingTag } from './PrepStep';
 import { needsTake } from '@shared/voiceTakes';
 
 const cleanError = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmt = (n: number) => n.toLocaleString('es-PE');
-/** HeyGen premium credits for some characters (1 per 1,000, shared meter), e.g. 0,43. */
-const hgCredits = (chars: number) => heygenCredits(chars).toLocaleString('es-PE', { maximumFractionDigits: 2 });
 
 const GENDERS: { id: GenderFilter; label: string }[] = [
   { id: 'all', label: 'Todas' },
@@ -70,9 +69,13 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const heygen = providerId === 'heygen-voice';
   // Each paid provider has its own limit per run, in its own credits: ElevenLabs credits (1 per
   // character) or HeyGen premium credits (1 per 1,000 characters, checked against the worst case).
-  const limit = heygen ? (episode.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT) : (episode.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT);
-  const [limitDraft, setLimitDraft] = useState(String(limit));
-  useEffect(() => setLimitDraft(String(limit)), [limit]);
+  const savedLimit = heygen ? (episode.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT) : (episode.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT);
+  // «Sin límite»: the run spends what it needs; the number stays saved for when it is turned off.
+  const unlimited = !!(heygen ? episode.heygenUnlimited : episode.voiceUnlimited);
+  const limit = unlimited ? Infinity : savedLimit;
+  const [limitDraft, setLimitDraft] = useState(String(savedLimit));
+  useEffect(() => setLimitDraft(String(savedLimit)), [savedLimit]);
+  const setUnlimited = (on: boolean) => void api.patchEpisode(episode.id, heygen ? { heygenUnlimited: on } : { voiceUnlimited: on });
   // A line whose text changed in the script after its take counts as missing: its audio says something else.
   const missingLines = list.filter(needsTake);
   const changedLines = list.filter((l) => l.stale);
@@ -83,7 +86,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const saveLimit = () => {
     const n = Math.max(0, Math.round(Number(limitDraft.replace(/[^\d]/g, '')) || 0));
     setLimitDraft(String(n));
-    if (n !== limit) void api.patchEpisode(episode.id, heygen ? { heygenCreditLimit: n } : { voiceCreditLimit: n });
+    if (n !== savedLimit) void api.patchEpisode(episode.id, heygen ? { heygenCreditLimit: n } : { voiceCreditLimit: n });
   };
 
   useEffect(() => {
@@ -201,11 +204,11 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
     ) : null;
 
   // What the limit card shows, in the provider's credits.
-  const hgNeed = heygenMaxCredits(hgPlan.chars);
+  const hgNeed = hgPlan.credits;
   const need = heygen ? hgNeed : planAll.total;
-  const overLimit = (paid || heygen) && (heygen ? hgPlan.fits < list.length : planAll.total > limit);
+  const overLimit = !unlimited && (paid || heygen) && (heygen ? hgPlan.fits < list.length : planAll.total > limit);
   const fitsCount = heygen ? hgPlan.fits : planAll.fits;
-  const meterPct = paid || heygen ? Math.min(100, Math.round((need / Math.max(1, limit)) * 100)) : 0;
+  const meterPct = !unlimited && (paid || heygen) ? Math.min(100, Math.round((need / Math.max(1, limit)) * 100)) : 0;
 
   return (
     <div className="space-y-5">
@@ -338,9 +341,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
           <div className="mt-2 flex items-start gap-2 rounded-xl border border-warn/25 bg-warn/5 p-3 text-[12px] text-warn">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
             <span>
-              En HeyGen, algunas muestras ▶ están en inglés aunque la voz sea en español; sirven solo como referencia del timbre.
-              Guíate por la etiqueta de idioma de cada voz (por ejemplo, <b>es</b>). La narración se genera en el idioma del guion.
-              Para escuchar el resultado real, usa «Probar la voz con una frase del guion».
+              Algunas muestras ▶ suenan en inglés, pero la narración sale en el idioma del guion. Para oír el resultado real, usa «Probar la voz con una frase del guion».
             </span>
           </div>
         )}
@@ -361,7 +362,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                 <Select value={sample} onChange={setSample} options={list.map((l) => ({ value: l.text, label: `${l.id} · ${l.text}` }))} />
               </Field>
               <Button icon={<Play className="size-4" />} loading={previewing} disabled={!episode.voice || !usable} onClick={preview}>
-                {paid ? `Probar (≈ ${fmt(lineCredits(sample))} créditos)` : heygen ? `Probar (${fmt(sample.length)} caracteres ≈ ${hgCredits(sample.length)} crédito)` : 'Probar'}
+                {paid ? `Probar (≈ ${fmt(lineCredits(sample))} créditos)` : heygen ? `Probar (${heygenLineCredits(sample)} crédito premium)` : 'Probar'}
               </Button>
               {previewUrl && <audio ref={audioRef} src={previewUrl} controls className="col-span-2 h-9 w-full" />}
             </div>
@@ -376,7 +377,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
             title={heygen ? 'Límite de créditos premium (HeyGen)' : 'Límite de créditos'}
             hint={
               heygen
-                ? 'HeyGen descuenta 1 crédito premium por cada 1,000 caracteres acumulados. AdFlow solo envía las frases que caben en el límite, calculado para el peor caso.'
+                ? 'AdFlow consulta tu saldo en HeyGen después de cada frase y se detiene antes de pasar el límite. Estimado: ≈ 1 crédito premium por frase (medido).'
                 : 'AdFlow verifica cada frase antes de enviarla y se detiene si superaría el límite. Un video completo usa ≈ 400–600 créditos (1 por carácter).'
             }
           />
@@ -385,22 +386,26 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
               <div className="relative">
                 <Coins className="absolute left-3 top-2.5 size-4 text-faint" />
                 <input
-                  className={cx(inputCls, 'pl-9')}
+                  className={cx(inputCls, 'pl-9', unlimited && 'text-faint')}
                   inputMode="numeric"
-                  value={limitDraft}
+                  disabled={unlimited}
+                  value={unlimited ? 'Sin límite' : limitDraft}
                   onChange={(e) => setLimitDraft(e.target.value)}
                   onBlur={saveLimit}
                   onKeyDown={(e) => e.key === 'Enter' && saveLimit()}
                 />
               </div>
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-[12.5px] text-mute">
+                <input type="checkbox" className="size-4 accent-[#7c5cff]" checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} />
+                Sin límite
+              </label>
             </Field>
             <div>
               <div className="mb-1.5 flex items-baseline justify-between text-[12.5px]">
                 <span className="text-mute">
                   {heygen ? (
                     <>
-                      Todas las frases: <span className="text-ink">{fmt(hgPlan.chars)} caracteres</span> ≈ {hgCredits(hgPlan.chars)} · como máximo{' '}
-                      <span className="text-ink">{hgNeed}</span> crédito{hgNeed === 1 ? '' : 's'}
+                      Todas las frases ({list.length}): <span className="text-ink">≈ {hgNeed}</span> crédito{hgNeed === 1 ? '' : 's'} premium
                     </>
                   ) : (
                     <>
@@ -408,13 +413,17 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                     </>
                   )}
                 </span>
-                <span className={cx(overLimit ? 'text-warn' : 'text-faint')}>{meterPct}% del límite</span>
+                {!unlimited && <span className={cx(overLimit ? 'text-warn' : 'text-faint')}>{meterPct}% del límite</span>}
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-panel-2">
-                <div className={cx('h-full rounded-full transition-all', overLimit ? 'bg-warn' : 'bg-brand-2')} style={{ width: `${meterPct}%` }} />
-              </div>
+              {!unlimited && (
+                <div className="h-2 overflow-hidden rounded-full bg-panel-2">
+                  <div className={cx('h-full rounded-full transition-all', overLimit ? 'bg-warn' : 'bg-brand-2')} style={{ width: `${meterPct}%` }} />
+                </div>
+              )}
               <p className={cx('mt-1.5 text-[12px]', overLimit ? 'text-warn' : 'text-faint')}>
-                {overLimit
+                {unlimited
+                  ? 'Sin límite: se generan todas las frases y se gasta lo que haga falta.'
+                  : overLimit
                   ? `Créditos insuficientes: se generarán ${fitsCount} de ${list.length} frases, hasta antes de ${list[fitsCount]?.id ?? ''}.`
                   : heygen
                     ? `Suficiente para todas las frases. Margen: ${limit - hgNeed} crédito(s) premium.`
@@ -433,7 +442,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
             paid
               ? 'Una toma por frase. Las frases que no se regeneren conservan su audio actual.'
               : heygen
-                ? `Todas las frases: ${fmt(planAll.total)} caracteres ≈ ${hgCredits(planAll.total)} crédito(s) premium (1 crédito por cada 1,000 caracteres acumulados). Una sola solicitud por frase.`
+                ? `Todas las frases: ≈ ${hgNeed} crédito(s) premium (≈ 1 por frase). Una sola solicitud por frase.`
                 : 'Voz provisional para ajustar tiempos. Las etiquetas de emoción solo funcionan con ElevenLabs.'
           }
           right={
@@ -493,7 +502,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                   title={
                     !episode.voice
                       ? 'Elige una voz primero'
-                      : `Genera solo ${l.id}${paid ? ` (≈ ${fmt(lineCredits(l.text))} créditos)` : heygen ? ` (${fmt(l.text.length)} caracteres ≈ ${hgCredits(l.text.length)} crédito)` : ''}`
+                      : `Genera solo ${l.id}${paid ? ` (≈ ${fmt(lineCredits(l.text))} créditos)` : heygen ? ` (${heygenLineCredits(l.text)} crédito premium)` : ''}`
                   }
                   onClick={() => api.act(episode.id, { step: 'voice', type: 'generate', lineIds: [l.id] })}
                 >
@@ -528,17 +537,9 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
             onClick={() => api.act(episode.id, { step: 'voice', type: 'generate' })}
           >
             {generated ? 'Regenerar todas' : 'Generar la narración'}
-            {paid ? ` (≈ ${fmt(planAll.total)})` : heygen ? ` (≈ ${hgCredits(planAll.total)} crédito)` : ''}
+            {paid ? ` (≈ ${fmt(planAll.total)})` : heygen ? (hgPlan.fits < list.length ? ` (≈ ${hgPlan.fits} de ${list.length} frases)` : ` (≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'})`) : ''}
           </Button>
-          <Button
-            size="sm"
-            variant={generated === list.length ? 'primary' : 'ghost'}
-            icon={<ArrowRight className="size-3.5" />}
-            disabled={st === 'working' || st === 'approved' || generated < list.length}
-            onClick={() => api.act(episode.id, { step: 'voice', type: 'approve' })}
-          >
-            {st === 'approved' ? 'Aprobado' : 'Aprobar y seguir'}
-          </Button>
+          <ApproveButton episode={episode} step="voice" disabled={st === 'working' || generated < list.length} />
         </div>
       </Card>
     </div>

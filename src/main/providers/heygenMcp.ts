@@ -2,8 +2,8 @@
 // cannot call the MCP itself, so Claude does the MCP part with a fixed recipe and writes the result
 // to a JSON file that AdFlow reads:
 // - the voice catalog (free: listing voices spends nothing), cached for a week;
-// - the narration: one create_speech call per line, never repeated (a PreToolUse hook enforces it),
-//   with the premium credits read before and after to log what the run really spent.
+// - the narration: one create_speech call per line, never repeated, with the real premium balance read
+//   after every line; hooks enforce both and stop the run before it passes the credit limit.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -159,27 +159,89 @@ Si HeyGen responde que no existe o da error, escribe {"error": "<el mensaje de H
 }
 
 /**
- * One-attempt lock for speech, enforced by Claude Code (PreToolUse hook): create_speech only for the
- * texts AdFlow asked for, and each text at most once per run. Anything else is blocked.
+ * The guard of a HeyGen run, enforced by Claude Code hooks (Claude cannot skip them):
+ * - PostToolUse on get_current_user: records the real premium balance HeyGen returned.
+ * - PreToolUse on create_speech: only the texts AdFlow asked for, each at most once; the balance must
+ *   have been read after the previous line; and the line is blocked when what the run really spent
+ *   (first balance − last balance) plus the next line (the most a line has cost so far, at least 1)
+ *   would pass the limit. Without a readable balance nothing is sent.
  */
-const GUARD_SCRIPT = `const fs = require('fs');
+export const GUARD_SCRIPT = `const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
-const [allowedFile, usedDir] = process.argv.slice(2);
+const [allowedFile, usedDir, limitArg] = process.argv.slice(2);
+const stateFile = path.join(usedDir, 'state.json');
+const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return { lines: 0, maxCost: 0, checked: false }; } };
+const writeState = (s) => { fs.mkdirSync(usedDir, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(s)); };
+const block = (why) => { process.stderr.write(why); process.exit(2); };
+
+// premium_credits.remaining, wherever it sits in the tool response (objects, JSON text, content blocks).
+function remaining(x, depth = 0) {
+  if (depth > 8 || x == null) return undefined;
+  if (typeof x === 'string') {
+    const t = x.trim();
+    if (t.startsWith('{') || t.startsWith('[')) { try { return remaining(JSON.parse(t), depth + 1); } catch {} }
+    const m = /"premium_credits"\\s*:\\s*\\{[^}]*?"remaining"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)/.exec(t);
+    return m ? Number(m[1]) : undefined;
+  }
+  if (Array.isArray(x)) { for (const v of x) { const r = remaining(v, depth + 1); if (r !== undefined) return r; } return undefined; }
+  if (typeof x === 'object') {
+    const pc = x.premium_credits;
+    if (pc && typeof pc === 'object' && typeof pc.remaining === 'number') return pc.remaining;
+    for (const v of Object.values(x)) { const r = remaining(v, depth + 1); if (r !== undefined) return r; }
+  }
+  return undefined;
+}
+
 let raw = '';
 process.stdin.on('data', (d) => (raw += d));
 process.stdin.on('end', () => {
   let ev = {};
   try { ev = JSON.parse(raw); } catch {}
   const tool = String(ev.tool_name || '');
+  const limit = Number(limitArg);
+
+  if (ev.hook_event_name === 'PostToolUse') {
+    if (!/get_current_user$/.test(tool)) process.exit(0);
+    const bal = remaining(ev.tool_response);
+    if (bal === undefined) process.exit(0);
+    const s = readState();
+    if (s.before === undefined) s.before = bal;
+    else if (!s.checked && s.lines > 0) s.maxCost = Math.max(s.maxCost, s.current - bal);
+    s.current = bal;
+    s.checked = true;
+    writeState(s);
+    process.exit(0);
+  }
+
   if (!/create_speech(_without_player)?$/.test(tool)) process.exit(0);
   const text = String((ev.tool_input || {}).text || '');
   const hash = crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
   const allowed = JSON.parse(fs.readFileSync(allowedFile, 'utf8'));
-  const block = (why) => { process.stderr.write(why); process.exit(2); };
   if (!allowed.includes(hash)) block('Bloqueado por AdFlow: ese texto no es una de las frases pedidas. Usa el texto exacto.');
-  const marker = require('path').join(usedDir, hash + '.used');
+  const marker = path.join(usedDir, hash + '.used');
   if (fs.existsSync(marker)) block('Bloqueado por AdFlow: esta frase ya tuvo su único intento. No se reintenta: anota el error en el resultado.');
-  fs.mkdirSync(usedDir, { recursive: true });
+  const s = readState();
+  if (limitArg === 'none') {
+    // Sin límite: still one attempt per line; the balance reads only log what was spent.
+    s.lines += 1;
+    s.checked = false;
+    writeState(s);
+    fs.writeFileSync(marker, new Date().toISOString());
+    process.exit(0);
+  }
+  if (s.before === undefined) block('Bloqueado por AdFlow: primero llama a get_current_user para leer los créditos premium.');
+  if (!s.checked) block('Bloqueado por AdFlow: llama a get_current_user antes de la siguiente frase, para medir lo que gastó la anterior.');
+  const spent = s.before - s.current;
+  const next = Math.max(1, s.maxCost);
+  if (!Number.isFinite(limit) || spent + next > limit) {
+    s.limitReached = true;
+    writeState(s);
+    block('Bloqueado por AdFlow: límite de ' + limitArg + ' crédito(s) premium. Esta ejecución ya gastó ' + spent + ' y la siguiente frase cuesta ~' + next + '. Detente: no generes más frases; en las que faltan anota el error "límite de créditos".');
+  }
+  s.lines += 1;
+  s.checked = false;
+  writeState(s);
   fs.writeFileSync(marker, new Date().toISOString());
   process.exit(0);
 });
@@ -198,6 +260,8 @@ export interface HeygenSpeechResult {
   errors: Record<string, string>;
   creditsBefore?: number;
   creditsAfter?: number;
+  /** The guard stopped the run before a line because it would pass the credit limit. */
+  limitReached?: boolean;
   error?: string;
 }
 
@@ -207,6 +271,8 @@ export async function heygenSpeech(opts: {
   outDir: string;
   voiceId: string;
   lines: HeygenLine[];
+  /** Premium credits this run may spend at most, measured on the real balance after every line (Infinity: no limit). */
+  creditLimit: number;
   configDir?: string;
   signal?: AbortSignal;
   onEvent?: (e: BrainEvent) => void;
@@ -221,6 +287,7 @@ export async function heygenSpeech(opts: {
   fs.writeFileSync(script, GUARD_SCRIPT, 'utf8');
   const resultFile = path.join(run, 'result.json');
   const q = (p: string) => `"${p.replace(/\\/g, '/')}"`;
+  const guardCmd = `node ${q(script)} ${q(allowedFile)} ${q(path.join(run, 'used'))} ${Number.isFinite(opts.creditLimit) ? Math.max(0, Math.floor(opts.creditLimit)) : 'none'}`;
 
   const res = await runBrain({
     cwd: run,
@@ -236,10 +303,14 @@ ${opts.lines.map((l) => `- ${l.id}: ${JSON.stringify(l.text)}`).join('\n')}
 
 Receta:
 1. get_current_user: anota subscription.credits.premium_credits.remaining como credits_before.
-2. Para cada frase, en orden, una sola llamada a create_speech_without_player con voiceId "${opts.voiceId}",
-   text (exacto), language "es" y outputFormat {"encoding": "mp3"}. Cada llamada gasta cuota: NUNCA la repitas,
-   ni si falla; si falla, anota el error de esa frase y sigue con la siguiente.
-3. get_current_user otra vez: credits_after.
+2. Para cada frase, en orden:
+   a. Una sola llamada a create_speech_without_player con voiceId "${opts.voiceId}", text (exacto), language "es"
+      y outputFormat {"encoding": "mp3"}. Cada llamada gasta cuota: NUNCA la repitas, ni si falla; si falla,
+      anota el error de esa frase y sigue con la siguiente.
+   b. get_current_user otra vez (AdFlow mide así lo gastado; sin esta consulta no deja pasar la siguiente frase).
+   Si AdFlow bloquea una frase por el límite de créditos, detente: no intentes más frases y anota en las que
+   faltan el error "límite de créditos".
+3. credits_after es el último saldo que leíste.
 4. Escribe ${resultFile.replace(/\\/g, '/')}:
 {"credits_before": 1014, "credits_after": 1010, "lines": [{"id": "n01", "audio_url": "url del audio", "error": null}]}
 No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
@@ -254,13 +325,22 @@ No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
     usageFor: opts.usageFor,
     settings: {
       hooks: {
-        PreToolUse: [{ matcher: `${HG}.*`, hooks: [{ type: 'command', command: `node ${q(script)} ${q(allowedFile)} ${q(path.join(run, 'used'))}` }] }],
+        PreToolUse: [{ matcher: `${HG}.*`, hooks: [{ type: 'command', command: guardCmd }] }],
+        PostToolUse: [{ matcher: `${HG}get_current_user`, hooks: [{ type: 'command', command: guardCmd }] }],
       },
     },
   });
 
   const out = readJson<{ credits_before?: number; credits_after?: number; lines?: { id: string; audio_url?: string | null; error?: string | null }[] }>(resultFile);
-  const result: HeygenSpeechResult = { files: {}, errors: {}, creditsBefore: out?.credits_before, creditsAfter: out?.credits_after };
+  // The guard's own record of the balance beats what Claude wrote: it is what HeyGen returned.
+  const guard = readJson<{ before?: number; current?: number; limitReached?: boolean }>(path.join(run, 'used', 'state.json'));
+  const result: HeygenSpeechResult = {
+    files: {},
+    errors: {},
+    creditsBefore: guard?.before ?? out?.credits_before,
+    creditsAfter: guard?.current ?? out?.credits_after,
+    limitReached: !!guard?.limitReached,
+  };
   if (!out) {
     result.error = `${res.error || res.text || 'Claude no devolvió un resultado.'}`.slice(0, 400);
     return result;

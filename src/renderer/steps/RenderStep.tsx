@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2, Circle, CircleAlert, Film, FolderOpen, RefreshCw, Wand2 } from 'lucide-react';
+import { CheckCircle2, Circle, CircleAlert, Film, FolderOpen, RefreshCw, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, SectionTitle, Tag } from '../components/ui';
+import { ApproveButton } from '../components/ApproveButton';
 
 // Checklist §6 of the playbook. Duration and size are measured; the rest is for the person to check.
 const CHECKLIST = [
@@ -102,9 +103,7 @@ export function RenderStep({ episode }: { episode: EpisodeState }) {
                 >
                   Renderizar de nuevo
                 </Button>
-                <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} disabled={working || st === 'approved'} onClick={() => api.act(episode.id, { step: 'render', type: 'approve' })}>
-                  {st === 'approved' ? 'Aprobado' : 'Aprobar y seguir'}
-                </Button>
+                <ApproveButton episode={episode} step="render" disabled={working} />
               </div>
             }
           />

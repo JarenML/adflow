@@ -1,4 +1,4 @@
-import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, FolderOpen, PanelRightOpen } from 'lucide-react';
 import type { StepId } from '@shared/types';
@@ -7,6 +7,7 @@ import { api, useClaudeUsage, useEpisode } from '../lib/api';
 import { BrainPanel, type ChatTarget } from '../components/BrainPanel';
 import { EpisodeClaudeUsage } from '../components/ClaudeUsage';
 import { Timeline } from '../components/Timeline';
+import { StepNavContext } from '../components/ApproveButton';
 import { Button, StatusPill, Tag, TeamStatusPill } from '../components/ui';
 import { PrepStep } from '../steps/PrepStep';
 import { ScriptStep } from '../steps/ScriptStep';
@@ -66,6 +67,12 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
   const chat = useChatPanel();
   const [selected, setSelected] = useState<StepId | null>(initialStep ?? null);
   const [target, setTarget] = useState<ChatTarget>();
+  const mainRef = useRef<HTMLElement>(null);
+  const goTo = useCallback((s: StepId) => {
+    setSelected(s);
+    setTarget(undefined);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, []);
 
   // Follow the episode's current step until the person picks another one.
   useEffect(() => {
@@ -121,7 +128,8 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1 overflow-y-auto">
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+          <StepNavContext.Provider value={goTo}>
           <div className="mx-auto max-w-[1100px] px-8 py-6">
             <div className="mb-5 flex items-center justify-between">
               <div>
@@ -139,6 +147,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
               </motion.div>
             </AnimatePresence>
           </div>
+          </StepNavContext.Provider>
         </main>
         {chat.collapsed ? (
           <aside className="flex w-11 shrink-0 flex-col items-center border-l border-line bg-panel/60 pt-3">

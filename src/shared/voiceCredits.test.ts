@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heygenCredits, heygenMaxCredits, lineCredits, planHeygenRun, planVoiceRun } from './voiceCredits';
+import { heygenLineCredits, lineCredits, planHeygenRun, planVoiceRun } from './voiceCredits';
 
 describe('voice credit limit', () => {
   it('one credit per character (eleven_v3)', () => {
@@ -19,17 +19,16 @@ describe('voice credit limit', () => {
     expect(planVoiceRun(['a'.repeat(60), 'b'.repeat(40)], 100).fits).toBe(2);
   });
 
-  it('HeyGen: 1 premium credit per 1,000 characters', () => {
-    expect(heygenCredits(1000)).toBe(1);
-    expect(heygenCredits(399)).toBeCloseTo(0.399);
+  it('HeyGen charges every request: at least 1 premium credit per line', () => {
+    expect(heygenLineCredits('Ahí está: doce de marzo.')).toBe(1);
+    expect(heygenLineCredits('a'.repeat(1000))).toBe(1);
+    expect(heygenLineCredits('a'.repeat(1001))).toBe(2);
   });
 
-  it('HeyGen limit uses the worst case: ceil(characters / 1,000)', () => {
-    expect(heygenMaxCredits(1)).toBe(1);
-    expect(heygenMaxCredits(1000)).toBe(1);
-    expect(heygenMaxCredits(1001)).toBe(2);
-    // 400 + 400 = 800 fits in 1 credit; +400 = 1,200 would need 2: stops before the third line.
-    expect(planHeygenRun(['a'.repeat(400), 'b'.repeat(400), 'c'.repeat(400)], 1)).toEqual({ chars: 1200, allowedChars: 800, fits: 2 });
+  it('HeyGen limit counts credits per line: 10 short lines need 10, a limit of 2 sends 2', () => {
+    const lines = Array.from({ length: 10 }, (_, i) => `Frase corta ${i}`);
+    expect(planHeygenRun(lines, 2)).toMatchObject({ credits: 10, allowedCredits: 2, fits: 2 });
+    expect(planHeygenRun(lines, 10).fits).toBe(10);
     expect(planHeygenRun(['a'.repeat(400)], 0).fits).toBe(0);
   });
 

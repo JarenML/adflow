@@ -119,7 +119,7 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
   activity(id: string): Promise<ActivityEvent[]>;
   queue(): Promise<QueueSnapshot>;

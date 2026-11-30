@@ -119,8 +119,11 @@ export interface EpisodeState {
   voice?: VoiceChoice;
   /** Max ElevenLabs credits one narrator run may spend (it stops before passing it). */
   voiceCreditLimit?: number;
-  /** Max HeyGen premium credits one narrator run may spend (worst case of its characters). */
+  /** Max HeyGen premium credits one narrator run may spend (measured on the real balance after each line). */
   heygenCreditLimit?: number;
+  /** «Sin límite»: the narrator run spends what it needs (ElevenLabs / HeyGen). */
+  voiceUnlimited?: boolean;
+  heygenUnlimited?: boolean;
   closingVoice: 'narrator' | 'template';
   videoConfig?: VideoClipConfig;
   /** The 4:5 for the feeds is rendered with the 9:16 unless this is false (Preparación). */
@@ -297,7 +300,6 @@ export interface ClipItem {
   prompt: string;
   audio: boolean;
   durationS: number;
-  reason: string;
   file: string;
   exists: boolean;
   url?: string;

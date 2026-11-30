@@ -1,0 +1,84 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { GUARD_SCRIPT } from './heygenMcp';
+
+const hash = (t: string) => createHash('sha256').update(t).digest('hex').slice(0, 16);
+const LINES = ['Frase uno.', 'Frase dos.', 'Frase tres.', 'Frase cuatro.'];
+
+let dir: string;
+let limit: number | 'none';
+
+/** Runs the hook as Claude Code would; true when it lets the call through. */
+function hook(event: Record<string, unknown>): { ok: boolean; why: string } {
+  const r = spawnSync(process.execPath, [path.join(dir, 'guard.cjs'), path.join(dir, 'allowed.json'), path.join(dir, 'used'), String(limit)], {
+    input: JSON.stringify(event),
+    encoding: 'utf8',
+  });
+  return { ok: r.status === 0, why: r.stderr };
+}
+/** The HeyGen MCP answer to get_current_user, as Claude Code passes it to PostToolUse. */
+const balance = (n: number) =>
+  hook({
+    hook_event_name: 'PostToolUse',
+    tool_name: 'mcp__heygen__get_current_user',
+    tool_response: [{ type: 'text', text: JSON.stringify({ subscription: { credits: { premium_credits: { remaining: n } } } }) }],
+  });
+const speak = (text: string) => hook({ hook_event_name: 'PreToolUse', tool_name: 'mcp__heygen__create_speech_without_player', tool_input: { text } });
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-guard-'));
+  fs.writeFileSync(path.join(dir, 'guard.cjs'), GUARD_SCRIPT);
+  fs.writeFileSync(path.join(dir, 'allowed.json'), JSON.stringify(LINES.map(hash)));
+});
+
+describe('HeyGen guard: credit limit on the real balance', () => {
+  it('needs the balance first, and again after every line', () => {
+    limit = 10;
+    expect(speak(LINES[0]).ok).toBe(false);
+    balance(100);
+    expect(speak(LINES[0]).ok).toBe(true);
+    expect(speak(LINES[1]).ok).toBe(false); // no balance read since the last line
+    balance(99);
+    expect(speak(LINES[1]).ok).toBe(true);
+  });
+
+  it('stops before the line that would pass the limit, learning what a line costs', () => {
+    limit = 5;
+    balance(100);
+    expect(speak(LINES[0]).ok).toBe(true);
+    balance(98); // spent 2; a line costs up to 2
+    expect(speak(LINES[1]).ok).toBe(true); // 2 + 2 ≤ 5
+    balance(95); // spent 5; a line costs up to 3
+    const r = speak(LINES[2]);
+    expect(r.ok).toBe(false);
+    expect(r.why).toContain('límite');
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'used', 'state.json'), 'utf8')).limitReached).toBe(true);
+  });
+
+  it('never repeats a line and only speaks the texts asked for', () => {
+    limit = 10;
+    balance(100);
+    expect(speak('Otra cosa').ok).toBe(false);
+    expect(speak(LINES[0]).ok).toBe(true);
+    balance(99);
+    expect(speak(LINES[0]).ok).toBe(false);
+  });
+
+  it('«Sin límite» sends every line once, without needing the balance', () => {
+    limit = 'none';
+    expect(speak(LINES[0]).ok).toBe(true);
+    expect(speak(LINES[1]).ok).toBe(true);
+    expect(speak(LINES[1]).ok).toBe(false); // still one attempt per line
+    expect(speak('Otra cosa').ok).toBe(false);
+  });
+
+  it('sends nothing when the balance cannot be read', () => {
+    limit = 10;
+    hook({ hook_event_name: 'PostToolUse', tool_name: 'mcp__heygen__get_current_user', tool_response: 'sin datos' });
+    expect(speak(LINES[0]).ok).toBe(false);
+  });
+});

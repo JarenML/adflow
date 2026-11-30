@@ -3,7 +3,7 @@
 // pipeline only calls them when paid providers are allowed in Settings.
 import fs from 'node:fs';
 import path from 'node:path';
-import { videoModel } from '@shared/videoModels';
+import { clipParams, videoModel } from '@shared/videoModels';
 
 const API = 'https://api.elevenlabs.io';
 
@@ -98,7 +98,6 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 /** Starts a clip, waits for it (polling every 10 s, at most 15 min) and saves the MP4. */
 export async function elevenClip(job: ClipJob): Promise<string> {
   const mime = /\.jpe?g$/i.test(job.image) ? 'image/jpeg' : /\.webp$/i.test(job.image) ? 'image/webp' : 'image/png';
-  const duration = [4, 6, 8].find((d) => d >= job.durationS) ?? 8;
   const headers = { 'xi-api-key': job.key, 'Content-Type': 'application/json' };
   const created = await fetch(`${API}/v1/flows/video`, {
     method: 'POST',
@@ -107,10 +106,8 @@ export async function elevenClip(job: ClipJob): Promise<string> {
       model_id: videoModel(job.model).elevenId,
       prompt: job.prompt,
       start_frame: { type: 'inline_base64', content_base64: fs.readFileSync(job.image).toString('base64'), mime_type: mime },
-      aspect_ratio: '9:16',
-      duration_secs: duration,
-      resolution: job.resolution,
-      generate_audio: job.audio,
+      // The API rejects fields a model does not take (generate_audio on Gemini Omni).
+      ...clipParams(job.model, job.durationS, job.resolution, job.audio),
     }),
     signal: job.signal,
   });
