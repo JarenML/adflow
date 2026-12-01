@@ -20,6 +20,7 @@ import type {
 } from './types';
 import type { Script, ScriptCheck } from './schemas';
 import type { FinalVideoUploads, RemoteVideo, VideoUploadProgress } from './finalVideo';
+import type { PreviewLine } from './narrationPreview';
 
 /** An update downloaded and installed when AdFlow closes (or now, with restartToUpdate). */
 export interface UpdateState {
@@ -102,6 +103,8 @@ export interface AdflowApi {
   providers(): Promise<ProviderInfo[]>;
   estimate(providerId: string, units: number, model?: string): Promise<string>;
   diagnostics(): Promise<DiagnosticItem[]>;
+  /** Installs a missing tool listed in Diagnóstico (by its item id; the command is fixed in the main process). */
+  installTool(id: string): Promise<{ ok: boolean; output: string }>;
   playbookSections(): Promise<{ id: string; title: string; found: boolean }[]>;
   playbookConfigOrigin(): Promise<{ origin: 'playbook' | 'preset' | 'empty'; error?: string }>;
   episodeSources(): Promise<EpisodeSourceInfo[]>;
@@ -133,6 +136,8 @@ export interface AdflowApi {
   /** Voices of a provider; refresh re-reads a cached catalog (HeyGen). */
   voices(providerId: string, refresh?: boolean): Promise<VoiceOption[]>;
   previewVoice(id: string, text: string): Promise<{ url?: string; error?: string }>;
+  /** «Escuchar la narración» (Guion): every narrator line with a free Edge TTS voice, only as a test. */
+  previewNarration(id: string, voiceId: string): Promise<{ lines: PreviewLine[]; error?: string; missingEdge?: boolean }>;
   /** Local URL of a voice's recorded sample (ElevenLabs preview_url): free, no credits. */
   /** One voice by its ID (free), for a voice heard on the provider's site. */
   voiceById(providerId: string, voiceId: string): Promise<VoiceOption>;
@@ -191,6 +196,7 @@ export const API_METHODS = [
   'providers',
   'estimate',
   'diagnostics',
+  'installTool',
   'playbookSections',
   'playbookConfigOrigin',
   'episodeSources',
@@ -222,6 +228,7 @@ export const API_METHODS = [
   'narration',
   'voices',
   'previewVoice',
+  'previewNarration',
   'voiceById',
   'voiceSample',
   'openPath',

@@ -29,6 +29,12 @@ function initialRoute(): Route {
 
 export default function App() {
   const [route, setRoute] = useState<Route>(initialRoute);
+  // A link that sets the hash (e.g. «Ir a Diagnóstico» from the Guion's narration test) opens that view.
+  useEffect(() => {
+    const onHash = () => setRoute(initialRoute());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [settings, setSettings] = useState<Settings>();
   const q = useQueue();
   const team = useTeamIdentity();

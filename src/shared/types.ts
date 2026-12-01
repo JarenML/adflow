@@ -43,6 +43,37 @@ export interface StepState {
   updatedAt?: string;
   note?: string;
   error?: string;
+  /** Why an approved step went back to review because the script changed after it (cleared on approval). */
+  outdated?: string;
+  /** Render final: changes Claude made to the project (asked in the chat) that the video does not have
+   * yet, in the order asked. Cleared when a render finishes. */
+  unrendered?: string[];
+}
+
+/** A moment of the final video the person flagged for a change (Render final → chat). */
+export interface VideoMark {
+  /** Seconds from the start. */
+  at: number;
+  /** Which render was playing: the 9:16 or the 4:5. */
+  format: 'reels' | 'feed';
+}
+
+/** Pure: 30.25 → «0:30.2». */
+export function formatMark(at: number): string {
+  const tenths = Math.round(Math.max(0, at) * 10) / 10;
+  const m = Math.floor(tenths / 60);
+  const s = tenths - m * 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
+/**
+ * Pure: where «Aprobar y seguir» on `step` goes: the first later step that is not approved, skipping the
+ * ones already approved (e.g. after a narrator line changed, Imágenes and Videos are still approved, so
+ * it goes to Voz). When every later step is approved, the next one. Undefined on the last step.
+ */
+export function stepAfterApproval(steps: Record<StepId, StepState>, step: StepId): StepId | undefined {
+  const later = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1);
+  return later.find((s) => steps[s].status !== 'approved') ?? later[0];
 }
 
 export interface CostEntry {
@@ -237,6 +268,8 @@ export interface DiagnosticItem {
   ok: boolean;
   detail: string;
   required: boolean;
+  /** When missing and AdFlow can install it: the command it runs, or why it cannot yet (e.g. needs Python). */
+  install?: { command: string; blockedBy?: string };
 }
 
 /**
@@ -338,7 +371,7 @@ export interface VoiceOption {
 /** Actions the renderer can ask the pipeline to run. */
 export type PipelineAction =
   | { step: 'script'; type: 'generate' }
-  | { step: 'script'; type: 'feedback'; message: string }
+  | { step: 'script'; type: 'feedback'; message: string; sceneId?: string }
   | { step: 'script'; type: 'regenerate' }
   | { step: 'images'; type: 'prepare' }
   | { step: 'images'; type: 'generate'; sceneIds?: string[] }
@@ -354,7 +387,7 @@ export type PipelineAction =
   | { step: 'voice'; type: 'preview'; text: string }
   | { step: 'voice'; type: 'generate'; lineIds?: string[] }
   | { step: 'render'; type: 'build' }
-  | { step: 'render'; type: 'feedback'; message: string }
+  | { step: 'render'; type: 'feedback'; message: string; mark?: VideoMark }
   | { step: 'render'; type: 'rerender' }
   | { step: 'publish'; type: 'adCopy' }
   | { step: 'publish'; type: 'feedback'; message: string }

@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { getDataDir, resolveIn } from './store';
 import { feedCrop } from '@shared/finalVideo';
+import { wavSamples } from '@shared/musicImage';
+import { speechEnd, speechNote } from '@shared/speechEnd';
 
 /** The playbook's templates live next to its master prompt (creative/social/playbook/ in robles.ai). */
 const templatesDir = (pb: Playbook) => path.dirname(resolveIn(pb, pb.masterPrompt));
@@ -182,6 +184,28 @@ export async function mediaDuration(project: string, file: string): Promise<numb
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Where a clip's speech ends (see shared/speechEnd.ts): null when it has no sound, undefined when it
+ * could not be measured (then MATERIAL.md says nothing about it).
+ */
+async function clipSpeechEnd(project: string, file: string): Promise<number | null | undefined> {
+  const rate = 8000;
+  const tmp = path.join(os.tmpdir(), `adflow-voz-${process.pid}-${Date.now()}.wav`);
+  try {
+    const r = await runCli('npx', ['remotion', 'ffmpeg', '-y', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-c:a', 'pcm_s16le', tmp], {
+      cwd: project,
+      timeoutMs: 60_000,
+    });
+    if (r.code !== 0 || !fs.existsSync(tmp)) return /does not contain any stream|matches no streams/i.test(`${r.stderr}${r.stdout}`) ? null : undefined;
+    const samples = wavSamples(fs.readFileSync(tmp));
+    return samples ? speechEnd(samples, rate) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 /** What Claude gets to know about the material: files and lengths, written next to the project. */
 export async function writeMaterialList(project: string): Promise<string> {
   const pub = path.join(project, 'public');
@@ -198,8 +222,17 @@ export async function writeMaterialList(project: string): Promise<string> {
     if (!files.length) lines.push('- (ninguno)');
     for (const f of files) {
       const d = /\.(png|jpe?g|webp)$/i.test(f) ? null : await mediaDuration(project, path.join(abs, f));
-      lines.push(`- ${dir}/${f}${d !== null ? ` · ${d.toFixed(2)} s` : ''}`);
+      // Clips: also until when the character speaks, so a scene never cuts them mid-word.
+      const end = dir === 'clips' ? await clipSpeechEnd(project, path.join(abs, f)) : undefined;
+      lines.push(`- ${dir}/${f}${d !== null ? ` · ${d.toFixed(2)} s` : ''}${end !== undefined ? speechNote(end, d) : ''}`);
     }
+    if (dir === 'clips' && files.length)
+      lines.push(
+        '',
+        'Lo que dice cada clip lo midió AdFlow en su audio. Una escena con clip dura como mínimo hasta ese',
+        'punto (empieza el clip desde su inicio); si no cabe en los tiempos de escenas.json, alarga la escena y',
+        'corre las siguientes en lugar de cortar al personaje a media palabra.',
+      );
     lines.push('');
   }
   const text = `# Material del episodio\n\nUsa estos archivos con staticFile('<carpeta>/<archivo>').\n\n${lines.join('\n')}`;
@@ -246,6 +279,16 @@ export async function cropToFeed(video: string, out: string, signal?: AbortSigna
   const c = feedCrop(width, height);
   const r = await tool('ffmpeg', ['-y', '-i', video, '-vf', `crop=${c.w}:${c.h}:0:${c.y}`, '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out]);
   return r.code === 0 && fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
+}
+
+/** One frame of a video as a PNG (the moment the person flagged), for Claude to look at. */
+export async function frameAt(video: string, seconds: number, out: string, signal?: AbortSignal): Promise<boolean> {
+  const runtime = remotionRuntime();
+  const args = ['-y', '-loglevel', 'error', '-ss', seconds.toFixed(2), '-i', video, '-frames:v', '1', out];
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(out, { force: true });
+  await (runtime ? runCli('npx', ['remotion', 'ffmpeg', ...args], { cwd: runtime, timeoutMs: 60_000, signal }) : runCli('ffmpeg', args, { timeoutMs: 60_000, signal }));
+  return fs.existsSync(out);
 }
 
 /** The 4:5 for the feeds lives in the same project as the composition «Feed» (playbook template). */

@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { isStale, needsTake, parseTakes } from './voiceTakes';
+import { changedNarration, isStale, needsTake, parseTakes } from './voiceTakes';
+import type { Scene } from './schemas';
+
+const scene = (id: string, texto: string | null, tipo = 'real_imagen', quien = 'Narrador'): Scene =>
+  ({ id, tipo, locucion: texto === null ? null : { quien, texto } }) as Scene;
+
+describe('changed narration', () => {
+  const before = [scene('S01', 'Una hora de reunión.'), scene('S02', 'Tres líneas de notas.'), scene('S03', null), scene('S04', 'Hola', 'real_clip', 'Camila')];
+
+  it('names only the scenes whose narrator line changed', () => {
+    const after = [scene('S01', ' Una  hora de reunión. '), scene('S02', 'Solo tres líneas.'), scene('S03', null), scene('S04', 'Chau', 'real_clip', 'Camila')];
+    expect(changedNarration(before, after)).toEqual(['S02']);
+  });
+
+  it('counts a line added or removed, and ignores the logo and the closing', () => {
+    const after = [scene('S01', 'Una hora de reunión.'), scene('S03', 'Ahora habla.'), scene('logo', 'x', 'logo_estudio'), scene('fin', 'x', 'final')];
+    expect(changedNarration(before, after)).toEqual(['S03', 'S02']);
+    expect(changedNarration(before, before)).toEqual([]);
+  });
+});
 
 describe('voice takes', () => {
   it('marks a take whose text changed in the script', () => {

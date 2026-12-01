@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
 import { MAX_RENDERS } from '@shared/types';
 import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
 import type { CodexUsage } from '@shared/api';
@@ -452,15 +452,7 @@ export function SettingsView() {
             <div className="space-y-2">
               {!diag && [0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-14 rounded-xl" />)}
               {diag?.map((d) => (
-                <div key={d.id} className="flex items-center gap-3 rounded-xl border border-line bg-panel-2/30 px-4 py-3">
-                  {d.ok ? <CheckCircle2 className="size-5 text-ok" /> : d.required ? <CircleAlert className="size-5 text-bad" /> : <CircleDashed className="size-5 text-warn" />}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold">
-                      {d.label} {d.required && !d.ok && <span className="text-[11px] font-normal text-bad">· requerido</span>}
-                    </p>
-                    <p className="selectable truncate text-[12px] text-faint">{d.detail}</p>
-                  </div>
-                </div>
+                <DiagnosticRow key={d.id} d={d} onInstalled={() => api.diagnostics().then(setDiag)} />
               ))}
             </div>
           </Card>
@@ -469,6 +461,58 @@ export function SettingsView() {
         {tab === 'about' && <AboutTab settings={s} save={save} />}
       </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * One check of Diagnóstico. A missing tool AdFlow can install has «Instalar» (the command is shown and
+ * fixed in the main process); when it needs another tool first (Python, Node) the button says so.
+ */
+function DiagnosticRow({ d, onInstalled }: { d: DiagnosticItem; onInstalled: () => void }) {
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; output?: string }>({});
+  const install = async () => {
+    setState({ busy: true });
+    try {
+      const r = await api.installTool(d.id);
+      setState({ ok: r.ok, output: r.output });
+      if (r.ok) onInstalled();
+    } catch (err) {
+      setState({ ok: false, output: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  return (
+    <div className="rounded-xl border border-line bg-panel-2/30 px-4 py-3">
+      <div className="flex items-center gap-3">
+        {d.ok ? <CheckCircle2 className="size-5 text-ok" /> : d.required ? <CircleAlert className="size-5 text-bad" /> : <CircleDashed className="size-5 text-warn" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold">
+            {d.label} {d.required && !d.ok && <span className="text-[11px] font-normal text-bad">· requerido</span>}
+          </p>
+          <p className="selectable truncate text-[12px] text-faint">{d.detail}</p>
+          {!d.ok && d.install && <p className="selectable truncate font-mono text-[11px] text-faint">{d.install.command}</p>}
+        </div>
+        {!d.ok && d.install && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Download className="size-3.5" />}
+            loading={state.busy}
+            disabled={!!d.install.blockedBy}
+            title={d.install.blockedBy ?? `Ejecuta: ${d.install.command}`}
+            onClick={() => void install()}
+          >
+            {state.busy ? 'Instalando…' : (d.install.blockedBy ?? 'Instalar')}
+          </Button>
+        )}
+      </div>
+      {state.output && !state.busy && (
+        <div className={cx('selectable mt-2 whitespace-pre-wrap rounded-lg px-3 py-2 font-mono text-[11px]', state.ok ? 'bg-ok/5 text-ok' : 'bg-bad/5 text-bad')}>
+          {state.ok ? 'Instalado. ' : 'No se pudo instalar. '}
+          {state.output}
+          {state.ok && ['node', 'python', 'ffmpeg'].includes(d.id) && '\nSi sigue apareciendo como faltante, cierra y abre AdFlow para que lo encuentre.'}
+        </div>
+      )}
     </div>
   );
 }

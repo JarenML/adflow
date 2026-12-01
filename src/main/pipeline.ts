@@ -1,5 +1,6 @@
 // The orchestrator: creates episodes and runs each pipeline step through the work queue.
 // Every step ends in "review": the person approves it (or asks for changes) before the next one.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,8 +19,9 @@ import type {
   SourceEpisode,
   QueueSnapshot,
   StepId,
+  VideoMark,
 } from '@shared/types';
-import { clampRenders, STEP_IDS } from '@shared/types';
+import { clampRenders, formatMark, STEP_IDS, stepAfterApproval } from '@shared/types';
 import {
   imagePromptsSchema,
   isClipScene,
@@ -31,7 +33,7 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, writeMaterialList } from './render';
+import { addAudio, cropToFeed, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, writeMaterialList } from './render';
 import * as P from './brain/prompts';
 import { episodeSlug, serieSlug } from './playbookParse';
 import { stepContext } from './playbook';
@@ -52,7 +54,8 @@ import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/
 import { heygenSpeech } from './providers/heygenMcp';
 import { synthesize } from './providers/voices';
 import { WorkQueue } from './queue';
-import { isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
+import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
+import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
 import {
   activePlaybook,
   listEpisodeDirs,
@@ -327,6 +330,8 @@ export class Pipeline {
           const ok = await taking.finally(() => setTimeout(() => this.claiming.delete(id), 5_000));
           if (!ok) return;
         }
+        if (a.step === 'render' && this.get(id).steps.render.unrendered?.length)
+          return void this.setStatus(id, 'render', 'error', { error: 'El video no tiene los últimos cambios pedidos a Claude: pulsa «Renderizar con los cambios» y revísalo antes de aprobar.' });
         if (a.step === 'voice') {
           const pending = this.narration(id).filter(needsTake);
           if (pending.length) return void this.setStatus(id, 'voice', 'error', { error: voiceProblem(pending) });
@@ -340,6 +345,9 @@ export class Pipeline {
       case 'cancel':
         return this.queue.cancel(id, a.step);
     }
+    // A change to the script is a change to the script: it is reviewed again, and so are the steps
+    // that depend on a narration line that changed.
+    if (a.step === 'script' && a.type === 'feedback') return this.scriptFeedback(id, a.message, a.sceneId);
     // A message to Claude on an approved step keeps it approved (and where the episode was): it runs
     // as working, and if it ends fine the approval comes back instead of «Esperando por ti».
     if (a.type === 'feedback' && this.get(id).steps[a.step].status === 'approved') {
@@ -350,11 +358,72 @@ export class Pipeline {
           e.steps[a.step] = { ...e.steps[a.step], status: 'approved', updatedAt: now(), error: undefined };
           e.current = current;
         });
-        if (a.step === 'script') void this.shareScript(id);
       }
       return res;
     }
     return this.run(id, a);
+  }
+
+  /** The script files as they are now, to tell whether a change touched them. */
+  private scriptFiles(id: string): string {
+    const dir = this.get(id).dir;
+    return ['guion.md', 'escenas.json'].map((f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : '')).join('\u0000');
+  }
+
+  /**
+   * A message to Claude about the script, optionally about one scene (picked on its card). When Claude
+   * really changes the script, the script goes back to review (even if it was approved); when a
+   * narration line changed, the narrator's voice and the final render, if approved, go back to review
+   * too, since their takes and video no longer match. A message that changes nothing keeps everything.
+   */
+  private async scriptFeedback(id: string, message: string, sceneId?: string): Promise<unknown> {
+    const wasApproved = this.get(id).steps.script.status === 'approved';
+    const current = this.get(id).current;
+    const filesBefore = this.scriptFiles(id);
+    const scenesBefore = this.script(id).script?.escenas ?? [];
+    const scene = sceneId ? scenesBefore.find((s) => s.id === sceneId) : undefined;
+    const res = await this.brainStep(
+      id,
+      'script',
+      P.scriptFeedbackPrompt(message, scene ? { id: scene.id, narration: sceneNarration(scene)?.text } : undefined),
+    );
+    // Failed or stopped: the step shows that, and nothing downstream changes.
+    if (this.get(id).steps.script.status !== 'review') return res;
+    if (this.scriptFiles(id) === filesBefore) {
+      if (wasApproved)
+        this.update(id, (e) => {
+          e.steps.script = { ...e.steps.script, status: 'approved', updatedAt: now(), error: undefined };
+          e.current = current;
+        });
+      return res;
+    }
+    const changed = changedNarration(scenesBefore, this.script(id).script?.escenas ?? []);
+    if (!changed.length) return res;
+    const which = changed.join(', ');
+    const reopened: string[] = [];
+    this.update(id, (e) => {
+      for (const [step, label] of [['voice', 'Voz'], ['render', 'Render final']] as const) {
+        if (e.steps[step].status !== 'approved') continue;
+        reopened.push(label);
+        e.steps[step] = {
+          ...e.steps[step],
+          status: 'review',
+          updatedAt: now(),
+          outdated:
+            step === 'voice'
+              ? `La locución de ${which} cambió en el guion: regenera esa frase y vuelve a aprobar.`
+              : `La locución de ${which} cambió en el guion: pulsa «Renderizar con los cambios» y vuelve a aprobar.`,
+        };
+      }
+      e.current = 'script';
+    });
+    this.activity(
+      id,
+      'script',
+      'info',
+      `Cambió la locución de ${which}.${reopened.length ? ` ${reopened.join(' y ')} vuelve${reopened.length > 1 ? 'n' : ''} a revisión.` : ''} Aprueba el guion de nuevo para seguir.`,
+    );
+    return res;
   }
 
   /** Every action except approve, reopen and cancel. */
@@ -365,7 +434,6 @@ export class Pipeline {
         this.archive(id, 'script', ['guion.md', 'escenas.json']);
         return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title), { fresh: true });
       }
-      if (a.type === 'feedback') return this.brainStep(id, 'script', P.scriptFeedbackPrompt(a.message));
     }
     if (a.step === 'images') {
       if (a.type === 'prepare') {
@@ -400,7 +468,7 @@ export class Pipeline {
     }
     if (a.step === 'render') {
       if (a.type === 'build') return this.buildRender(id, 'build');
-      if (a.type === 'feedback') return this.buildRender(id, 'feedback', a.message);
+      if (a.type === 'feedback') return this.buildRender(id, 'feedback', a.message, a.mark);
       if (a.type === 'rerender') return this.buildRender(id, 'rerender');
     }
     if (a.step === 'publish') {
@@ -439,12 +507,12 @@ export class Pipeline {
     // Videos goes in order: the person picks the model first, then asks for the prompts (they are
     // written for that model), then generates. So approving Imágenes prepares nothing by itself.
     return this.update(id, (e) => {
-      e.steps[step] = { ...e.steps[step], status: 'approved', updatedAt: now(), error: undefined };
+      e.steps[step] = { ...e.steps[step], status: 'approved', updatedAt: now(), error: undefined, outdated: undefined };
       const next = STEP_IDS[STEP_IDS.indexOf(step) + 1];
-      if (next) {
-        if (e.steps[next].status === 'locked') e.steps[next] = { status: 'ready', updatedAt: now() };
-        e.current = next;
-      }
+      if (next && e.steps[next].status === 'locked') e.steps[next] = { status: 'ready', updatedAt: now() };
+      // The approved steps in between are skipped: the first one still to do comes next.
+      const go = stepAfterApproval(e.steps, step);
+      if (go) e.current = go;
     });
   }
 
@@ -514,13 +582,27 @@ export class Pipeline {
     return this.newestMp4(id, (f) => !FEED_FILE.test(f));
   }
 
+  /**
+   * The moment flagged on the final video, as Claude gets it: the time, the composition and a PNG of
+   * that frame inside the project (out/marca.png), so it sees what the person saw. Without ffmpeg, no PNG.
+   */
+  private async markForClaude(id: string, project: string, mark: VideoMark) {
+    const feed = mark.format === 'feed';
+    const video = feed ? this.feedVideo(id) : this.finalVideo(id);
+    const label = `${formatMark(mark.at)} del ${feed ? '4:5' : '9:16'}`;
+    this.activity(id, 'render', 'info', `Cambio marcado en ${label}`);
+    const rel = 'out/marca.png';
+    const ok = video ? await frameAt(path.join(this.get(id).dir, video.file), mark.at, path.join(project, rel)).catch(() => false) : false;
+    return { label, at: mark.at, composition: feed ? ('Feed' as const) : ('Video' as const), frame: ok ? rel : undefined };
+  }
+
   /** True when the episode has its own Remotion project (episodes made outside AdFlow do not). */
   hasProject(id: string): boolean {
     return hasProject(this.get(id).dir);
   }
 
   /**
-   * «Renderizar de nuevo» of an episode made outside AdFlow: cuts the final 9:16 to the window
+   * «Recortar a 4:5» of an episode made outside AdFlow: cuts the final 9:16 to the window
    * over the safe zone. The 9:16 and the step's status are not touched.
    */
   async cropFeed(id: string): Promise<{ file: string; sizeMB: number }> {
@@ -582,7 +664,7 @@ export class Pipeline {
       .filter((a): a is ActivityEvent => !!a);
   }
 
-  private setStatus(id: string, step: StepId, status: EpisodeState['steps'][StepId]['status'], extra: { error?: string; note?: string } = {}) {
+  private setStatus(id: string, step: StepId, status: EpisodeState['steps'][StepId]['status'], extra: { error?: string; note?: string; outdated?: undefined; unrendered?: undefined } = {}) {
     this.update(id, (e) => {
       e.steps[step] = { ...e.steps[step], status, updatedAt: now(), ...extra };
       if (status === 'working' || status === 'review') e.current = step;
@@ -1065,7 +1147,7 @@ export class Pipeline {
    * feedback: Claude applies a change on the same project, then it renders again.
    * rerender: renders the project as it is (after editing it by hand, or new voices or clips).
    */
-  private async buildRender(id: string, mode: 'build' | 'feedback' | 'rerender', message?: string): Promise<void> {
+  private async buildRender(id: string, mode: 'build' | 'feedback' | 'rerender', message?: string, mark?: VideoMark): Promise<void> {
     const e = this.get(id);
     const pb = activePlaybook(loadSettings());
     const log = (t: string, kind: ActivityEvent['kind'] = 'tool') => this.activity(id, 'render', kind, t);
@@ -1074,7 +1156,7 @@ export class Pipeline {
       this.setStatus(id, 'render', 'error', { error: error.split(/\r?\n/)[0].slice(0, 300) });
     };
     // An episode made outside AdFlow has no Remotion project of its own (never borrow another
-    // episode's): «Renderizar de nuevo» only cuts its 9:16 to 4:5, and a change would mean assembling
+    // episode's): «Recortar a 4:5» only cuts its 9:16 to 4:5, and a change would mean assembling
     // it again from scratch. Its 9:16 and status stay as they are.
     if (mode !== 'build' && !hasProject(e.dir)) {
       if (mode === 'rerender') {
@@ -1115,7 +1197,19 @@ export class Pipeline {
       });
     const music = await this.renderMusic(e.providers.music);
     if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false), !e.brain.sessions.render);
-    if (mode === 'feedback' && message) await brain(P.renderFeedbackPrompt(message, music));
+    if (mode === 'feedback' && message) {
+      // A change asked in the chat only edits the project: the person renders when they want to see it
+      // («Renderizar con los cambios»), maybe after asking for more changes.
+      await brain(P.renderFeedbackPrompt(message, music, mark && (await this.markForClaude(id, project, mark))));
+      if (this.get(id).steps.render.status === 'error') return;
+      const what = `${mark ? `${formatMark(mark.at)}${mark.format === 'feed' ? ' (4:5)' : ''} · ` : ''}${message.replace(/\s+/g, ' ').trim().slice(0, 140)}`;
+      this.update(id, (x) => {
+        x.steps.render = { ...x.steps.render, status: 'review', updatedAt: now(), error: undefined, unrendered: [...(x.steps.render.unrendered ?? []), what] };
+        x.current = 'render';
+      });
+      log('Cambio aplicado en el proyecto. El video aún no lo tiene: pulsa «Renderizar con los cambios» cuando quieras verlo.', 'result');
+      return;
+    }
     if (this.get(id).steps.render.status === 'error') return;
 
     // 2b. The music chosen in Preparación is enough: if the assembled project does not have it yet
@@ -1144,7 +1238,8 @@ export class Pipeline {
       return res;
     };
     let res = await render();
-    if (!res.ok && mode !== 'rerender') {
+    // A plain re-render does not ask Claude to fix it, unless it carries changes Claude made in the chat.
+    if (!res.ok && (mode !== 'rerender' || this.get(id).steps.render.unrendered?.length)) {
       log('El render falló. Claude está corrigiendo el error', 'info');
       await brain(P.renderFixPrompt(res.error ?? ''));
       res = await render();
@@ -1181,7 +1276,10 @@ export class Pipeline {
     log(`Video final: ${report.file} · ${durationS?.toFixed(1) ?? '?'} s · ${report.sizeMB} MB${note ? ` · ${note}` : ''}`, 'result');
     if (feed) log(`Formato 4:5: ${feed.file} · ${feed.sizeMB} MB`, 'result');
     else if (feedNote) log(`Sin formato 4:5: ${feedNote}`, 'info');
-    this.setStatus(id, 'render', 'review', { note: `Listo: ${report.file}${feed ? ' + 4:5' : ''}` });
+    // Rendered with every line's take up to date: the «la locución de … cambió» notice is done with.
+    const voiceUpToDate = !this.narration(id).some(needsTake);
+    // The changes asked in the chat are in this video now.
+    this.setStatus(id, 'render', 'review', { note: `Listo: ${report.file}${feed ? ' + 4:5' : ''}`, unrendered: undefined, ...(voiceUpToDate ? { outdated: undefined } : {}) });
   }
 
   /**
@@ -1401,6 +1499,16 @@ export class Pipeline {
     return lines;
   }
 
+  /**
+   * The narrator lines, for the Voz panel. Also drops Voz's «la locución de … cambió» notice once no line
+   * is missing or stale (the changed line was already made again), so it does not stay until approval.
+   */
+  narrationForPanel(id: string): NarrationLine[] {
+    const lines = this.narration(id);
+    if (this.get(id).steps.voice.outdated && !lines.some(needsTake)) this.update(id, (e) => void (e.steps.voice.outdated = undefined));
+    return lines;
+  }
+
   /** What each take says (`voces/textos.json`), to notice when the script changed after it. */
   private readTakes(id: string): TakeRecord {
     const f = path.join(this.get(id).dir, 'voces', TAKES_FILE);
@@ -1429,6 +1537,45 @@ export class Pipeline {
     const out = path.join(e.dir, '.adflow', 'preview', `muestra-${Date.now()}.wav`);
     const res = await synthesize(e.voice.provider, e.voice.voiceId, text, out, keys());
     return res.ok ? { url: fileUrl(res.file) } : { error: res.error };
+  }
+
+  /**
+   * «Escuchar la narración» (Guion): every narrator line said by a free Edge TTS voice, only as a test.
+   * The audio goes to .adflow/preview/narracion/ (never voces/), so it is never taken as a real take nor
+   * reaches the video, and it is cached by voice and text: after a script change only the changed lines
+   * are made again. It never uses a paid provider.
+   */
+  async previewNarration(id: string, voiceId: string): Promise<{ lines: PreviewLine[]; error?: string; missingEdge?: boolean }> {
+    if (!isPreviewVoice(voiceId)) return { lines: [], error: 'Voz de prueba no válida.' };
+    const e = this.get(id);
+    const dir = path.join(e.dir, '.adflow', 'preview', 'narracion');
+    const sha1 = (s: string) => createHash('sha1').update(s).digest('hex');
+    const lines = this.narration(id).map((l): PreviewLine => ({ sceneId: l.sceneId, text: l.text }));
+    if (!lines.length) return { lines, error: 'El guion no tiene frases del narrador.' };
+    // Edge TTS (or Python) missing: say so once, with the way to install it, instead of failing per line.
+    const notInstalled = (reason = '') => /No module named edge_tts|not recognized|no se reconoce|ENOENT/i.test(reason);
+    let missingEdge = false;
+    let next = 0;
+    const worker = async () => {
+      while (next < lines.length && !missingEdge) {
+        const line = lines[next++];
+        const out = path.join(dir, previewFileName(voiceId, line.text, sha1));
+        if (!fs.existsSync(out)) {
+          const res = await synthesize('edge-tts', voiceId, line.text, out);
+          if (!res.ok) {
+            line.error = res.error;
+            if (notInstalled(res.error)) missingEdge = true;
+            continue;
+          }
+        }
+        line.url = fileUrl(out);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (missingEdge) return { lines, missingEdge, error: 'Edge TTS no está instalado en esta PC. Instálalo una vez desde Ajustes → Diagnóstico.' };
+    const failed = lines.filter((l) => !l.url);
+    if (failed.length < lines.length) return { lines };
+    return { lines, error: failed[0]?.error?.split(/\r?\n/).pop()?.slice(0, 300) || 'Edge TTS no devolvió audio.' };
   }
 
   /** The narration through the HeyGen MCP: one Claude run, one call per line, credits measured. */
@@ -1495,7 +1642,7 @@ export class Pipeline {
       return;
     }
     const missing = this.narration(id).filter(needsTake).length;
-    this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : {});
+    this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : { outdated: undefined });
   }
 
   private async generateVoices(id: string, lineIds?: string[]): Promise<void> {
@@ -1558,7 +1705,8 @@ export class Pipeline {
       this.setStatus(id, 'voice', 'error', { error: `Límite de ${limit.toLocaleString('es-PE')} créditos: se detuvo en ${stoppedAt}. Aumenta el límite y vuelve a generar para completar.` });
       return;
     }
-    this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : {});
+    // Nothing missing: the «la locución de … cambió» notice is done with.
+    this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : { outdated: undefined });
   }
 }
 

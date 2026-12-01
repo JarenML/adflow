@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { AdflowApi } from '@shared/api';
 import { checkScript } from '@shared/playbookConfig';
-import { runDiagnostics } from './diagnostics';
+import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
@@ -144,6 +144,7 @@ function registerIpc() {
   handle('providers', () => PROVIDERS);
   handle('estimate', (id: string, units: number, model?: string) => estimate(id, units, model));
   handle('diagnostics', () => runDiagnostics(loadSettings()));
+  handle('installTool', (id: string) => installTool(id));
   handle('playbookSections', () => sectionStatus(activePlaybook(loadSettings())));
   handle('playbookConfigOrigin', () => { const c = loadConfig(activePlaybook(loadSettings())); return { origin: c.origin, error: c.error }; });
   handle('episodeSources', () => sourceInfos());
@@ -220,9 +221,10 @@ function registerIpc() {
   handle('images', (id: string) => pipeline.images(id));
   handle('clips', (id: string) => pipeline.clips(id));
   handle('clipCandidates', (id: string) => pipeline.clipCandidates(id));
-  handle('narration', (id: string) => pipeline.narration(id));
+  handle('narration', (id: string) => pipeline.narrationForPanel(id));
   handle('voices', (providerId: string, refresh?: boolean) => listVoices(providerId, getSecrets(), { dataDir: getDataDir(), refresh }));
   handle('previewVoice', (id: string, text: string) => pipeline.previewVoice(id, text));
+  handle('previewNarration', (id: string, voiceId: string) => pipeline.previewNarration(id, voiceId));
   // The provider's recorded sample of a voice (free): downloaded once, played from disk.
   handle('voiceById', (providerId: string, voiceId: string) => voiceById(providerId, voiceId, getSecrets(), { dataDir: getDataDir() }));
   handle('voiceSample', async (voiceId: string, previewUrl: string) => fileUrl(await voiceSample(getDataDir(), voiceId, previewUrl)));

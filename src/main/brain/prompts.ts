@@ -104,11 +104,14 @@ del anuncio no van en el video (se escriben en Entrega).
 ${SCENE_FORMAT}`;
 }
 
-export function scriptFeedbackPrompt(message: string): string {
+export function scriptFeedbackPrompt(message: string, scene?: { id: string; narration?: string }): string {
+  const target = scene
+    ? `\nSe refiere a la escena ${scene.id}${scene.narration ? `, cuya locución hoy es: "${scene.narration}"` : ''}. Cambia solo esa escena, salvo que pida otra cosa.\n`
+    : '';
   return `La persona revisó el guion y pide este cambio:
 
 "${message}"
-
+${target}
 Aplícalo en guion.md y escenas.json (mismo formato, tiempos recalculados). No cambies lo que no pidió.
 Las escenas real_clip siguen durando como máximo ${MAX_CLIP_S} s.`;
 }
@@ -302,7 +305,11 @@ Si falta material (una voz o un clip), arma la escena con lo que hay y dilo en t
 ${material}`;
 }
 
-export function renderFeedbackPrompt(message: string, music: RenderMusic = { kind: 'none' }): string {
+export function renderFeedbackPrompt(
+  message: string,
+  music: RenderMusic = { kind: 'none' },
+  mark?: { label: string; at: number; composition: 'Video' | 'Feed'; frame?: string },
+): string {
   // The music instructions go with every change: the project may have been assembled before music
   // was chosen, and a change of durations must keep it in time.
   const keep =
@@ -311,11 +318,22 @@ export function renderFeedbackPrompt(message: string, music: RenderMusic = { kin
       : `\n\nMúsica de este episodio (si el proyecto aún no la tiene, agrégala así; si cambias duraciones,
 actualiza public/musica/tiempos.json${music.kind === 'claude' ? ' y ../musica/componer.py' : ''} para que siga calzando):
 ${musicBlock(music)}`;
+  const where = mark
+    ? `\n\nLo pide sobre un momento concreto: marcó el segundo ${mark.at.toFixed(2)} (${mark.label}) de la composición «${mark.composition}».
+${mark.frame ? `Así se ve ese cuadro en el video renderizado: ${mark.frame} (ábrelo con Read antes de cambiar nada).\n` : ''}Calcula el frame (segundo × fps de la composición), ubica qué escena o Sequence está en pantalla en ese
+momento y aplica el cambio ahí. Si el cambio solo tiene sentido en la escena entera (o en lo que dura un
+texto o efecto que pasa por ese segundo), hazlo en todo ese tramo, pero no toques otras escenas. Puedes
+comprobarlo con \`npx remotion still src/index.ts ${mark.composition} out/check.png --frame=N\`. Di en tu respuesta
+qué escena era y qué cambiaste.`
+    : '';
   return `La persona vio el video renderizado y pide este cambio:
 
-"${message}"
+"${message}"${where}
 
-Aplícalo sobre el mismo proyecto (no cambies lo que no pidió). AdFlow vuelve a renderizar al terminar.${keep}`;
+Aplícalo sobre el mismo proyecto (no cambies lo que no pidió). MATERIAL.md (en este directorio) lista el
+material con sus duraciones y hasta qué segundo se habla en cada clip: no cortes un clip antes. No renderices el video: la persona lo
+renderiza cuando quiera ver el cambio (puede pedir varios antes). Comprueba con \`npx tsc --noEmit\` que
+el proyecto sigue compilando y termina con una o dos frases de qué cambiaste y dónde.${keep}`;
 }
 
 /** The music chosen in Preparación is not in the assembled project yet (or it changed): add it. */
