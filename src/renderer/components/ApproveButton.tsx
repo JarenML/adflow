@@ -15,7 +15,18 @@ const ARRIVAL_GUARD_MS = 600;
  * the ones already approved (e.g. Voz after a narrator line changed, past Imágenes and Videos).
  * On an already approved step it only moves on, so it never turns into a dead button.
  */
-export function ApproveButton({ episode, step, disabled }: { episode: EpisodeState; step: StepId; disabled?: boolean }) {
+export function ApproveButton({
+  episode,
+  step,
+  disabled,
+  variant = 'primary',
+}: {
+  episode: EpisodeState;
+  step: StepId;
+  disabled?: boolean;
+  /** Secondary when another action comes first on the step (e.g. render the pending changes). */
+  variant?: 'primary' | 'secondary';
+}) {
   const goTo = useContext(StepNavContext);
   const [busy, setBusy] = useState(false);
   const approved = episode.steps[step].status === 'approved';
@@ -40,7 +51,7 @@ export function ApproveButton({ episode, step, disabled }: { episode: EpisodeSta
   };
 
   return (
-    <Button size="sm" variant="primary" icon={<ArrowRight className="size-3.5" />} disabled={busy || (!approved && disabled)} onClick={(ev) => void onClick(ev)}>
+    <Button size="sm" variant={variant} icon={<ArrowRight className="size-3.5" />} disabled={busy || (!approved && disabled)} onClick={(ev) => void onClick(ev)}>
       Aprobar y seguir
     </Button>
   );

@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { CheckCircle2, Circle, Loader2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { CheckCircle2, Circle, Loader2, X } from 'lucide-react';
 import type { StepStatus, TeamProgress, TeamStatus } from '@shared/types';
 import { describeProgress, TEAM_STATUS_LABEL } from '@shared/progress';
 
@@ -28,7 +29,7 @@ export function Button({
   return (
     <button
       className={cx(
-        'no-drag inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-all disabled:opacity-40 disabled:pointer-events-none cursor-pointer',
+        'no-drag inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-all disabled:opacity-40 disabled:pointer-events-none',
         styles[variant],
         sizes[size],
         className,
@@ -39,6 +40,122 @@ export function Button({
       {loading ? <Loader2 className="size-4 animate-spin" /> : icon}
       {children}
     </button>
+  );
+}
+
+/**
+ * A tooltip on hover or keyboard focus, drawn in <body> (fixed position) so no scrolling container
+ * clips it. Above the trigger by default; below when there is no room. Stays inside the window.
+ */
+export function Tooltip({ content, children, className, width = 280 }: { content: ReactNode; children: ReactNode; className?: string; width?: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open || !ref.current || !tip.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const t = tip.current.getBoundingClientRect();
+    const above = r.top - t.height - 8;
+    const top = above > 8 ? above : r.bottom + 8;
+    const left = Math.min(window.innerWidth - t.width - 8, Math.max(8, r.left + r.width / 2 - t.width / 2));
+    setPos({ top, left });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('scroll', close, true);
+    return () => window.removeEventListener('scroll', close, true);
+  }, [open]);
+
+  if (!content) return <>{children}</>;
+  return (
+    <span
+      ref={ref}
+      className={cx('inline-flex', className)}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => {
+        setOpen(false);
+        setPos(null);
+      }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => {
+        setOpen(false);
+        setPos(null);
+      }}
+    >
+      {children}
+      {open &&
+        createPortal(
+          <div
+            ref={tip}
+            role="tooltip"
+            className="pointer-events-none fixed z-[60] rounded-lg border border-line-2 bg-[#0a0c11] px-3 py-2 text-[11.5px] font-normal leading-relaxed text-mute shadow-xl"
+            style={{ maxWidth: width, top: pos?.top ?? -9999, left: pos?.left ?? -9999, opacity: pos ? 1 : 0, transition: 'opacity 120ms' }}
+          >
+            {content}
+          </div>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+/**
+ * A centered dialog drawn in <body>: closes with Esc, the X or a click outside. The content scrolls
+ * when it is taller than the window.
+ */
+export function Modal({
+  title,
+  subtitle,
+  icon,
+  onClose,
+  children,
+  footer,
+  maxWidth = 1040,
+}: {
+  title: string;
+  subtitle?: ReactNode;
+  icon?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  maxWidth?: number;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="no-drag fixed inset-0 z-50 grid place-items-center bg-black/70 p-6 backdrop-blur-sm" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="flex max-h-[calc(100vh-3rem)] w-full flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl"
+        style={{ maxWidth }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="flex min-w-0 items-start gap-3">
+            {icon && <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-panel-2 text-mute">{icon}</span>}
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
+              {subtitle && <p className="mt-0.5 text-[12.5px] leading-snug text-mute">{subtitle}</p>}
+            </div>
+          </div>
+          <button className="grid size-8 shrink-0 place-items-center rounded-lg text-mute hover:bg-panel-2 hover:text-ink" onClick={onClose} aria-label="Cerrar">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+        {footer && <div className="border-t border-line px-5 py-3">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
   );
 }
 

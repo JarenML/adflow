@@ -138,7 +138,8 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
               </div>
               <StatusPill status={episode.steps[step].status} />
             </div>
-            {episode.steps[step].status !== 'approved' && episode.steps[step].outdated && (
+            {/* Render final shows it among the changes its video does not have yet. */}
+            {step !== 'render' && episode.steps[step].status !== 'approved' && episode.steps[step].outdated && (
               <div className="selectable mb-5 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">{episode.steps[step].outdated}</div>
             )}
             {episode.steps[step].status === 'error' && episode.steps[step].error && (

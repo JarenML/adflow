@@ -1,10 +1,39 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { CheckCircle2, Circle, CircleAlert, Clock, Film, Flag, FolderOpen, HardDrive, MessageSquare, Mic, Plus, RefreshCw, Volume2, Wand2 } from 'lucide-react';
+// Render final. With a video, two columns: on the left the video (9:16 / 4:5) and the tool to flag a
+// moment for Claude, staying in view; on the right what decides the approval, in reading order: the
+// video's header with «Aprobar y seguir», changes the video does not have yet, the automatic checks,
+// the manual review (checkable) and the material used. Without a video, the material and the button
+// that builds and renders it.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  CheckCircle2,
+  CircleAlert,
+  Clapperboard,
+  Clock,
+  Film,
+  Flag,
+  FolderOpen,
+  HardDrive,
+  ImageIcon,
+  Info,
+  Loader2,
+  MessageSquare,
+  Mic,
+  LocateFixed,
+  Plus,
+  RefreshCw,
+  Square,
+  SquareCheck,
+  Video,
+  Volume2,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { formatMark, type EpisodeState } from '@shared/types';
 import type { ChatTarget } from '../components/BrainPanel';
 import { api, useLive } from '../lib/api';
-import { Button, Card, cx, SectionTitle, Tag } from '../components/ui';
+import { Button, Card, cx, Tag, Tooltip } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
+import { FormatSwitch } from '../components/FormatSwitch';
 
 // Checklist §6 of the playbook. Duration and size are measured; the rest is for the person to check.
 const CHECKLIST = [
@@ -17,36 +46,147 @@ const CHECKLIST = [
   'Frases verificadas con la transcripción del video final',
 ];
 
-/** One measured check of the final video: its value, the target and whether it passes. */
-function Metric({ ok, icon, label, value, target }: { ok: boolean; icon: ReactNode; label: string; value: string; target: string }) {
+/** Height of the player: as tall as the window allows, so the left column stays fully in view. */
+const PLAYER_H = 'clamp(240px, calc(100vh - 450px), 620px)';
+
+const shortDate = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** A small «i» that explains something on hover or focus. */
+function InfoTip({ children, label }: { children: ReactNode; label: string }) {
   return (
-    <div className={cx('rounded-xl border px-4 py-3', ok ? 'border-line bg-panel-2/40' : 'border-warn/30 bg-warn/5')}>
-      <div className="flex items-center justify-between text-faint">
-        <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide">
-          {icon}
-          {label}
-        </span>
-        {ok ? <CheckCircle2 className="size-4 text-ok" /> : <CircleAlert className="size-4 text-warn" />}
+    <Tooltip content={children}>
+      <button type="button" className="no-drag grid size-5 place-items-center rounded-full text-faint hover:text-ink focus-visible:text-ink focus-visible:outline-none" aria-label={label}>
+        <Info className="size-3.5" />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** The title of a section inside the right column, with an optional note on the right. */
+function SectionHead({ title, right, info }: { title: string; right?: ReactNode; info?: ReactNode }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-1">
+        <h3 className="text-[14px] font-semibold text-ink">{title}</h3>
+        {info && <InfoTip label={`Sobre ${title.toLowerCase()}`}>{info}</InfoTip>}
       </div>
-      <p className={cx('mt-1.5 text-lg font-semibold', !ok && 'text-warn')}>{value}</p>
-      <p className="truncate text-[11.5px] text-faint" title={target}>
-        {target}
-      </p>
+      {right}
     </div>
   );
 }
 
-/** One output format of the final video, with what to do when it is missing. */
-function FormatRow({ label, detail, ok, action }: { label: string; detail: string; ok: boolean; action?: ReactNode }) {
+/** One measured check of the final video, as a row: what, the value, the target and whether it passes. */
+function CheckRow({ ok, icon, label, value, target, action }: { ok: boolean; icon: ReactNode; label: string; value: string; target: string; action?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5">
-      {ok ? <CheckCircle2 className="size-4 shrink-0 text-ok" /> : <Circle className="size-4 shrink-0 text-faint" />}
+    <li className="flex items-center gap-3 px-4 py-3">
+      <span className={cx('grid size-8 shrink-0 place-items-center rounded-lg', ok ? 'bg-ok/10 text-ok' : 'bg-warn/10 text-warn')} aria-hidden="true">
+        {icon}
+      </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[12.5px] font-semibold text-ink">{label}</p>
-        <p className="text-[11.5px] leading-snug text-faint">{detail}</p>
+        <p className="text-[12.5px] text-mute">{label}</p>
+        <p className="truncate text-[11.5px] text-faint" title={target}>
+          {target}
+        </p>
       </div>
-      {action}
-    </div>
+      {action ?? (
+        <span className={cx('shrink-0 text-right text-[14px] font-semibold tabular-nums', ok ? 'text-ink' : 'text-warn')}>
+          {value}
+        </span>
+      )}
+      {ok ? <CheckCircle2 className="size-4 shrink-0 text-ok" aria-label="Cumple" /> : <CircleAlert className="size-4 shrink-0 text-warn" aria-label="No cumple" />}
+    </li>
+  );
+}
+
+/** The material of the episode, as compact counters (scenes, images, clips, voice lines). */
+function MaterialRow({ assets }: { assets: { label: string; icon: ReactNode; have: number; total: number }[] }) {
+  return (
+    <ul className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
+      {assets.map((a) => {
+        const short = a.have < a.total;
+        return (
+          <li key={a.label} className={cx('flex items-center gap-2.5 rounded-xl border px-3 py-2.5', short ? 'border-warn/30 bg-warn/5' : 'border-line bg-panel-2/40')}>
+            <span className={cx('shrink-0', short ? 'text-warn' : 'text-faint')} aria-hidden="true">
+              {a.icon}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[11px] text-faint">{a.label}</p>
+              <p className={cx('text-[14px] font-semibold tabular-nums', short ? 'text-warn' : 'text-ink')}>
+                {a.have}
+                <span className="text-[12px] font-normal text-faint"> / {a.total}</span>
+              </p>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * The manual review of the playbook, checkable. The ticks belong to this render (a new render starts
+ * them again) and are remembered on this computer. They never block «Aprobar y seguir».
+ */
+function ManualReview({ storageKey, approved }: { storageKey: string; approved: boolean }) {
+  const read = (): number[] => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) return JSON.parse(raw) as number[];
+    } catch {
+      /* storage unavailable */
+    }
+    // An episode approved before this list could be ticked: it was reviewed then.
+    return approved ? CHECKLIST.map((_, i) => i) : [];
+  };
+  const [done, setDone] = useState<number[]>(read);
+  // Another render (or episode) has its own ticks.
+  useEffect(() => setDone(read()), [storageKey]);
+  const toggle = (i: number) => {
+    const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];
+    setDone(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      /* storage unavailable: it just won't be remembered */
+    }
+  };
+  const all = done.length === CHECKLIST.length;
+  const pct = (done.length / CHECKLIST.length) * 100;
+
+  return (
+    <section>
+      <SectionHead
+        title="Revisión manual"
+        info="Lo que el control automático no puede medir. Míralo en el video y marca cada punto; las marcas son de este render y se guardan en este equipo. No bloquean la aprobación."
+        right={
+          <span className={cx('text-[12px] font-medium tabular-nums', all ? 'text-ok' : 'text-mute')}>
+            {done.length} de {CHECKLIST.length} revisados
+          </span>
+        }
+      />
+      <div className="mb-3 h-1 overflow-hidden rounded-full bg-panel-2" aria-hidden="true">
+        <div className={cx('h-full rounded-full transition-[width] duration-300', all ? 'bg-ok' : 'bg-brand')} style={{ width: `${pct}%` }} />
+      </div>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel-2/30">
+        {CHECKLIST.map((c, i) => {
+          const on = done.includes(i);
+          return (
+            <li key={c}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={on}
+                className={cx('no-drag flex w-full items-start gap-3 px-4 py-2.5 text-left text-[12.5px] leading-snug transition-colors hover:bg-white/[0.03]', on ? 'text-mute' : 'text-ink')}
+                onClick={() => toggle(i)}
+              >
+                {on ? <SquareCheck className="mt-px size-4 shrink-0 text-ok" aria-hidden="true" /> : <Square className="mt-px size-4 shrink-0 text-faint" aria-hidden="true" />}
+                <span>{c}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -74,7 +214,10 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
   // The video on screen (9:16 or 4:5) and its length, to flag a moment of it for Claude.
   const player = useRef<HTMLVideoElement | null>(null);
   const [duration, setDuration] = useState(0);
-  const format = showFeed ? ('feed' as const) : ('reels' as const);
+  // A jump asked for the other format: done once its video has loaded.
+  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+  const isFeed = showFeed && Boolean(data?.feed);
+  const format = isFeed ? ('feed' as const) : ('reels' as const);
   const mark = target?.mark;
   const flag = () => {
     const v = player.current;
@@ -83,10 +226,16 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
     const at = Math.round(v.currentTime * 100) / 100;
     onTarget({ mark: { at, format }, label: `Video final · ${formatMark(at)} (${format === 'feed' ? '4:5' : '9:16'})` });
   };
-  const seek = (at: number) => {
-    if (!player.current) return;
-    player.current.currentTime = at;
-    player.current.pause();
+  const goToMark = () => {
+    if (!mark) return;
+    const feedMark = mark.format === 'feed';
+    if (feedMark !== isFeed) {
+      setPendingSeek(mark.at);
+      setShowFeed(feedMark);
+    } else if (player.current) {
+      player.current.currentTime = mark.at;
+      player.current.pause();
+    }
   };
   const [cropping, setCropping] = useState(false);
   const [cropError, setCropError] = useState<string | null>(null);
@@ -103,211 +252,288 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
   };
   const report = data?.report;
   const assets = [
-    ['Escenas', data?.scenes ?? 0, data?.scenes ?? 0],
-    ['Imágenes', data?.imgs.filter((i) => i.exists).length ?? 0, data?.imgs.length ?? 0],
-    ['Clips', data?.clips.filter((c) => c.exists).length ?? 0, data?.clips.length ?? 0],
-    ['Frases de voz', data?.lines.filter((l) => l.url).length ?? 0, data?.lines.length ?? 0],
-  ] as const;
-  const missing = assets.filter(([, have, total]) => have < total).map(([label]) => label.toLowerCase());
+    { label: 'Escenas', icon: <Clapperboard className="size-4" />, have: data?.scenes ?? 0, total: data?.scenes ?? 0 },
+    { label: 'Imágenes', icon: <ImageIcon className="size-4" />, have: data?.imgs.filter((i) => i.exists).length ?? 0, total: data?.imgs.length ?? 0 },
+    { label: 'Clips', icon: <Video className="size-4" />, have: data?.clips.filter((c) => c.exists).length ?? 0, total: data?.clips.length ?? 0 },
+    { label: 'Frases de voz', icon: <Mic className="size-4" />, have: data?.lines.filter((l) => l.url).length ?? 0, total: data?.lines.length ?? 0 },
+  ];
+  const missing = assets.filter((a) => a.have < a.total).map((a) => a.label.toLowerCase());
   // What the project has that the video does not: a new narrator voice and the changes asked in the chat.
   const pending = [
     ...(episode.steps.render.outdated ? [{ voice: true, text: 'Voz del narrador nueva (cambió una frase del guion)' }] : []),
     ...(episode.steps.render.unrendered ?? []).map((text) => ({ voice: false, text })),
   ];
-  const durationOk =report?.durationS != null && report.durationS >= 40 && report.durationS <= 50;
+  const durationOk = report?.durationS != null && report.durationS >= 40 && report.durationS <= 50;
   const sizeOk = report ? report.sizeMB < 100 : false;
+  // Turned off on purpose in Preparación: not a failure.
+  const feedOk = Boolean(data?.feed) || episode.feed45 === false;
+  const rerender = () => api.act(episode.id, { step: 'render', type: 'rerender' });
 
-  return (
-    <div className="space-y-5">
-      <Card className="p-5">
-        <SectionTitle
-          title="Material del episodio"
-          hint="Archivos que se usan en el montaje."
-          right={
-            <Button size="sm" variant="ghost" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)}>
-              Abrir carpeta
-            </Button>
-          }
-        />
-        <div className="grid grid-cols-4 gap-3">
-          {assets.map(([label, have, total]) => (
-            <div key={label} className="rounded-xl border border-line bg-panel-2/40 px-4 py-3">
-              <p className="text-[11px] uppercase tracking-wide text-faint">{label}</p>
-              <p className={cx('mt-1 text-xl font-semibold', have < total && 'text-warn')}>
-                {have}
-                <span className="text-sm text-faint"> / {total}</span>
-              </p>
-            </div>
-          ))}
-        </div>
-        {missing.length > 0 && <p className="mt-3 text-[12px] text-warn">Falta material ({missing.join(', ')}): Claude arma esas escenas con lo que haya.</p>}
-      </Card>
+  // Why there is no 4:5, and what can be done about it.
+  const feedNote = data?.feed
+    ? null
+    : episode.feed45 === false
+      ? 'Apagado en Preparación'
+      : data?.ownProject === false
+        ? 'Episodio armado fuera de AdFlow: se saca recortando el 9:16 a la zona segura'
+        : report?.feedNote
+          ? report.feedNote
+          : 'Todavía no se ha creado';
+  const canMakeFeed = !data?.feed && episode.feed45 !== false && (data?.ownProject === false || !report?.feedNote);
 
-      {data?.video ? (
-        <Card className="p-5">
-          <SectionTitle title="Video final" hint={report?.file ?? data.video.file} right={<ApproveButton episode={episode} step="render" disabled={working} />} />
-          <div className="grid grid-cols-[300px_1fr] gap-6">
-            <div className="space-y-2">
-              {data.feed && (
-                <div className="flex gap-1 rounded-lg border border-line bg-panel-2/40 p-1 text-[12px]">
-                  {[false, true].map((f) => (
-                    <button key={String(f)} className={cx('no-drag flex-1 rounded-md px-2 py-1', showFeed === f ? 'bg-panel-2 font-semibold text-ink' : 'text-mute hover:text-ink')} onClick={() => setShowFeed(f)}>
-                      {f ? '4:5 · feed' : '9:16 · Reels'}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {showFeed && data.feed ? (
-                <video ref={player} key={data.feed.url} src={data.feed.url} controls onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} className="aspect-[4/5] w-full rounded-xl border border-line bg-black" />
-              ) : (
-                <video ref={player} key={data.video.url} src={data.video.url} controls onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)} className="aspect-[9/16] w-full rounded-xl border border-line bg-black" />
-              )}
-              {onTarget && (
-                <div className="space-y-2 rounded-xl border border-line bg-panel-2/30 p-3">
-                  {/* Where the flagged moment is in the video; clicking the flag goes back to it. */}
-                  <div className="relative h-1.5 rounded-full bg-line">
-                    {mark && mark.format === format && duration > 0 && (
-                      <button
-                        className="no-drag absolute -top-[18px] -translate-x-1/2 text-brand-2 hover:text-ink"
-                        style={{ left: `${Math.min(100, (mark.at / duration) * 100)}%` }}
-                        title={`Ir a ${formatMark(mark.at)}`}
-                        onClick={() => seek(mark.at)}
-                      >
-                        <Flag className="size-3.5 fill-current" />
-                      </button>
-                    )}
-                  </div>
-                  <Button size="sm" className="w-full" icon={<Flag className="size-3.5" />} onClick={flag}>
-                    {mark ? 'Mover la marca aquí' : 'Marcar este momento'}
-                  </Button>
-                  <p className="text-[11.5px] leading-snug text-faint">
-                    {mark
-                      ? `Marcado ${formatMark(mark.at)}${mark.format === 'feed' ? ' del 4:5' : ''}: escribe en el chat de Claude qué cambiar ahí.`
-                      : 'Pausa donde algo no te gusta, márcalo y dile a Claude en el chat qué cambiar en esa parte.'}
-                  </p>
-                </div>
-              )}
-            </div>
+  if (!data) return <div className="shimmer h-[420px] rounded-2xl" aria-busy="true" />;
 
-            <div className="min-w-0 space-y-5">
-              {/* Only when the project has something the video does not (a new voice, changes asked in
-                  the chat): the button lists exactly what the new render will bring. */}
-              {pending.length > 0 && (
-                <div className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <RefreshCw className="size-4 shrink-0 text-warn" />
-                    <p className="min-w-0 flex-1 text-[12.5px] font-semibold text-warn">
-                      {pending.length === 1 ? 'Hay 1 cambio que el video aún no tiene' : `Hay ${pending.length} cambios que el video aún no tiene`}
-                    </p>
-                    <Button size="sm" variant="primary" icon={<RefreshCw className="size-3.5" />} loading={working} onClick={() => api.act(episode.id, { step: 'render', type: 'rerender' })}>
-                      Renderizar con los cambios
-                    </Button>
-                  </div>
-                  <ul className="mt-2 space-y-1 pl-7">
-                    {pending.map((p, i) => (
-                      <li key={i} className="flex items-start gap-2 text-[12px] leading-snug text-mute">
-                        {p.voice ? <Mic className="mt-0.5 size-3.5 shrink-0 text-faint" /> : <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-faint" />}
-                        <span className="selectable min-w-0 break-words">{p.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <section>
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">Controles automáticos</p>
-                <div className="grid grid-cols-3 gap-3">
-                  <Metric ok={durationOk} icon={<Clock className="size-4" />} label="Duración" value={`${report?.durationS?.toFixed(1) ?? '?'} s`} target="Entre 40 y 50 s" />
-                  <Metric ok={sizeOk} icon={<HardDrive className="size-4" />} label="Tamaño" value={`${report?.sizeMB ?? '?'} MB`} target="Menos de 100 MB" />
-                  <Metric ok={!!report?.mastered} icon={<Volume2 className="size-4" />} label="Audio" value={report?.mastered ? '−14 LUFS' : 'Sin masterizar'} target={report?.note ?? 'Masterizado a −14 LUFS'} />
-                </div>
-              </section>
-
-              <section>
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">Formatos</p>
-                <div className="divide-y divide-line rounded-xl border border-line bg-panel-2/30">
-                  <FormatRow label="9:16 · Reels" detail="1080 × 1920" ok />
-                  <FormatRow
-                    label="4:5 · feed"
-                    ok={!!data.feed}
-                    detail={
-                      data.feed
-                        ? '1080 × 1350'
-                        : episode.feed45 === false
-                          ? 'Apagado en Preparación'
-                          : data.ownProject === false
-                            ? 'Episodio armado fuera de AdFlow: se saca recortando el 9:16 a la zona segura'
-                            : report?.feedNote
-                              ? report.feedNote
-                              : 'Todavía no se ha creado'
-                    }
-                    action={
-                      !data.feed && episode.feed45 !== false && (data.ownProject === false || !report?.feedNote) ? (
-                        <Button
-                          size="sm"
-                          icon={<Plus className="size-3.5" />}
-                          loading={working || cropping}
-                          onClick={() => (data.ownProject === false ? void crop() : api.act(episode.id, { step: 'render', type: 'rerender' }))}
-                        >
-                          {data.ownProject === false ? 'Recortar a 4:5' : 'Crear 4:5'}
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                </div>
-                {cropError && (
-                  <p className="mt-2 text-[11.5px] leading-snug text-bad" role="alert">
-                    No se pudo crear el 4:5: {cropError.replace(/^No se pudo crear el 4:5: /, '')}
-                  </p>
-                )}
-              </section>
-
-              <div className="flex items-start gap-3 rounded-xl border border-line bg-panel-2/30 px-4 py-3">
-                <MessageSquare className="mt-0.5 size-4 shrink-0 text-brand-2" />
-                <p className="text-[12.5px] leading-relaxed text-mute">
-                  <span className="font-semibold text-ink">¿Necesitas cambios?</span> Pídelos a Claude en el chat lateral (puedes marcar el momento en el video). Claude corrige el proyecto y te avisa; cuando quieras verlos, pulsa «Renderizar con los cambios».
-                </p>
-              </div>
-            </div>
-          </div>
-        </Card>
-      ) : (
+  // ── No video yet: the material, and the button that builds and renders it ──
+  if (!data.video)
+    return (
+      <div className="@container space-y-5">
         <Card className="relative overflow-hidden p-6">
-          <div className="absolute -right-16 -top-16 size-64 rounded-full brand-gradient opacity-10 blur-3xl" />
+          <div className="absolute -right-16 -top-16 size-64 rounded-full brand-gradient opacity-10 blur-3xl" aria-hidden="true" />
           <div className="relative flex items-start gap-4">
-            <div className="grid size-11 place-items-center rounded-xl brand-gradient text-white">
-              <Film className="size-5" />
+            <div className="grid size-11 shrink-0 place-items-center rounded-xl brand-gradient text-white">
+              {working ? <Loader2 className="size-5 animate-spin" /> : <Film className="size-5" />}
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <h3 className="text-[15px] font-semibold">Montaje con Remotion</h3>
+                <h3 className="text-[15px] font-semibold">{working ? 'Montando y renderizando…' : 'Montaje con Remotion'}</h3>
                 {working && <Tag tone="brand">En curso</Tag>}
+                <InfoTip label="Cómo se arma el video">
+                  AdFlow prepara el proyecto con la plantilla del playbook y el material del episodio. Claude monta las escenas (2D, logo, cierre, voces, subtítulos y efectos) y AdFlow renderiza a
+                  1080×1920, masteriza el audio a −14 LUFS y guarda el MP4 en la carpeta del episodio. La primera vez se instala Remotion y tarda unos minutos más.
+                </InfoTip>
               </div>
-              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-mute">
-                AdFlow prepara el proyecto con la plantilla del playbook y el material del episodio. Claude monta las escenas (2D, logo, cierre,
-                voces, subtítulos y efectos) y AdFlow renderiza a 1080×1920, masteriza el audio a −14 LUFS y guarda el MP4 en la carpeta del
-                episodio. La primera vez se instala Remotion y tarda unos minutos más.
+              <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-mute">
+                {working
+                  ? 'Claude monta las escenas y AdFlow renderiza el video. Puedes seguir el avance en el panel de Claude.'
+                  : 'Claude monta las escenas con el material de abajo y AdFlow renderiza el video final (9:16 y 4:5) con el audio masterizado.'}
               </p>
-              {episode.steps.render.error && <p className="mt-2 text-[12.5px] text-bad">{episode.steps.render.error}</p>}
-              <Button className="mt-4" variant="primary" icon={<Wand2 className="size-4" />} loading={working} onClick={() => api.act(episode.id, { step: 'render', type: 'build' })}>
-                {episode.steps.render.error ? 'Intentar de nuevo' : 'Armar y renderizar'}
-              </Button>
+              {episode.steps.render.error && (
+                <p className="selectable mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-[12.5px] text-bad" role="alert">
+                  {episode.steps.render.error}
+                </p>
+              )}
+              {!working && (
+                <Button className="mt-4" variant="primary" size="lg" icon={<Wand2 className="size-4" />} onClick={() => api.act(episode.id, { step: 'render', type: 'build' })}>
+                  {episode.steps.render.error ? 'Intentar de nuevo' : 'Armar y renderizar'}
+                </Button>
+              )}
             </div>
           </div>
         </Card>
-      )}
+        <Card className="p-5">
+          <SectionHead
+            title="Material del episodio"
+            right={
+              <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} onClick={() => api.openPath(episode.dir)}>
+                Abrir carpeta
+              </Button>
+            }
+          />
+          <MaterialRow assets={assets} />
+          {missing.length > 0 && (
+            <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-snug text-warn">
+              <CircleAlert className="mt-px size-3.5 shrink-0" /> Falta material ({missing.join(', ')}): Claude arma esas escenas con lo que haya.
+            </p>
+          )}
+        </Card>
+      </div>
+    );
 
-      <Card className="p-5">
-        <SectionTitle title="Checklist antes de entregar" hint="Verifica cada punto en el video final antes de aprobar." />
-        <ul className="grid grid-cols-2 gap-2">
-          {CHECKLIST.map((c) => (
-            <li key={c} className="flex items-start gap-2 rounded-lg border border-line bg-panel-2/30 px-3 py-2 text-[12.5px] text-mute">
-              {st === 'approved' ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /> : <Circle className="mt-0.5 size-4 shrink-0 text-faint" />}
-              {c}
-            </li>
-          ))}
-        </ul>
-      </Card>
+  const shown = isFeed && data.feed ? data.feed : data.video;
+  const markHere = mark && mark.format === format;
+
+  // ── With a video ──
+  return (
+    <div className="@container">
+      <div className="grid items-start gap-5 @xl:grid-cols-[260px_minmax(0,1fr)] @3xl:grid-cols-[300px_minmax(0,1fr)] @5xl:grid-cols-[360px_minmax(0,1fr)]">
+        {/* Left: the video and the tool to flag a moment; stays in view while the right side scrolls. */}
+        <div className="[overflow-anchor:none] @xl:sticky @xl:top-4">
+          <Card className="overflow-hidden">
+            <div className="p-2.5">
+              <FormatSwitch id="render" feed={isFeed} onChange={setShowFeed} className="text-[12px]" feedMissing={data.feed ? undefined : `4:5 no disponible: ${feedNote}`} />
+            </div>
+            {/* Fixed stage, as wide as the widest format, so switching never moves anything. */}
+            <div className="grid place-items-center border-t border-line bg-[#0a0c11] p-3">
+              <div className="grid max-w-full place-items-center" style={{ height: PLAYER_H, width: `calc(${PLAYER_H} * ${data.feed ? 0.8 : 0.5625})` }}>
+                <video
+                  ref={player}
+                  key={shown.url}
+                  src={shown.url}
+                  controls
+                  controlsList="noremoteplayback"
+                  disablePictureInPicture
+                  onLoadedMetadata={(e) => {
+                    setDuration(e.currentTarget.duration);
+                    if (pendingSeek != null) {
+                      e.currentTarget.currentTime = pendingSeek;
+                      setPendingSeek(null);
+                    }
+                  }}
+                  className="max-w-full rounded-lg bg-black object-contain"
+                  style={{ height: PLAYER_H, aspectRatio: isFeed ? '4 / 5' : '9 / 16' }}
+                />
+              </div>
+            </div>
+
+          {/* Flag a moment for Claude: pause, mark it, write in the chat what to change there. */}
+          {onTarget && (
+            <div className="border-t border-line p-3">
+              {mark ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <Tooltip content={markHere ? 'Ir a ese momento' : `Ver el ${mark.format === 'feed' ? '4:5' : '9:16'} en ese momento`}>
+                      <button
+                        type="button"
+                        className="no-drag inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-brand-2/40 bg-brand-2/10 px-2.5 py-1 text-[12px] font-semibold tabular-nums text-brand-2 transition-colors hover:bg-brand-2/20"
+                        onClick={goToMark}
+                      >
+                        <Flag className="size-3.5 fill-current" aria-hidden="true" />
+                        {formatMark(mark.at)}
+                        <span className="font-normal opacity-80">· {mark.format === 'feed' ? '4:5' : '9:16'}</span>
+                      </button>
+                    </Tooltip>
+                    <div className="ml-auto flex shrink-0 items-center">
+                      <Tooltip content="Mover la marca al momento actual del video">
+                        <Button size="sm" variant="ghost" className="px-2" icon={<LocateFixed className="size-4" />} onClick={flag} aria-label="Mover la marca aquí" />
+                      </Tooltip>
+                      <Tooltip content="Quitar la marca">
+                        <Button size="sm" variant="ghost" className="px-2" icon={<X className="size-4" />} onClick={() => onTarget(undefined)} aria-label="Quitar la marca" />
+                      </Tooltip>
+                    </div>
+                  </div>
+                  {/* Where the mark is in the video; only for the format on screen. */}
+                  {markHere && duration > 0 && (
+                    <div className="relative mx-1 h-1 rounded-full bg-line" aria-hidden="true">
+                      <div className="absolute inset-y-0 left-0 rounded-full bg-brand-2/40" style={{ width: `${Math.min(100, (mark.at / duration) * 100)}%` }} />
+                      <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-2 ring-2 ring-panel" style={{ left: `${Math.min(100, (mark.at / duration) * 100)}%` }} />
+                    </div>
+                  )}
+                  <p className="flex items-start gap-1.5 text-[11.5px] leading-snug text-mute">
+                    <MessageSquare className="mt-px size-3.5 shrink-0 text-brand-2" aria-hidden="true" /> Escribe en el chat de Claude qué cambiar en ese momento.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Button className="w-full" icon={<Flag className="size-3.5" />} onClick={flag}>
+                    Marcar este momento
+                  </Button>
+                  <p className="text-[11.5px] leading-snug text-faint">Pausa donde quieras un cambio, márcalo y pídeselo a Claude en el chat.</p>
+                </div>
+              )}
+            </div>
+          )}
+          </Card>
+        </div>
+
+        {/* Right: what decides the approval, in reading order. */}
+        <div className="min-w-0 space-y-5">
+          <Card className="@container p-5">
+            {/* Header: the file, when it was rendered, and the primary action. */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[15px] font-semibold text-ink">Video final</h3>
+                <p className="mt-0.5 truncate font-mono text-[11.5px] text-faint" title={report?.file ?? data.video.file}>
+                  {report?.file ?? data.video.file}
+                </p>
+                {report?.at && <p className="text-[11.5px] text-faint">Renderizado el {shortDate(report.at)}</p>}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Tooltip content="Abrir la carpeta del episodio">
+                  <Button size="sm" variant="ghost" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)} aria-label="Abrir carpeta" />
+                </Tooltip>
+                <ApproveButton episode={episode} step="render" disabled={working} variant={pending.length > 0 ? 'secondary' : 'primary'} />
+              </div>
+            </div>
+
+            {working && (
+              <p className="mt-4 flex items-center gap-2 rounded-xl border border-brand-2/30 bg-brand-2/5 px-3.5 py-2.5 text-[12.5px] text-brand-2" role="status">
+                <Loader2 className="size-4 shrink-0 animate-spin" /> Renderizando… el video de la izquierda se reemplaza al terminar.
+              </p>
+            )}
+
+            {/* Only when the project has something the video does not (a new voice, changes asked in
+                the chat): the button lists exactly what the new render will bring. */}
+            {pending.length > 0 && (
+              <div className="mt-4 rounded-xl border border-warn/30 bg-warn/5 p-3.5">
+                <p className="flex items-center gap-2 text-[12.5px] font-semibold text-warn">
+                  <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
+                  {pending.length === 1 ? '1 cambio que el video aún no tiene' : `${pending.length} cambios que el video aún no tiene`}
+                </p>
+                <ul className="mt-2.5 space-y-1.5 pl-6">
+                  {pending.map((p, i) => (
+                    <li key={i} className="flex items-start gap-2 text-[12px] leading-snug text-mute">
+                      {p.voice ? <Mic className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" /> : <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" />}
+                      <span className="selectable min-w-0 break-words">{p.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-warn/20 pt-3">
+                  <p className="text-[11.5px] text-faint">Revisa y aprueba el video cuando los tenga.</p>
+                  <Button size="sm" variant="primary" icon={<RefreshCw className="size-3.5" />} loading={working} onClick={rerender}>
+                    Renderizar con los cambios
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <SectionHead
+              title="Control automático"
+              info="AdFlow mide el video al renderizarlo."
+              right={
+                <span className={cx('text-[12px] font-medium', durationOk && sizeOk && report?.mastered && feedOk ? 'text-ok' : 'text-warn')}>
+                  {[durationOk, sizeOk, !!report?.mastered, feedOk].filter(Boolean).length} de 4 cumplen
+                </span>
+              }
+            />
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel-2/30">
+              <CheckRow ok={durationOk} icon={<Clock className="size-4" />} label="Duración" value={`${report?.durationS?.toFixed(1) ?? '?'} s`} target="Entre 40 y 50 s" />
+              <CheckRow ok={sizeOk} icon={<HardDrive className="size-4" />} label="Tamaño" value={`${report?.sizeMB ?? '?'} MB`} target="Menos de 100 MB" />
+              <CheckRow
+                ok={!!report?.mastered}
+                icon={<Volume2 className="size-4" />}
+                label="Audio"
+                value={report?.mastered ? '−14 LUFS' : 'Sin masterizar'}
+                target={report?.note ?? 'Masterizado a −14 LUFS'}
+              />
+              <CheckRow
+                ok={feedOk}
+                icon={<Film className="size-4" />}
+                label="Formatos"
+                value={data.feed ? '9:16 + 4:5' : 'Solo 9:16'}
+                target={data.feed ? '1080 × 1920 y 1080 × 1350' : (feedNote ?? '')}
+                action={
+                  canMakeFeed ? (
+                    <Button size="sm" icon={<Plus className="size-3.5" />} loading={working || cropping} onClick={() => (data.ownProject === false ? void crop() : rerender())}>
+                      {data.ownProject === false ? 'Recortar a 4:5' : 'Crear 4:5'}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </ul>
+            {cropError && (
+              <p className="selectable mt-2 text-[11.5px] leading-snug text-bad" role="alert">
+                No se pudo crear el 4:5: {cropError.replace(/^No se pudo crear el 4:5: /, '')}
+              </p>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <ManualReview storageKey={`adflow.renderReview.${episode.id}.${report?.at ?? data.video.file}`} approved={st === 'approved'} />
+          </Card>
+
+          <Card className="@container p-5">
+            <SectionHead title="Material usado" info="Archivos del episodio que entran en el montaje." />
+            <MaterialRow assets={assets} />
+            {missing.length > 0 && (
+              <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-snug text-warn">
+                <CircleAlert className="mt-px size-3.5 shrink-0" /> Falta material ({missing.join(', ')}): Claude armó esas escenas con lo que había.
+              </p>
+            )}
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }
