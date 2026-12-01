@@ -3,6 +3,7 @@
 // taking an episode assigns it, and every change of status is reported. Reports that cannot be sent
 // (no connection) wait in an outbox and go out with the next call.
 import fs from 'node:fs';
+import type { Captions } from '@shared/adCopy';
 import https from 'node:https';
 import path from 'node:path';
 import type { Playbook, SourceEpisode, StepId, TeamProgress, TeamStatus } from '@shared/types';
@@ -228,6 +229,43 @@ async function flushScripts(): Promise<void> {
   writeJson(scriptOutboxFile(), box);
 }
 
+// Post texts that could not be sent yet wait here (the latest per episode).
+const captionOutboxFile = () => path.join(getDataDir(), 'team-caption-outbox.json');
+
+type CaptionPayload = { captions: Captions; comments: Captions };
+
+function readCaptionOutbox(): Record<string, CaptionPayload> {
+  try {
+    return JSON.parse(fs.readFileSync(captionOutboxFile(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function sendCaption(episodeId: string, payload: CaptionPayload) {
+  return api(`/episodes/${remoteId(episodeId)}/caption`, { method: 'PUT', body: payload });
+}
+
+/** A panel without the route (robles.ai not updated yet): Express' own 404, with no error code. */
+const panelOutdated = (err: unknown) => err instanceof TeamApiError && err.status === 404 && !err.code;
+
+async function flushCaptions(): Promise<void> {
+  const box = readCaptionOutbox();
+  if (!Object.keys(box).length) return;
+  for (const [id, payload] of Object.entries(box)) {
+    try {
+      // Texts kept by an earlier AdFlow are only the captions.
+      await sendCaption(id, 'captions' in payload ? payload : { captions: payload as Captions, comments: {} });
+      delete box[id];
+    } catch (err) {
+      if (err instanceof TeamApiError && err.status === 0) break;
+      if (panelOutdated(err)) continue;
+      delete box[id];
+    }
+  }
+  writeJson(captionOutboxFile(), box);
+}
+
 // ── Outbox: progress that could not be sent yet (only the latest per episode) ─────────────────
 
 const outboxFile = () => path.join(getDataDir(), 'team-outbox.json');
@@ -283,6 +321,7 @@ export const teamAdminSource: EpisodeSource = {
   async list(): Promise<SourceEpisode[]> {
     await flushOutbox().catch(() => {});
     await flushScripts().catch(() => {});
+    await flushCaptions().catch(() => {});
     const rows = await api<RemoteEpisode[]>('/episodes');
     return rows.map((r) => ({
       id: `team:${r.id}`,
@@ -321,6 +360,25 @@ export const teamAdminSource: EpisodeSource = {
       if (err instanceof TeamApiError && err.status === 0) {
         writeJson(scriptOutboxFile(), { ...readScriptOutbox(), [episodeId]: s });
         return;
+      }
+      throw err;
+    }
+  },
+
+  async saveCaption(_p, episodeId, captions, comments) {
+    try {
+      await sendCaption(episodeId, { captions, comments });
+      const box = readCaptionOutbox();
+      if (box[episodeId] !== undefined) {
+        delete box[episodeId];
+        writeJson(captionOutboxFile(), box);
+      }
+      return 'sent';
+    } catch (err) {
+      // No connection, or a panel that does not take texts yet: kept and sent again on each sync.
+      if ((err instanceof TeamApiError && err.status === 0) || panelOutdated(err)) {
+        writeJson(captionOutboxFile(), { ...readCaptionOutbox(), [episodeId]: { captions, comments } });
+        return panelOutdated(err) ? 'outdated' : 'queued';
       }
       throw err;
     }

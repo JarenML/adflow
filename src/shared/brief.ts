@@ -84,16 +84,50 @@ export function scriptReference(raw: string, ep: EpisodeRef): string {
 /** A business type that serves any business has no i= (the landing then shows every type). */
 const ANY_BUSINESS = /^cualquier\b|^any\b/i;
 
-/** What only Publicación needs: the data of the ad's link (and, in older briefs, its phrase and tags). */
+/** The landing variants of robles.ai/get-started (shared/landingProducts.ts there). */
+export const LANDING_VARIANTS = ['chatbots', 'rag', 'docs', 'agents', 'assessment'] as const;
+export type LandingVariant = (typeof LANDING_VARIANTS)[number];
+
+/**
+ * Pure: the landing variant (s=) that sells a solution, or null when the general landing fits better
+ * (transcription, voice, vision, forecasting… have no page of their own).
+ */
+export function variantFor(solution: string | undefined): LandingVariant | null {
+  const s = linkSlug(solution ?? '');
+  if (!s) return null;
+  if (/diagnostic|assessment|evaluacion/.test(s)) return 'assessment';
+  if (/extrac|factura|docextract|ocr|documentos-a-datos/.test(s)) return 'docs';
+  if (/rag|conocimiento|knowledge|preguntas|asistente-de-documentos/.test(s)) return 'rag';
+  if (/agente|agent|automatiz|langchain|flujo/.test(s)) return 'agents';
+  if (/chatbot|whatsapp|recepcion|atencion|asistente-virtual|asistente-web/.test(s)) return 'chatbots';
+  return null;
+}
+
+/** What the ad's link carries: the landing variant, the business type and the video. */
+export interface AdLinkData {
+  variant: LandingVariant | null;
+  industry: string | null;
+  utmContent: string;
+}
+
+/** Pure: the link data of an episode (the brief's own values win, then what the episode says). */
+export function adLinkData(raw: string, ep: EpisodeRef): AdLinkData {
+  const p = parseBrief(raw);
+  const given = p.variant ? unquote(p.variant).toLowerCase() : '';
+  const variant = (LANDING_VARIANTS as readonly string[]).includes(given) ? (given as LandingVariant) : variantFor(ep.solution);
+  const industry = p.slug ? unquote(p.slug) : ep.businessType && !ANY_BUSINESS.test(ep.businessType) ? linkSlug(ep.businessType) : '';
+  return { variant, industry: industry || null, utmContent: p.utmContent ? unquote(p.utmContent) : linkSlug(ep.title) };
+}
+
+/** What only Publicación needs: the data of the ad (its links are built by AdFlow: see adLink). */
 export function adReference(raw: string, ep: EpisodeRef): string {
   const p = parseBrief(raw);
-  const slug = p.slug ? unquote(p.slug) : ep.businessType && !ANY_BUSINESS.test(ep.businessType) ? linkSlug(ep.businessType) : '';
+  const link = adLinkData(raw, ep);
   const rows: [string, string | undefined][] = [
     ['Solución', ep.solution],
+    ['Tipo de negocio', ep.businessType],
     ['Demo', p.demo],
-    ['Variante de la landing (s=)', p.variant ? unquote(p.variant) : 'elígela según la solución: chatbots, rag, agents, docs o assessment; ninguna si no encaja'],
-    ['Tipo de negocio en el enlace (i=)', slug || 'sin i= (sirve para cualquier negocio)'],
-    ['utm_content', p.utmContent ? unquote(p.utmContent) : linkSlug(ep.title)],
+    ['Página de destino', link.variant ? `robles.ai/get-started, variante «${link.variant}»` : 'robles.ai/get-started (landing general)'],
     ['FRASE', p.phrase],
     ['PALABRAS_CLAVE', p.keywords],
     ['ETIQUETAS', p.tags],

@@ -33,14 +33,16 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, writeMaterialList } from './render';
+import { addAudio, cropToFeed, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
+import { rumbleList } from '@shared/rumble';
 import * as P from './brain/prompts';
 import { episodeSlug, serieSlug } from './playbookParse';
 import { stepContext } from './playbook';
 import { getSource } from './sources';
+import { NETWORK_INFO, NETWORKS, composeCaptions, composeComments, fillLinks, hasLinkToken, tooLong } from '@shared/adCopy';
 import { ensureTeamPlaybook } from './teamPlaybook';
 import { toTeamStatus } from '@shared/progress';
-import { adReference, scriptReference } from '@shared/brief';
+import { adLinkData, adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
 import { provider, SECRET_LABELS } from './providers/registry';
 import { elevenClip, elevenMusic, elevenUsedCredits } from './providers/elevenlabs';
@@ -472,8 +474,22 @@ export class Pipeline {
       if (a.type === 'rerender') return this.buildRender(id, 'rerender');
     }
     if (a.step === 'publish') {
-      if (a.type === 'adCopy') return this.brainStep(id, 'publish', P.adCopyPrompt(), { fresh: true });
-      if (a.type === 'feedback') return this.brainStep(id, 'publish', P.adCopyFeedbackPrompt(a.message));
+      if (a.type === 'adCopy' || a.type === 'feedback') {
+        const res = await this.brainStep(id, 'publish', a.type === 'adCopy' ? P.adCopyPrompt() : P.adCopyFeedbackPrompt(a.message), {
+          fresh: a.type === 'adCopy',
+        });
+        // AdFlow puts the right links (Claude only writes [ENLACE]); then every new version of the
+        // texts goes to the panel, which publishes each with the video in its network.
+        if (this.get(id).steps.publish.status !== 'error') {
+          await this.fillAdLinks(id);
+          await this.shareCaption(id);
+        }
+        return res;
+      }
+      if (a.type === 'sendCaption') {
+        await this.fillAdLinks(id);
+        return this.shareCaption(id);
+      }
       if (a.type === 'markPublished') return void this.markPublished(id, a.publication);
       if (a.type === 'unpublish')
         return void this.update(id, (e) => {
@@ -530,6 +546,62 @@ export class Pipeline {
     } catch (err) {
       this.activity(id, 'script', 'error', `No se pudo guardar el guion en el panel de administración: ${String((err as Error)?.message ?? err)}`);
     }
+  }
+
+  /**
+   * Sends the post texts, one per network (anuncio.md → composeCaptions), to the team's panel:
+   * robles.ai publishes each with the video in its network. Without a connection, or while the panel
+   * cannot take them yet, they wait and go with the next sync.
+   */
+  async shareCaption(id: string): Promise<void> {
+    const e = this.get(id);
+    const src = e.source ? getSource(e.source.id) : null;
+    if (!e.source || !src?.saveCaption) return;
+    const md = this.adCopy(id);
+    const texts = md ? composeCaptions(md) : {};
+    const comments = md ? composeComments(md) : {};
+    if (!NETWORKS.some((n) => texts[n])) return;
+    if (hasLinkToken(texts) || hasLinkToken(comments)) {
+      const error = 'Quedó un [ENLACE] sin su enlace: vuelve a intentarlo.';
+      this.update(id, (x) => (x.caption = { texts, comments, error }));
+      this.activity(id, 'publish', 'error', error);
+      return;
+    }
+    const long = tooLong(texts);
+    if (long.length) {
+      const error = `Texto demasiado largo para ${long.map((n) => `${NETWORK_INFO[n].label} (máx. ${NETWORK_INFO[n].max})`).join(', ')}. Pide uno más corto.`;
+      this.update(id, (x) => (x.caption = { texts, comments, error }));
+      this.activity(id, 'publish', 'error', error);
+      return;
+    }
+    try {
+      const r = await src.saveCaption(activePlaybook(loadSettings()), e.source.episodeId, texts, comments);
+      const pending = r === 'outdated' ? 'El panel de administración todavía no recibe estos textos (falta actualizar robles.ai). Se enviarán solos en cuanto lo haga.' : undefined;
+      this.update(id, (x) => (x.caption = r === 'sent' ? { texts, comments, sentAt: now() } : { texts, comments, queued: true, pending }));
+      this.activity(
+        id,
+        'publish',
+        'info',
+        r === 'sent' ? 'Textos del post enviados al panel de administración' : (pending ?? 'Sin conexión: los textos se enviarán al panel al reconectar'),
+      );
+    } catch (err) {
+      const error = String((err as Error)?.message ?? err);
+      this.update(id, (x) => (x.caption = { texts, comments, error }));
+      this.activity(id, 'publish', 'error', `No se pudieron enviar los textos al panel de administración: ${error}`);
+    }
+  }
+
+  /**
+   * Puts the right robles.ai link of each network in anuncio.md (Claude writes [ENLACE]; any landing
+   * link it wrote is replaced too) and lists them in «# Enlaces». Built from the episode, never typed.
+   */
+  private async fillAdLinks(id: string): Promise<void> {
+    const md = this.adCopy(id);
+    if (!md) return;
+    const e = this.get(id);
+    const raw = await this.brief(id).catch(() => '');
+    const filled = fillLinks(md, adLinkData(raw, { title: e.title, businessType: e.businessType, solution: e.solution }));
+    if (filled !== md.replace(/\r\n/g, '\n')) fs.writeFileSync(path.join(e.dir, 'anuncio.md'), filled);
   }
 
   /** The brief of the episode as its source tells it (case, characters, phrase…). */
@@ -1246,6 +1318,15 @@ export class Pipeline {
     }
     if (!res.ok) return fail(`El render falló: ${res.error ?? ''}`);
 
+    // 3b. AdFlow listens for booms that rumble like a phone vibrating (shared/rumble.ts). It only warns:
+    // nothing is changed or rendered again on its own; the person decides.
+    let rumbleNote: string | undefined;
+    const rumble = await videoRumble(project, res.file);
+    if (rumble?.length) {
+      rumbleNote = `Retumbe grave en ${rumbleList(rumble)}`;
+      log(`Se oye un retumbe grave (un golpe con graves profundos y cola larga) en ${rumbleList(rumble)}: quítalo antes de aprobar`, 'error');
+    }
+
     // 4. Master to −14 LUFS and leave the final MP4 in the episode folder.
     const final = path.join(e.dir, `${e.slug}.mp4`);
     let mastered = false;
@@ -1271,7 +1352,7 @@ export class Pipeline {
       feedNote = r.note;
     }
 
-    const report: RenderReport = { at: now(), file: path.basename(final), durationS, sizeMB: mb(final), mastered, note, feed, feedNote };
+    const report: RenderReport = { at: now(), file: path.basename(final), durationS, sizeMB: mb(final), mastered, note: [note, rumbleNote].filter(Boolean).join(' · ') || undefined, feed, feedNote };
     writeJson(this.renderReportFile(id), report);
     log(`Video final: ${report.file} · ${durationS?.toFixed(1) ?? '?'} s · ${report.sizeMB} MB${note ? ` · ${note}` : ''}`, 'result');
     if (feed) log(`Formato 4:5: ${feed.file} · ${feed.sizeMB} MB`, 'result');

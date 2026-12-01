@@ -134,6 +134,20 @@ export interface EpisodeState {
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
   publication?: Publication;
+  /**
+   * The post texts, one per network, sent to the team's panel (robles.ai publishes each with the
+   * video). `sentAt` when the panel has them, `queued` while they wait (no connection, or a panel that
+   * cannot take them yet: `pending` says why), `error` when the panel refused them.
+   */
+  caption?: {
+    texts: Partial<Record<'instagram' | 'tiktok' | 'facebook' | 'linkedin', string>>;
+    /** The first comment, with the link, of LinkedIn and Facebook. */
+    comments?: Partial<Record<'instagram' | 'tiktok' | 'facebook' | 'linkedin', string>>;
+    sentAt?: string;
+    queued?: boolean;
+    pending?: string;
+    error?: string;
+  };
   title: string;
   serie: string;
   slug: string;
@@ -390,6 +404,8 @@ export type PipelineAction =
   | { step: 'render'; type: 'feedback'; message: string; mark?: VideoMark }
   | { step: 'render'; type: 'rerender' }
   | { step: 'publish'; type: 'adCopy' }
+  /** Sends the post text (built from anuncio.md) to the team's panel again. */
+  | { step: 'publish'; type: 'sendCaption' }
   | { step: 'publish'; type: 'feedback'; message: string }
   | { step: 'publish'; type: 'markPublished'; publication: Publication }
   | { step: 'publish'; type: 'unpublish' }
