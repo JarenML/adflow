@@ -502,10 +502,13 @@ Corrige el proyecto para que renderice sin cambiar el contenido creativo.`;
 
 /**
  * Entrega → Miniaturas: the copy and one image prompt per format (9:16 and 4:5) in
- * miniaturas/miniaturas.json. Codex draws them afterwards; the rules are §11 of the master prompt.
+ * miniaturas/miniaturas.json. Codex draws them afterwards with the playbook's reference miniaturas as
+ * a style guide; the rules are §11 of the master prompt.
  */
-export function coversPrompt(opts: { brandFiles: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] }): string {
-  const brand = opts.brandFiles.length ? opts.brandFiles.map((f) => `  - ${f}`).join('\n') : '  (no hay archivos de marca en el playbook)';
+export function coversPrompt(
+  opts: { brandFiles: string[]; styleFiles?: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] },
+): string {
+  const list = (files: string[], none: string) => (files.length ? files.map((f) => `  - ${f}`).join('\n') : `  (${none})`);
   const change = opts.feedback
     ? `
 ## Cambio pedido (manda sobre lo de arriba)
@@ -515,39 +518,69 @@ Si cambia el texto, cámbialo en "texto" y en los dos prompts para que digan lo 
     : '';
   return `Paso de entrega: las MINIATURAS del video (portadas), según la sección 11 del prompt maestro.
 
-Lee guion.md, escenas.json, anuncio.md (si existe) y el brief. Mira las imágenes del episodio
-(imagenes/ y las escenas) para elegir a la persona, su lugar y el momento del dolor.
+La miniatura decide si alguien ve el video: tiene que detener el pulgar en medio segundo y hacer que
+el dueño de ese negocio sienta «eso me pasa a mí». El nivel exigido es el de estas miniaturas de
+referencia (ábrelas y míralas antes de escribir; AdFlow también se las pasa al generador como guía
+de estilo, así que NO las pongas en "referencias"):
+${list(opts.styleFiles ?? [], 'no hay miniaturas de referencia en el playbook')}
 
-Escribe miniaturas/miniaturas.json con exactamente esta forma (JSON válido, sin comentarios):
+Lee guion.md, escenas.json, anuncio.md (si existe) y el brief. Mira las imágenes del episodio
+(imagenes/ y las escenas) para elegir a la persona, su lugar, el dolor concreto y la demo real.
+
+## Primero decide (no lo escribas en el archivo)
+- El dolor en palabras del dueño, con los OBJETOS concretos de su negocio (facturas y boletas,
+  pacientes que escriben de noche, la fila de las 9). Ese es el titular.
+- ¿La miniatura vende el problema (persona agobiada) o el después (persona aliviada)? Elige el que
+  pegue más fuerte para este caso.
+- Qué se ve en la pantalla de la solución: la demo del episodio en acción, en un objeto real
+  (laptop, celular, monitor), con el antes convirtiéndose en el después.
+
+## Escribe miniaturas/miniaturas.json (JSON válido, sin comentarios)
 {
   "texto": {
-    "gancho": "pregunta o frase corta de arriba (máx. ~8 palabras, la misma promesa del gancho del video)",
-    "destacado": ["1 o 2 palabras del gancho que van sobre la franja cian"],
-    "beneficios": ["2–4 palabras", "2–4 palabras", "2–4 palabras"],
-    "cierre": "frase de 3–6 palabras de la píldora inferior"
+    "gancho": "titular de 5–9 palabras que nombra el dolor exacto",
+    "destacado": ["las 2–4 palabras del dolor que van sobre la franja cian"],
+    "beneficios": ["ícono + 2–3 palabras", "…", "…"],
+    "cierre": "dos frases cortas con ritmo (la 2.ª en cian) o un sello corto"
   },
-  "referencias": ["imagenes/... de la persona del episodio", "ruta absoluta del logo y de Robly de la lista de abajo"],
+  "referencias": ["imagenes/... con la persona del episodio (1–3)", "el logo de la lista de abajo"],
   "prompts": { "9x16": "...", "4x5": "..." }
 }
 
-## Los prompts (para un generador de imágenes, en inglés, uno por formato)
-- Describe un afiche de redes terminado: composición, persona (igual que en las referencias: rostro,
-  ropa, lugar), Robly, fondo desenfocado del negocio, paleta oscura con acentos cian/turquesa de la marca.
-- Escribe ENTRE COMILLAS y exactamente (en español, con tildes y ¿ ¡) cada texto que debe aparecer:
-  el gancho (indicando qué palabras van sobre la franja cian), los beneficios con check ✓, el cierre
-  en la píldora y el logo «Robles.AI» pequeño en una esquina (pide copiar el logo de la referencia).
-- Pide: tipografía sans grande y gruesa, máximo 3 tamaños, alto contraste, todo el texto y el logo
-  dentro del 85 % central (margen ≥ 8 % por lado), nada de texto pequeño, sin marcas de agua.
-- 9x16: vertical alto, texto arriba, persona y Robly al centro, beneficios a un lado, píldora abajo.
-- 4x5: casi cuadrado; reacomoda (gancho arriba, persona y Robly a un lado, beneficios al otro, píldora
-  abajo). No es la 9:16 recortada.
-- Nunca: cifras de resultados, precios, nombres o logos reales de terceros, WhatsApp si está apagado.
+## Cada prompt (en inglés, para el generador de imágenes): un afiche publicitario terminado
+Descríbelo capa por capa, con detalle, como un director de arte:
+1. Estilo: photorealistic cinematic advertising poster, premium studio quality, warm light of the real
+   place plus blue and cyan accents, shallow depth of field, glow on digital elements.
+2. Arriba a la izquierda: el logo «Robles.AI» (blue-violet rounded square with a white «R» + the name),
+   copiado de la referencia.
+3. Titular grande, sans grueso, blanco con sombra suave; las palabras destacadas en negrita cursiva
+   oscura sobre una franja cian brillante redondeada, con un trazo curvo cian debajo. Copia el texto
+   ENTRE COMILLAS, exacto, en español con tildes y ¿ ¡.
+4. Escena central: la persona del episodio (igual que en las referencias: rostro, ropa, lugar) en
+   primer plano con la emoción elegida; la prueba del problema a su lado (pilas de papeles, reloj,
+   sala de espera…); la solución en un dispositivo real mostrando la transformación (p. ej. el
+   documento escaneándose con un haz de luz y volviéndose una tabla con checks verdes), con íconos
+   reconocibles flotando con brillo y una flecha de flujo.
+5. Robly como personaje 3D: glossy pearl-white robot, black visor with glowing cyan smiling eyes, blue
+   ear discs, blue «R» badge on the chest, thumbs up or winking, cyan glow and small energy lines;
+   junto a la solución, sin tapar la cara de la persona.
+6. Abajo: los beneficios en tarjetas de vidrio claras (ícono + texto + check verde) o en una burbuja, y
+   el cierre en una píldora de vidrio oscuro con borde cian brillante.
+7. Reglas: todo el texto y el logo dentro del 85 % central, texto nítido y grande (máx. 3 tamaños),
+   nada de texto pequeño ni marcas de agua, ninguna cifra de resultados ni precio, ningún nombre o
+   logo real de terceros salvo íconos genéricos de apps (Excel, calendario, chat), sin WhatsApp.
+- Llena todo el cuadro: sin franjas vacías arriba ni abajo. Robly, la persona y la pantalla enteros
+  dentro del cuadro (nada cortado por el borde).
+- 9x16: vertical alto (las referencias son más cuadradas: estira la composición, no la copies). El
+  logo y el titular empiezan en el 10 % superior, la escena ocupa el centro y es más alta (persona
+  de cuerpo medio, pantalla grande), y el cierre termina cerca del 90 % inferior.
+- 4x5: casi cuadrado; reacomoda (titular arriba, persona a un lado y solución + Robly al otro,
+  beneficios y cierre abajo). No es la 9:16 recortada.
 
-## Referencias (máximo 6)
-1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio) y, de la marca:
-${brand}
-Usa solo PNG o JPG (no SVG).
+## Referencias (máximo 6, solo PNG o JPG)
+1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio) y el logo:
+${list(opts.brandFiles, 'no hay archivos de marca en el playbook')}
 ${change}
 
-Al terminar, responde en una línea con el gancho elegido.`;
+Al terminar, responde en una línea con el titular elegido.`;
 }

@@ -699,9 +699,18 @@ export class Pipeline {
 
   /** The playbook's brand images Codex can take as reference (PNG or JPG; Robly's SVGs cannot). */
   private coverBrandFiles(): string[] {
+    return this.playbookImages(['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar']);
+  }
+
+  /** The reference miniaturas of the playbook (plantilla-miniatura/): the level every cover must reach. */
+  private coverStyleFiles(): string[] {
+    return this.playbookImages(['creative/social/playbook/plantilla-miniatura']);
+  }
+
+  private playbookImages(rels: string[]): string[] {
     const root = activePlaybook(loadSettings()).rootDir;
     if (!root) return [];
-    return ['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar']
+    return rels
       .map((rel) => path.join(root, rel))
       .flatMap((abs) => (fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? fs.readdirSync(abs).map((f) => path.join(abs, f)) : [abs]))
       .filter((abs) => /\.(png|jpe?g)$/i.test(abs) && fs.existsSync(abs));
@@ -721,7 +730,7 @@ export class Pipeline {
     try {
       if (!opts.redraw) {
         let problem: string | null = null;
-        await this.brainStep(id, 'publish', P.coversPrompt({ brandFiles: this.coverBrandFiles(), feedback: opts.feedback, format: opts.format }), {
+        await this.brainStep(id, 'publish', P.coversPrompt({ brandFiles: this.coverBrandFiles(), styleFiles: this.coverStyleFiles(), feedback: opts.feedback, format: opts.format }), {
           side: {
             check: () => {
               const json = readJsonFile<unknown>(path.join(this.get(id).dir, COVERS_PLAN));
@@ -754,7 +763,7 @@ export class Pipeline {
               fs.copyFileSync(out, path.join(vdir, `miniatura-${format}_v${n}.jpg`));
             }
             this.activity(id, 'publish', 'tool', `Codex dibuja la miniatura ${FORMAT_LABEL[format]}`);
-            const res = await generateWithCodex({ cwd: e.dir, file: coverRaw(format), prompt: plan.prompts[format], references: plan.referencias, shape: COVER_SHAPE[format], signal });
+            const res = await generateWithCodex({ cwd: e.dir, file: coverRaw(format), prompt: plan.prompts[format], references: plan.referencias, styleReferences: this.coverStyleFiles(), shape: COVER_SHAPE[format], signal });
             const fit = res.ok ? await fitImage(path.join(e.dir, coverRaw(format)), out, COVER_SIZE[format].w, COVER_SIZE[format].h, signal) : res;
             if (!fit.ok) {
               failed.push(`${FORMAT_LABEL[format]}: ${fit.error ?? 'falló'}`);

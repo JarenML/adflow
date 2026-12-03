@@ -10,6 +10,11 @@ export interface ImageJob {
   prompt: string;
   /** Relative to cwd, or absolute (brand files of the playbook). */
   references: string[];
+  /**
+   * Finished pieces of the same brand to match in finish and style only (the miniaturas of the
+   * playbook): their text, people and business are never copied. Absolute paths.
+   */
+  styleReferences?: string[];
   /** How Codex is asked to frame it (default portrait 9:16, at least 1080x1920). */
   shape?: string;
   signal?: AbortSignal;
@@ -21,10 +26,14 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
   const before = fs.existsSync(target) ? fs.statSync(target).mtimeMs : 0;
 
   const refs = job.references.map((r) => (path.isAbsolute(r) ? r : path.join(job.cwd, r))).filter((r) => fs.existsSync(r));
+  const styles = (job.styleReferences ?? []).filter((r) => fs.existsSync(r) && !refs.includes(r));
   const instructions = [
     'Generate exactly one image with your image generation tool, using the prompt below verbatim.',
     `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (${job.shape ?? 'portrait 9:16, at least 1080x1920'}).`,
-    refs.length ? 'The attached images are references: keep the same people, clothes and objects.' : '',
+    refs.length ? `The first ${refs.length} attached image(s) are references: keep the same people, clothes and objects.` : '',
+    styles.length
+      ? `The last ${styles.length} attached image(s) are STYLE references only: finished thumbnails of the same brand. Match their level of finish (photorealistic, cinematic light, glow, depth), the 3D look of the robot, the typography treatment and how full and layered the layout is. Never copy their text, people, business, devices or exact composition.`
+      : '',
     'Do not create, edit or delete any other file. Reply with the saved path only.',
     '',
     'PROMPT:',
@@ -34,7 +43,7 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
     .join('\n');
 
   const args = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', job.cwd];
-  for (const r of refs) args.push('-i', r);
+  for (const r of [...refs, ...styles]) args.push('-i', r);
   args.push('-');
 
   const res = await runCli('codex', args, {
