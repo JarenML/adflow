@@ -1,9 +1,9 @@
-// Entrega, step 3: the miniaturas (covers). Claude writes the copy and one image prompt per format,
+// Entrega, step 3 (after the final video and the texts): the miniaturas (covers). Claude writes the copy and one image prompt per format,
 // Codex draws the 9:16 and the 4:5, the person reviews them (asks for a change or a new drawing) and
 // uploads them to the team's panel, which uses the current one as the post's cover on Instagram and
 // Facebook (LinkedIn and TikTok take it by hand).
 import { useState } from 'react';
-import { CheckCircle2, CloudUpload, ImageIcon, Loader2, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
+import { CheckCircle2, CloudUpload, ImageIcon, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
 import { COVER_FORMATS, coversPending, type CoversView } from '@shared/covers';
@@ -31,7 +31,7 @@ function Hook({ text, marked }: { text: string; marked: string[] }) {
   );
 }
 
-export function CoversCard({ episode, step }: { episode: EpisodeState; step: number }) {
+export function CoversCard({ episode, step, locked = null }: { episode: EpisodeState; step: number; locked?: string | null }) {
   const [view, reload] = useLive<CoversView>(() => api.coversView(episode.id), [episode.id], episode.id);
   const [message, setMessage] = useState('');
   const [target, setTarget] = useState<'both' | VideoFormat>('both');
@@ -110,9 +110,14 @@ export function CoversCard({ episode, step }: { episode: EpisodeState; step: num
               : 'Claude escribe un gancho corto, tres beneficios y el cierre a partir del guion; Codex dibuja la persona del episodio con Robly y el logo de Robles.AI.'}
           </p>
           {!working && (
-            <Button variant="primary" icon={<Wand2 className="size-4" />} onClick={() => void create()}>
+            <Button variant="primary" icon={<Wand2 className="size-4" />} disabled={Boolean(locked)} onClick={() => void create()}>
               Crear miniaturas
             </Button>
+          )}
+          {!working && locked && (
+            <p className="flex items-center gap-1.5 text-[12px] text-faint">
+              <Lock className="size-3.5 shrink-0" /> {locked}
+            </p>
           )}
         </div>
       ) : (

@@ -10,7 +10,7 @@ import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -188,7 +188,9 @@ function registerIpc() {
     if (!video) throw new Error('Aún no hay video final (.mp4) en la carpeta del episodio.');
     const dir = pipeline.get(id).dir;
     const feed = pipeline.feedVideo(id);
-    const files = [{ path: path.join(dir, video.file), format: '9x16' as const }, ...(feed ? [{ path: path.join(dir, feed.file), format: '4x5' as const }] : [])];
+    // The panel publishes the feeds in 4:5: Entrega needs both formats.
+    if (!feed) throw new Error('Falta el video 4:5 (feed): renderízalo en el paso anterior y vuelve a subir.');
+    const files = [{ path: path.join(dir, video.file), format: '9x16' as const }, { path: path.join(dir, feed.file), format: '4x5' as const }];
     let last = 0;
     const videos = await uploadFinalVideo(remote, files, (sent, total) => {
       // About 4 updates per second is plenty for a progress bar.
@@ -197,9 +199,14 @@ function registerIpc() {
         broadcast('videoUpload', { episodeId: id, sent, total });
       }
     });
-    // The video is in the bucket: the episode is Terminado (the panel marks it too).
-    pipeline.markDelivered(id, videos[0]?.version);
+    // The video is in the bucket; the episode is Terminado only once it is marked delivered.
     return videos;
+  });
+  // «Marcar como entregado»: the panel checks video, texts and covers and makes it Terminado.
+  handle('deliver', async (id: string) => {
+    const remote = teamEpisode(id);
+    if (remote) await deliverEpisode(remote);
+    return pipeline.markDelivered(id);
   });
   // Miniaturas: the plan, the local images and the cover versions the panel keeps.
   handle('coversView', async (id: string) => {

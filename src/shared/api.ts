@@ -159,6 +159,8 @@ export interface AdflowApi {
   coversView(id: string): Promise<CoversView>;
   /** «Subir miniaturas»: both formats as one cover version; the panel uses it as the post's cover. */
   uploadCovers(id: string): Promise<RemoteCover[]>;
+  /** «Marcar como entregado»: with the video (9:16 and 4:5), texts and covers in the panel, the episode is Terminado. */
+  deliver(id: string): Promise<EpisodeState>;
   renderReport(id: string): Promise<RenderReport | null>;
 
   openPath(p: string): Promise<void>;
@@ -218,6 +220,7 @@ export const API_METHODS = [
   'uploadFinalVideo',
   'coversView',
   'uploadCovers',
+  'deliver',
   'renderReport',
   'library',
   'sourceBrief',

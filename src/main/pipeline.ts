@@ -189,8 +189,7 @@ export class Pipeline {
 
   /**
    * Keeps this computer and the team panel in step: Publicado is marked in the panel and read back here;
-   * the panel's Terminado means the final video is in the bucket (uploaded maybe before this computer
-   * knew it); anything else that differs is reported again (a report that failed once, e.g. a render
+   * the panel's Terminado means the episode was delivered (maybe from another computer); anything else that differs is reported again (a report that failed once, e.g. a render
    * that broke and was fixed later, is never resent by itself because the local status did not change).
    */
   private syncWithSource(local: EpisodeState, remote: SourceEpisode): EpisodeState {
@@ -630,7 +629,7 @@ export class Pipeline {
     return step === 'publish' ? [ref, adReference(raw, ep)].join('\n\n') : ref;
   }
 
-  /** «Subir video final» worked: the video is in the team's bucket, so the episode is Terminado. */
+  /** «Marcar como entregado» worked (or the panel already has it Terminado): the episode is Terminado. */
   markDelivered(id: string, version?: number): EpisodeState {
     return this.update(id, (e) => {
       e.delivered = { version, at: now() };

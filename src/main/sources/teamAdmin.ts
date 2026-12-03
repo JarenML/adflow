@@ -83,11 +83,13 @@ async function api<T>(route: string, init: { method?: string; body?: unknown } =
   } catch (err) {
     throw new TeamApiError(`No se pudo conectar con el panel de administración (${baseUrl()}): ${String((err as Error).message ?? err)}`, 0);
   }
-  const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; by?: string };
+  const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; by?: string; missing?: string[] };
   if (!res.ok) {
     const msg =
       json.code === 'social_episode_taken'
         ? `Este episodio ya está asignado a ${json.by ?? 'otra persona'}.`
+        : json.code === 'social_not_delivered'
+          ? `Todavía falta en el panel: ${(json.missing ?? []).map((m) => DELIVERY_MISSING[m] ?? m).join(', ')}.`
         : json.code === 'adflow_unauthorized'
           ? 'El token de AdFlow no es válido o fue revocado.'
           : json.code === 'adflow_forbidden'
@@ -101,6 +103,29 @@ async function api<T>(route: string, init: { method?: string; body?: unknown } =
 }
 
 const remoteId = (episodeId: string) => Number(episodeId.replace(/^team:/, ''));
+
+/** What the panel says is still missing to mark an episode delivered. */
+const DELIVERY_MISSING: Record<string, string> = {
+  video_9x16: 'el video final 9:16',
+  video_4x5: 'el video final 4:5',
+  captions: 'los textos de las redes',
+  covers: 'las miniaturas 9:16 y 4:5',
+};
+
+/**
+ * «Marcar como entregado»: the panel checks the final video (9:16 and 4:5), the texts and the covers
+ * are there and makes the episode Terminado, which puts it in its publishing queue.
+ */
+export async function deliverEpisode(episodeId: string): Promise<void> {
+  try {
+    await api(`/episodes/${remoteId(episodeId)}/deliver`, { method: 'POST' });
+  } catch (err) {
+    if (err instanceof TeamApiError && err.status === 404 && err.code !== 'social_episode_not_found') {
+      throw new TeamApiError('El panel de administración aún no recibe entregas: actualízalo.', 404);
+    }
+    throw err;
+  }
+}
 
 /** What the admin answers when a final video cannot be uploaded (codes of robles.ai's socialRoutes). */
 const VIDEO_ERRORS: Record<string, string> = {
