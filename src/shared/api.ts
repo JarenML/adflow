@@ -20,6 +20,7 @@ import type {
 } from './types';
 import type { Script, ScriptCheck } from './schemas';
 import type { FinalVideoUploads, RemoteVideo, VideoUploadProgress } from './finalVideo';
+import type { CoversView, RemoteCover } from './covers';
 import type { PreviewLine } from './narrationPreview';
 
 /** An update downloaded and installed when AdFlow closes (or now, with restartToUpdate). */
@@ -154,6 +155,10 @@ export interface AdflowApi {
   finalVideoUploads(id: string): Promise<FinalVideoUploads>;
   /** «Subir video final»: uploads the newest render (9:16 and, if there is one, 4:5) as one version; progress arrives as 'videoUpload' events. */
   uploadFinalVideo(id: string): Promise<RemoteVideo[]>;
+  /** Entrega → Miniaturas: Claude's plan, the images on disk and the cover versions in the panel. */
+  coversView(id: string): Promise<CoversView>;
+  /** «Subir miniaturas»: both formats as one cover version; the panel uses it as the post's cover. */
+  uploadCovers(id: string): Promise<RemoteCover[]>;
   renderReport(id: string): Promise<RenderReport | null>;
 
   openPath(p: string): Promise<void>;
@@ -211,6 +216,8 @@ export const API_METHODS = [
   'cropFeed',
   'finalVideoUploads',
   'uploadFinalVideo',
+  'coversView',
+  'uploadCovers',
   'renderReport',
   'library',
   'sourceBrief',

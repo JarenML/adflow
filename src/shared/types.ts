@@ -134,6 +134,8 @@ export interface EpisodeState {
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
   publication?: Publication;
+  /** The miniaturas (covers) of Entrega: being made, ready or failed, and the version in the panel. */
+  covers?: import('./covers').CoverState;
   /**
    * The post texts, one per network, sent to the team's panel (robles.ai publishes each with the
    * video). `sentAt` when the panel has them, `queued` while they wait (no connection, or a panel that
@@ -407,6 +409,12 @@ export type PipelineAction =
   /** Sends the post text (built from anuncio.md) to the team's panel again. */
   | { step: 'publish'; type: 'sendCaption' }
   | { step: 'publish'; type: 'feedback'; message: string }
+  /** Entrega → Miniaturas: Claude writes the copy and prompts, Codex draws the 9:16 and the 4:5. */
+  | { step: 'publish'; type: 'covers' }
+  /** A change to the miniaturas (both, or only one format): Claude rewrites, Codex draws again. */
+  | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5' }
+  /** Codex draws again with the same prompts. */
+  | { step: 'publish'; type: 'coversRedraw'; format?: '9x16' | '4x5' }
   | { step: 'publish'; type: 'markPublished'; publication: Publication }
   | { step: 'publish'; type: 'unpublish' }
   | { step: StepId; type: 'approve' }

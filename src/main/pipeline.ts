@@ -33,7 +33,7 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
+import { addAudio, cropToFeed, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
 import { rumbleList } from '@shared/rumble';
 import * as P from './brain/prompts';
 import { episodeSlug, serieSlug } from './playbookParse';
@@ -44,6 +44,8 @@ import { ensureTeamPlaybook } from './teamPlaybook';
 import { toTeamStatus } from '@shared/progress';
 import { adLinkData, adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
+import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverRaw, type CoverPlan, type LocalCover } from '@shared/covers';
+import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
 import { provider, SECRET_LABELS } from './providers/registry';
 import { elevenClip, elevenMusic, elevenUsedCredits } from './providers/elevenlabs';
 import { audioMusicFile, buildMusicPlan, MUSIC_CLAUDE, MUSIC_ELEVENLABS, MUSIC_FILE, MUSIC_TIMES_FILE, musicAnchors, musicCredits, musicPlanKey, parseMusicTimes } from '@shared/music';
@@ -490,6 +492,9 @@ export class Pipeline {
         await this.fillAdLinks(id);
         return this.shareCaption(id);
       }
+      if (a.type === 'covers') return this.makeCovers(id, {});
+      if (a.type === 'coversFeedback') return this.makeCovers(id, { feedback: a.message, format: a.format });
+      if (a.type === 'coversRedraw') return this.makeCovers(id, { redraw: a.format ? [a.format] : COVER_FORMATS });
       if (a.type === 'markPublished') return void this.markPublished(id, a.publication);
       if (a.type === 'unpublish')
         return void this.update(id, (e) => {
@@ -673,6 +678,108 @@ export class Pipeline {
     return hasProject(this.get(id).dir);
   }
 
+  // ── Miniaturas (Entrega) ──────────────────────────────────────────────────────────────────
+
+  /** What Claude planned for the miniaturas (copy and prompts), or null. */
+  coverPlan(id: string): CoverPlan | null {
+    const r = coverPlanSchema.safeParse(readJsonFile<unknown>(path.join(this.get(id).dir, COVERS_PLAN)));
+    return r.success ? r.data : null;
+  }
+
+  /** The miniaturas on disk (the fitted JPEG of each format). */
+  covers(id: string): LocalCover[] {
+    const dir = this.get(id).dir;
+    return COVER_FORMATS.flatMap((format) => {
+      const abs = path.join(dir, coverFile(format));
+      if (!fs.existsSync(abs)) return [];
+      const st = fs.statSync(abs);
+      return [{ format, file: coverFile(format), url: `${fileUrl(abs)}?v=${Math.round(st.mtimeMs)}`, size: st.size, mtimeMs: st.mtimeMs }];
+    });
+  }
+
+  /** The playbook's brand images Codex can take as reference (PNG or JPG; Robly's SVGs cannot). */
+  private coverBrandFiles(): string[] {
+    const root = activePlaybook(loadSettings()).rootDir;
+    if (!root) return [];
+    return ['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar']
+      .map((rel) => path.join(root, rel))
+      .flatMap((abs) => (fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? fs.readdirSync(abs).map((f) => path.join(abs, f)) : [abs]))
+      .filter((abs) => /\.(png|jpe?g)$/i.test(abs) && fs.existsSync(abs));
+  }
+
+  /**
+   * «Crear miniaturas»: Claude writes the copy and one prompt per format (or changes them with the
+   * person's message), then Codex draws each and AdFlow fits it to its exact size. «Volver a
+   * dibujar» only runs Codex again with the same prompts. Entrega's own status is not touched.
+   */
+  private async makeCovers(id: string, opts: { feedback?: string; format?: VideoFormat; redraw?: VideoFormat[] }): Promise<void> {
+    const setCovers = (patch: { status: 'working' | 'review' | 'error'; error?: string }) =>
+      this.update(id, (x) => {
+        x.covers = { ...x.covers, ...patch, error: patch.error };
+      });
+    setCovers({ status: 'working' });
+    try {
+      if (!opts.redraw) {
+        let problem: string | null = null;
+        await this.brainStep(id, 'publish', P.coversPrompt({ brandFiles: this.coverBrandFiles(), feedback: opts.feedback, format: opts.format }), {
+          side: {
+            check: () => {
+              const json = readJsonFile<unknown>(path.join(this.get(id).dir, COVERS_PLAN));
+              if (json === null) return `No se encontró ${COVERS_PLAN} o no es JSON válido.`;
+              const r = coverPlanSchema.safeParse(json);
+              return r.success ? null : r.error.issues.slice(0, 8).map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
+            },
+            fix: (p) => `${COVERS_PLAN} no cumple el formato que AdFlow necesita:\n${p}\nCorrígelo cambiando lo mínimo.`,
+            onDone: (p) => {
+              problem = p;
+            },
+          },
+        });
+        if (problem) throw new Error(problem);
+      }
+      const plan = this.coverPlan(id);
+      if (!plan) throw new Error('Primero crea las miniaturas: falta el texto y los prompts.');
+      const e = this.get(id);
+      const formats = opts.redraw ?? (opts.format ? [opts.format] : COVER_FORMATS);
+      const failed: string[] = [];
+      await Promise.all(
+        formats.map((format) =>
+          this.queue.add(id, 'publish', 'image', `Miniatura ${FORMAT_LABEL[format]}`, async (signal) => {
+            const out = path.join(e.dir, coverFile(format));
+            // The previous one is kept, like the scene images.
+            if (fs.existsSync(out)) {
+              const vdir = path.join(e.dir, COVERS_DIR, 'variantes');
+              fs.mkdirSync(vdir, { recursive: true });
+              const n = fs.readdirSync(vdir).filter((f) => f.startsWith(`miniatura-${format}_v`)).length + 1;
+              fs.copyFileSync(out, path.join(vdir, `miniatura-${format}_v${n}.jpg`));
+            }
+            this.activity(id, 'publish', 'tool', `Codex dibuja la miniatura ${FORMAT_LABEL[format]}`);
+            const res = await generateWithCodex({ cwd: e.dir, file: coverRaw(format), prompt: plan.prompts[format], references: plan.referencias, shape: COVER_SHAPE[format], signal });
+            const fit = res.ok ? await fitImage(path.join(e.dir, coverRaw(format)), out, COVER_SIZE[format].w, COVER_SIZE[format].h, signal) : res;
+            if (!fit.ok) {
+              failed.push(`${FORMAT_LABEL[format]}: ${fit.error ?? 'falló'}`);
+              this.activity(id, 'publish', 'error', `Miniatura ${FORMAT_LABEL[format]}: ${fit.error ?? 'falló'}`);
+              return;
+            }
+            this.activity(id, 'publish', 'result', `Miniatura ${FORMAT_LABEL[format]} lista (${COVER_SIZE[format].w}×${COVER_SIZE[format].h})`);
+            this.update(id, (x) => x.costs.push({ at: now(), step: 'publish', provider: e.providers.image, label: `Miniatura ${FORMAT_LABEL[format]}` }));
+          }),
+        ),
+      );
+      setCovers(failed.length ? { status: 'error', error: failed.join(' · ') } : { status: 'review' });
+    } catch (err) {
+      setCovers({ status: 'error', error: String((err as Error).message ?? err) });
+    }
+    this.ev.episode(this.get(id));
+  }
+
+  /** The panel recorded these miniaturas as its current cover version. */
+  markCoversUploaded(id: string, version: number): EpisodeState {
+    return this.update(id, (x) => {
+      x.covers = { status: x.covers?.status ?? 'review', error: undefined, uploaded: { version, at: now() } };
+    });
+  }
+
   /**
    * «Recortar a 4:5» of an episode made outside AdFlow: cuts the final 9:16 to the window
    * over the safe zone. The 9:16 and the step's status are not touched.
@@ -771,10 +878,17 @@ export class Pipeline {
       cwd?: string;
       tools?: string[];
       allowedTools?: string[];
+      /**
+       * Work that is not the step itself (the miniaturas of Entrega): the step's status and Claude's
+       * session for it are left alone; the file is checked with `check` and `onDone` gets the problem.
+       */
+      side?: { check: () => string | null; fix: (problem: string) => string; onDone: (problem: string | null) => void };
     } = {},
   ): Promise<string | undefined> {
     let output: string | undefined;
-    this.setStatus(id, step, 'working', { error: undefined });
+    const side = opts.side;
+    const validate = () => (side ? side.check() : this.validate(id, step));
+    if (!side) this.setStatus(id, step, 'working', { error: undefined });
     this.activity(id, step, 'info', 'En cola para Claude…');
     return this.queue
       .add(id, step, 'brain', `Claude · ${step}`, async (signal) => {
@@ -810,19 +924,20 @@ export class Pipeline {
             usageFor: { episodeId: id, step, label: 'Claude Code' },
           });
 
-        let res = await run(prompt, opts.fresh ? undefined : e.brain.sessions[step]);
+        let res = await run(prompt, opts.fresh || side ? undefined : e.brain.sessions[step]);
         if (res.ok) {
-          const problem = this.validate(id, step);
+          const problem = validate();
           if (problem) {
             this.activity(id, step, 'info', 'Corrigiendo el formato…');
-            res = await run(P.scriptFixPrompt(problem), res.sessionId);
+            res = await run(side ? side.fix(problem) : P.scriptFixPrompt(problem), res.sessionId);
           }
         }
         output = res.text;
+        const problem = res.ok ? validate() : res.error;
+        if (side) return side.onDone(problem ?? null);
         this.update(id, (x) => {
           if (res.sessionId) x.brain.sessions[step] = res.sessionId;
         });
-        const problem = res.ok ? this.validate(id, step) : res.error;
         if (problem) this.setStatus(id, step, 'error', { error: problem });
         else if (!opts.keepWorking) this.setStatus(id, step, 'review', { note: res.text.slice(0, 400) });
       })

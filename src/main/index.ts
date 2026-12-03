@@ -10,7 +10,7 @@ import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, fetchTeamIdentity, listFinalVideos, TEAM_TOKEN_SECRET, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -200,6 +200,28 @@ function registerIpc() {
     // The video is in the bucket: the episode is Terminado (the panel marks it too).
     pipeline.markDelivered(id, videos[0]?.version);
     return videos;
+  });
+  // Miniaturas: the plan, the local images and the cover versions the panel keeps.
+  handle('coversView', async (id: string) => {
+    const base = { plan: pipeline.coverPlan(id), local: pipeline.covers(id) };
+    const remote = teamEpisode(id);
+    if (!remote) return { ...base, team: false, storage: false, remote: [] };
+    try {
+      const r = await listCovers(remote);
+      return { ...base, team: true, storage: r.storage, remote: r.covers, ...(r.supported ? {} : { error: 'El panel de administración aún no recibe miniaturas: actualízalo.' }) };
+    } catch (err) {
+      return { ...base, team: true, storage: false, remote: [], error: String((err as Error).message ?? err) };
+    }
+  });
+  handle('uploadCovers', async (id: string) => {
+    const remote = teamEpisode(id);
+    if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
+    const local = pipeline.covers(id);
+    if (!local.length) throw new Error('Aún no hay miniaturas: créalas primero.');
+    const dir = pipeline.get(id).dir;
+    const covers = await uploadCovers(remote, local.map((c) => ({ path: path.join(dir, c.file), format: c.format })));
+    pipeline.markCoversUploaded(id, covers[0]?.version ?? 0);
+    return covers;
   });
   handle('renderReport', (id: string) => pipeline.renderReport(id));
   handle('library', () => pipeline.library());

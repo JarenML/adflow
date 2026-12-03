@@ -312,6 +312,19 @@ export async function cropToFeed(video: string, out: string, signal?: AbortSigna
   return r.code === 0 && fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
 }
 
+/**
+ * A cover at its exact size as a JPEG: scaled to cover the frame and cut at the center (the playbook
+ * keeps text and logo inside the central 85 %, so a slightly different shape from Codex loses nothing).
+ */
+export async function fitImage(input: string, out: string, width: number, height: number, signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
+  const runtime = remotionRuntime();
+  const args = ['-y', '-loglevel', 'error', '-i', input, '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`, '-frames:v', '1', '-q:v', '2', out];
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(out, { force: true });
+  const r = await (runtime ? runCli('npx', ['remotion', 'ffmpeg', ...args], { cwd: runtime, timeoutMs: 60_000, signal }) : runCli('ffmpeg', args, { timeoutMs: 60_000, signal }));
+  return fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
+}
+
 /** One frame of a video as a PNG (the moment the person flagged), for Claude to look at. */
 export async function frameAt(video: string, seconds: number, out: string, signal?: AbortSignal): Promise<boolean> {
   const runtime = remotionRuntime();

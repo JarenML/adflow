@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { Playbook, SourceEpisode, StepId, TeamProgress, TeamStatus } from '@shared/types';
 import { stepLabel } from '@shared/progress';
 import { videoContentType, type RemoteVideo, type VideoFormat } from '@shared/finalVideo';
+import type { RemoteCover } from '@shared/covers';
 import { getDataDir, loadSettings, writeJson } from '../store';
 import type { EpisodeSource } from './types';
 import type { TeamIdentity } from '@shared/api';
@@ -109,6 +110,10 @@ const VIDEO_ERRORS: Record<string, string> = {
   social_video_bad_key: 'El panel de administración no reconoció la subida.',
   social_video_missing: 'El archivo no llegó al almacenamiento. Vuelve a intentarlo.',
   social_video_storage_error: 'Google Cloud Storage no respondió. Vuelve a intentarlo.',
+  social_cover_too_big: 'La miniatura es demasiado grande para subirla.',
+  social_cover_bad_type: 'Solo se pueden subir miniaturas JPEG o PNG.',
+  social_cover_bad_key: 'El panel de administración no reconoció la subida de la miniatura.',
+  social_cover_missing: 'La miniatura no llegó al almacenamiento. Vuelve a intentarlo.',
 };
 
 // ── Final video («Subir video final») ────────────────────────────────────────────────────────
@@ -177,6 +182,39 @@ export async function uploadFinalVideo(
     body: { objects: list.map((f) => ({ objectKey: target.uploads.find((x) => x.format === f.format)!.objectKey, fileName: path.basename(f.path) })) },
   });
   return r.videos;
+}
+
+// ── Miniaturas (covers) ─────────────────────────────────────────────────────────────────────
+
+/** The cover versions the panel keeps. A panel without covers yet answers 404: none, no error. */
+export async function listCovers(episodeId: string): Promise<{ covers: RemoteCover[]; storage: boolean; supported: boolean }> {
+  try {
+    const r = await api<{ covers: RemoteCover[]; storage: boolean }>(`/episodes/${remoteId(episodeId)}/covers`);
+    return { ...r, supported: true };
+  } catch (err) {
+    if (err instanceof TeamApiError && err.status === 404 && err.code !== 'social_episode_not_found') return { covers: [], storage: true, supported: false };
+    throw err;
+  }
+}
+
+/** Uploads the miniaturas (one per format) as one cover version, like the final video. */
+export async function uploadCovers(episodeId: string, files: { path: string; format: VideoFormat }[]): Promise<RemoteCover[]> {
+  const list = files.map((f) => ({ ...f, contentType: f.path.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg', size: fs.statSync(f.path).size }));
+  const id = remoteId(episodeId);
+  const target = await api<{ uploads: { format: VideoFormat; uploadUrl: string; objectKey: string; contentType: string }[] }>(`/episodes/${id}/cover/upload-url`, {
+    method: 'POST',
+    body: { files: list.map((f) => ({ format: f.format, size: f.size, contentType: f.contentType })) },
+  });
+  for (const f of list) {
+    const u = target.uploads.find((x) => x.format === f.format);
+    if (!u) throw new TeamApiError('El panel de administración no devolvió dónde subir la miniatura.', 500);
+    await putFile(u.uploadUrl, f.path, u.contentType, f.size, () => {});
+  }
+  const r = await api<{ covers: RemoteCover[] }>(`/episodes/${id}/cover/complete`, {
+    method: 'POST',
+    body: { objects: list.map((f) => ({ objectKey: target.uploads.find((x) => x.format === f.format)!.objectKey })) },
+  });
+  return r.covers;
 }
 
 export const fetchPlaybookManifest = () => api<PlaybookManifest>('/playbook');

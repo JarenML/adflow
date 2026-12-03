@@ -37,6 +37,7 @@ import { Button, Card, cx, Modal, Tooltip } from '../components/ui';
 import { adCopySections as sections, composeCaptions, composeComments, hashtagsOf, NETWORK_INFO, NETWORKS, type Captions, type Network } from '@shared/adCopy';
 import { SocialIcon } from '../components/SocialIcon';
 import { FormatSwitch } from '../components/FormatSwitch';
+import { CoversCard } from './CoversCard';
 
 const shortDate = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (n: number) => n.toLocaleString('es-PE');
@@ -916,6 +917,9 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
           { label: 'Texto de los posts', done: Boolean(copy), hint: 'Claude escribe el titular y un post por red (paso 1).' },
           ...(episode.source ? [{ label: 'Textos en el panel', done: sync.sent, hint: 'Los textos se envían solos al panel al escribirlos; si algo falla, reenvíalos desde el paso 1.' }] : []),
           { label: 'Video final subido', done: uploaded, hint: 'Al subirlo, el episodio pasa a Terminado y entra en la cola de publicación del panel (paso 2).' },
+          ...(episode.source
+            ? [{ label: 'Miniaturas subidas', done: Boolean(episode.covers?.uploaded), hint: 'La portada en 9:16 y 4:5; el panel la usa al publicar en Instagram y Facebook (paso 3).' }]
+            : []),
         ]}
       />
 
@@ -926,6 +930,8 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
           <VideoDeliveryCard episode={episode} hasCopy={Boolean(copy)} video={video} feed={feed} info={info} reload={reload} />
         </div>
       </div>
+
+      <CoversCard episode={episode} step={3} />
     </div>
   );
 }

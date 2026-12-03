@@ -499,3 +499,55 @@ ${error}
 
 Corrige el proyecto para que renderice sin cambiar el contenido creativo.`;
 }
+
+/**
+ * Entrega → Miniaturas: the copy and one image prompt per format (9:16 and 4:5) in
+ * miniaturas/miniaturas.json. Codex draws them afterwards; the rules are §11 of the master prompt.
+ */
+export function coversPrompt(opts: { brandFiles: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] }): string {
+  const brand = opts.brandFiles.length ? opts.brandFiles.map((f) => `  - ${f}`).join('\n') : '  (no hay archivos de marca en el playbook)';
+  const change = opts.feedback
+    ? `
+## Cambio pedido (manda sobre lo de arriba)
+Lee miniaturas/miniaturas.json (ya existe) y cámbialo según esto${opts.format ? ` (solo la miniatura ${opts.format === '9x16' ? '9:16' : '4:5'}; la otra déjala igual)` : ''}:
+«${opts.feedback}»
+Si cambia el texto, cámbialo en "texto" y en los dos prompts para que digan lo mismo.`
+    : '';
+  return `Paso de entrega: las MINIATURAS del video (portadas), según la sección 11 del prompt maestro.
+
+Lee guion.md, escenas.json, anuncio.md (si existe) y el brief. Mira las imágenes del episodio
+(imagenes/ y las escenas) para elegir a la persona, su lugar y el momento del dolor.
+
+Escribe miniaturas/miniaturas.json con exactamente esta forma (JSON válido, sin comentarios):
+{
+  "texto": {
+    "gancho": "pregunta o frase corta de arriba (máx. ~8 palabras, la misma promesa del gancho del video)",
+    "destacado": ["1 o 2 palabras del gancho que van sobre la franja cian"],
+    "beneficios": ["2–4 palabras", "2–4 palabras", "2–4 palabras"],
+    "cierre": "frase de 3–6 palabras de la píldora inferior"
+  },
+  "referencias": ["imagenes/... de la persona del episodio", "ruta absoluta del logo y de Robly de la lista de abajo"],
+  "prompts": { "9x16": "...", "4x5": "..." }
+}
+
+## Los prompts (para un generador de imágenes, en inglés, uno por formato)
+- Describe un afiche de redes terminado: composición, persona (igual que en las referencias: rostro,
+  ropa, lugar), Robly, fondo desenfocado del negocio, paleta oscura con acentos cian/turquesa de la marca.
+- Escribe ENTRE COMILLAS y exactamente (en español, con tildes y ¿ ¡) cada texto que debe aparecer:
+  el gancho (indicando qué palabras van sobre la franja cian), los beneficios con check ✓, el cierre
+  en la píldora y el logo «Robles.AI» pequeño en una esquina (pide copiar el logo de la referencia).
+- Pide: tipografía sans grande y gruesa, máximo 3 tamaños, alto contraste, todo el texto y el logo
+  dentro del 85 % central (margen ≥ 8 % por lado), nada de texto pequeño, sin marcas de agua.
+- 9x16: vertical alto, texto arriba, persona y Robly al centro, beneficios a un lado, píldora abajo.
+- 4x5: casi cuadrado; reacomoda (gancho arriba, persona y Robly a un lado, beneficios al otro, píldora
+  abajo). No es la 9:16 recortada.
+- Nunca: cifras de resultados, precios, nombres o logos reales de terceros, WhatsApp si está apagado.
+
+## Referencias (máximo 6)
+1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio) y, de la marca:
+${brand}
+Usa solo PNG o JPG (no SVG).
+${change}
+
+Al terminar, responde en una línea con el gancho elegido.`;
+}

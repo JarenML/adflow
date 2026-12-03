@@ -8,7 +8,10 @@ export interface ImageJob {
   cwd: string;
   file: string;
   prompt: string;
+  /** Relative to cwd, or absolute (brand files of the playbook). */
   references: string[];
+  /** How Codex is asked to frame it (default portrait 9:16, at least 1080x1920). */
+  shape?: string;
   signal?: AbortSignal;
 }
 
@@ -17,10 +20,10 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const before = fs.existsSync(target) ? fs.statSync(target).mtimeMs : 0;
 
-  const refs = job.references.map((r) => path.join(job.cwd, r)).filter((r) => fs.existsSync(r));
+  const refs = job.references.map((r) => (path.isAbsolute(r) ? r : path.join(job.cwd, r))).filter((r) => fs.existsSync(r));
   const instructions = [
     'Generate exactly one image with your image generation tool, using the prompt below verbatim.',
-    `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (portrait 9:16, at least 1080x1920).`,
+    `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (${job.shape ?? 'portrait 9:16, at least 1080x1920'}).`,
     refs.length ? 'The attached images are references: keep the same people, clothes and objects.' : '',
     'Do not create, edit or delete any other file. Reply with the saved path only.',
     '',
