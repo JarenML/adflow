@@ -141,7 +141,7 @@ const VIDEO_ERRORS: Record<string, string> = {
   social_cover_missing: 'La miniatura no llegó al almacenamiento. Vuelve a intentarlo.',
 };
 
-// ── Final video («Subir video final») ────────────────────────────────────────────────────────
+// ── Final video («Enviar al panel» del video final) ────────────────────────────────────────────────────────
 
 /** The versions of the final video the admin keeps, and whether it has a bucket. */
 export function listFinalVideos(episodeId: string) {

@@ -153,11 +153,11 @@ export interface AdflowApi {
   cropFeed(id: string): Promise<{ file: string; sizeMB: number }>;
   /** The versions of the final video already in the team admin (Producción de redes episodes). */
   finalVideoUploads(id: string): Promise<FinalVideoUploads>;
-  /** «Subir video final»: uploads the newest render (9:16 and, if there is one, 4:5) as one version; progress arrives as 'videoUpload' events. */
+  /** «Enviar al panel» del video final: uploads the newest render (9:16 and, if there is one, 4:5) as one version; progress arrives as 'videoUpload' events. */
   uploadFinalVideo(id: string): Promise<RemoteVideo[]>;
   /** Entrega → Miniaturas: Claude's plan, the images on disk and the cover versions in the panel. */
   coversView(id: string): Promise<CoversView>;
-  /** «Subir miniaturas»: both formats as one cover version; the panel uses it as the post's cover. */
+  /** «Enviar al panel» de las miniaturas: both formats as one cover version; the panel uses it as the post's cover. */
   uploadCovers(id: string): Promise<RemoteCover[]>;
   /** «Marcar como entregado»: with the video (9:16 and 4:5), texts and covers in the panel, the episode is Terminado. */
   deliver(id: string): Promise<EpisodeState>;

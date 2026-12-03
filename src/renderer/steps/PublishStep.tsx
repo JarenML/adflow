@@ -1,4 +1,4 @@
-// Entrega, in order (owner's decision, Dec 2026): 1) «Subir video final» in 9:16 and 4:5, 2) the ad
+// Entrega, in order (owner's decision, Dec 2026): 1) the final video in 9:16 and 4:5, 2) the ad
 // texts Claude writes, one per network (sent on their own to the team's panel, which publishes each
 // with the video in its network), 3) the miniaturas, and 4) «Marcar como entregado», once the three are
 // in the panel: only then is the episode Terminado (Entrega aprobada) and enters the panel's publishing
@@ -38,6 +38,7 @@ import { adCopySections as sections, composeCaptions, composeComments, hashtagsO
 import { SocialIcon } from '../components/SocialIcon';
 import { FormatSwitch } from '../components/FormatSwitch';
 import { CoversCard } from './CoversCard';
+import { SendBar, SendToPanelButton } from '../components/SendToPanel';
 
 const shortDate = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (n: number) => n.toLocaleString('es-PE');
@@ -385,19 +386,7 @@ const TONE: Record<SyncState['tone'], string> = {
   idle: 'text-mute bg-white/[0.04] border-line-2',
 };
 
-/** Sync with the panel as a chip (details on hover) and a button to send the texts (again). */
-/** "Upload again": an upward arrow inside a circular arrow, drawn like lucide (24 grid, stroke 2). */
-function ReuploadIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
-      <path d="M21 3v5h-5" />
-      <path d="M12 16.5v-8" />
-      <path d="m8.75 11.5 3.25-3.25 3.25 3.25" />
-    </svg>
-  );
-}
-
+/** The texts' send bar: where they stand in the panel and «Enviar al panel» (they also go on their own when written). */
 function SyncControl({ episode, state }: { episode: EpisodeState; state: ReturnType<typeof syncState> }) {
   const [sending, setSending] = useState(false);
   if (!episode.source) return null;
@@ -415,29 +404,21 @@ function SyncControl({ episode, state }: { episode: EpisodeState; state: ReturnT
       <span className="mt-1 block">El panel publica cada texto con el video en su red y, en LinkedIn y Facebook, deja el enlace como primer comentario.</span>
     </>
   );
-  // Not in the panel yet: one clear action instead of a status plus a button that say the same.
-  if (!state.current)
-    return (
-      <Tooltip content={details}>
-        <Button size="sm" icon={<CloudUpload className="size-3.5" />} loading={sending} onClick={() => void send()}>
-          Enviar al panel
-        </Button>
-      </Tooltip>
-    );
+  // The same send bar as the video and the miniaturas: where the texts stand, and «Enviar al panel».
   return (
-    <div className="flex items-center gap-1">
-      <Tooltip content={details}>
-        <span tabIndex={0} className={cx('no-drag inline-flex h-8 cursor-help items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium', TONE[state.tone])}>
-          {state.tone === 'ok' ? <CheckCircle2 className="size-3.5" /> : state.tone === 'idle' ? <CloudUpload className="size-3.5" /> : <AlertTriangle className="size-3.5" />}
-          {state.short}
-        </span>
-      </Tooltip>
-      <Tooltip content={state.sent ? 'Volver a subir los textos al panel' : 'Intentar subirlos de nuevo'}>
-        <Button size="sm" variant="ghost" aria-label={state.sent ? 'Enviar de nuevo al panel' : 'Reintentar el envío al panel'} loading={sending} onClick={() => void send()} icon={<ReuploadIcon className="size-3.5" />}>
-          {state.tone === 'bad' ? 'Reintentar' : null}
-        </Button>
-      </Tooltip>
-    </div>
+    <SendBar
+      className="mt-4 pt-4"
+      status={
+        <Tooltip content={details}>
+          <span tabIndex={0} className={cx('no-drag inline-flex cursor-help items-start gap-1.5', state.tone === 'ok' ? 'text-ok' : state.tone === 'bad' ? 'text-bad' : state.tone === 'warn' ? 'text-warn' : 'text-faint')}>
+            {state.tone === 'ok' ? <CheckCircle2 className="mt-px size-3.5 shrink-0" /> : state.tone === 'idle' ? <CloudUpload className="mt-px size-3.5 shrink-0" /> : <AlertTriangle className="mt-px size-3.5 shrink-0" />}
+            {state.long}
+          </span>
+        </Tooltip>
+      }
+    >
+      <SendToPanelButton sent={state.sent} sending={sending} onClick={() => void send()} />
+    </SendBar>
   );
 }
 
@@ -468,13 +449,9 @@ function AdTextStep({ episode, copy, texts, comments, sync, locked }: { episode:
           </div>
         </div>
         {copy && (
-          <div className="flex items-center gap-2">
-            <SyncControl episode={episode} state={sync} />
-            <span className="h-5 w-px bg-line" aria-hidden="true" />
-            <Button size="sm" icon={<RotateCcw className="size-3.5" />} disabled={working} loading={working} onClick={write}>
-              Otra versión
-            </Button>
-          </div>
+          <Button size="sm" icon={<RotateCcw className="size-3.5" />} disabled={working} loading={working} onClick={write}>
+            Otra versión
+          </Button>
         )}
       </div>
 
@@ -544,6 +521,8 @@ function AdTextStep({ episode, copy, texts, comments, sync, locked }: { episode:
           </p>
         </div>
       )}
+
+      {copy && <SyncControl episode={episode} state={sync} />}
 
       {all && (
         <Modal
@@ -666,7 +645,7 @@ function VideoLightbox({
 const CARD_H = 'clamp(300px, calc(100vh - 500px), 560px)';
 
 /**
- * Step 1: the render to check (9:16 / 4:5) and «Subir video final», which sends both formats to the
+ * Step 1: the render to check (9:16 / 4:5) and «Enviar al panel», which sends both formats to the
  * team admin (it keeps every version). Without the 4:5 it cannot be uploaded. If the upload fails, the
  * message shows under the button to retry. Uploading does not finish the episode: step 4 does.
  */
@@ -713,7 +692,6 @@ function VideoDeliveryCard({
   const latest = versions.find((v) => v.isCurrent) ?? versions[0];
   // The same render (name and size) already went up: say so, but still allow uploading it again.
   const same = video && info ? uploadedAs(video, info.videos) : null;
-  const delivered = Boolean(same || done !== null);
 
   const upload = async () => {
     setError(null);
@@ -756,12 +734,12 @@ function VideoDeliveryCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <h3 className="text-[15px] font-semibold text-ink">Video final</h3>
-            <InfoTip label="Qué pasa al subir el video">
-              Sube el render al panel en sus dos formatos: 9:16 para Reels y TikTok y 4:5 para los feeds. Después vienen los textos y las miniaturas; el episodio se
+            <InfoTip label="Qué pasa al enviar el video">
+              Envía el render al panel en sus dos formatos: 9:16 para Reels y TikTok y 4:5 para los feeds. Después vienen los textos y las miniaturas; el episodio se
               termina recién al marcarlo como entregado (paso 4).
             </InfoTip>
           </div>
-          <p className="text-[12px] text-mute">Revísalo y súbelo al panel en 9:16 y 4:5.</p>
+          <p className="text-[12px] text-mute">Revísalo y envíalo al panel en 9:16 y 4:5.</p>
         </div>
       </div>
 
@@ -823,49 +801,49 @@ function VideoDeliveryCard({
         />
       )}
 
-      {/* The delivery action. */}
-      <div className="space-y-2.5 border-t border-line px-4 py-4 @lg:col-start-2 @lg:self-end">
-        <Button
-          className="w-full"
-          variant={!delivered ? 'primary' : 'secondary'}
-          size="lg"
-          icon={<CloudUpload className="size-4" />}
-          disabled={Boolean(blocked) || Boolean(offline) || uploading}
+      </div>
+
+      {/* The send bar, the same in the three sections: status on the left, «Enviar al panel» on the right. */}
+      <SendBar
+        className="px-4 py-3"
+        progress={uploading ? pct : undefined}
+        status={
+          blocked ? (
+            <span className="flex items-start gap-1.5 text-faint">
+              <Lock className="mt-px size-3.5 shrink-0" /> {blocked}
+            </span>
+          ) : offline ? (
+            <span className="text-faint">{offline}</span>
+          ) : error ? (
+            <span className="selectable text-bad" role="alert">
+              No se pudo enviar el video final: {error}
+            </span>
+          ) : done !== null ? (
+            <span className="flex items-start gap-1.5 text-ok">
+              <CheckCircle2 className="mt-px size-3.5 shrink-0" /> En el panel como versión {done}. Sigue con los textos (paso 2).
+            </span>
+          ) : uploading ? (
+            <span className="text-mute">Enviando el 9:16 y el 4:5 al panel…</span>
+          ) : (
+            <span className={cx('flex items-start gap-1.5', same ? 'text-ok' : 'text-faint')}>
+              {same && <CheckCircle2 className="mt-px size-3.5 shrink-0" />}
+              {same
+                ? `En el panel como versión ${same.version}.`
+                : latest
+                  ? `Última versión en el panel: v${latest.version} · ${latest.formats.map((f) => FORMAT_LABEL[f]).join(' + ')} · ${shortDate(latest.createdAt)}`
+                  : 'Aún no se envió ningún video final de este episodio.'}
+            </span>
+          )
+        }
+      >
+        <SendToPanelButton
+          sent={ready}
+          sending={uploading}
+          percent={progress?.total ? pct : undefined}
+          disabled={Boolean(blocked) || Boolean(offline)}
           onClick={() => void upload()}
-        >
-          {uploading ? `Subiendo… ${pct} %` : same ? 'Subir de nuevo' : 'Subir video final'}
-        </Button>
-        {uploading && (
-          <div className="h-1.5 overflow-hidden rounded-full bg-panel-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-            <div className="h-full bg-brand transition-[width]" style={{ width: `${pct}%` }} />
-          </div>
-        )}
-        {blocked ? (
-          <p className="flex items-start gap-1.5 text-[12px] leading-snug text-faint">
-            <Lock className="mt-px size-3.5 shrink-0" /> {blocked}
-          </p>
-        ) : offline ? (
-          <p className="text-[12px] leading-snug text-faint">{offline}</p>
-        ) : error ? (
-          <p className="selectable text-[12px] leading-snug text-bad" role="alert">
-            No se pudo subir el video final: {error}
-          </p>
-        ) : done !== null ? (
-          <p className="flex items-start gap-1.5 text-[12px] leading-snug text-ok">
-            <CheckCircle2 className="mt-px size-3.5 shrink-0" /> Subido como versión {done}. Sigue con los textos (paso 2).
-          </p>
-        ) : !uploading ? (
-          <p className={cx('flex items-start gap-1.5 text-[12px] leading-snug', same ? 'text-ok' : 'text-faint')}>
-            {same && <CheckCircle2 className="mt-px size-3.5 shrink-0" />}
-            {same
-              ? `Este render ya está en el panel como versión ${same.version}.`
-              : latest
-                ? `Última versión subida: v${latest.version} · ${latest.formats.map((f) => FORMAT_LABEL[f]).join(' + ')} · ${shortDate(latest.createdAt)}`
-                : 'Aún no se subió ningún video final de este episodio.'}
-          </p>
-        ) : null}
-      </div>
-      </div>
+        />
+      </SendBar>
     </Card>
   );
 }
@@ -997,7 +975,7 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
     <div className="@container space-y-5">
       <DeliveryChecklist
         items={[
-          { label: 'Video final', done: videoReady, hint: 'Sube el render al panel en 9:16 y 4:5 (paso 1).' },
+          { label: 'Video final', done: videoReady, hint: 'Envía el render al panel en 9:16 y 4:5 (paso 1).' },
           { label: 'Textos', done: textsReady, hint: 'Claude escribe un post por red y se envían solos al panel (paso 2).' },
           { label: 'Miniaturas', done: coversReady, hint: 'La portada en 9:16 y 4:5; el panel la usa al publicar en Instagram y Facebook (paso 3).' },
           { label: 'Entregado', done: Boolean(episode.delivered), hint: 'Con las tres listas, márcalo como entregado: pasa a Terminado y entra en la cola de publicación (paso 4).' },
@@ -1012,7 +990,7 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
         texts={texts}
         comments={comments}
         sync={sync}
-        locked={videoReady ? null : 'Primero sube el video final en 9:16 y 4:5 (paso 1).'}
+        locked={videoReady ? null : 'Primero envía el video final al panel en 9:16 y 4:5 (paso 1).'}
       />
 
       <CoversCard episode={episode} step={3} locked={copy ? null : 'Primero escribe los textos de las redes (paso 2): la miniatura parte de ellos.'} />

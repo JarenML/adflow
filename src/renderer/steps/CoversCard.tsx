@@ -3,12 +3,13 @@
 // uploads them to the team's panel, which uses the current one as the post's cover on Instagram and
 // Facebook (LinkedIn and TikTok take it by hand).
 import { useState } from 'react';
-import { CheckCircle2, CloudUpload, ImageIcon, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
+import { CheckCircle2, ImageIcon, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
 import { COVER_FORMATS, coversPending, type CoversView } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, inputCls, Tooltip } from '../components/ui';
+import { SendBar, SendToPanelButton } from '../components/SendToPanel';
 
 const errorText = (err: unknown) => String((err as Error).message ?? err).replace(/^.*?Error: /, '');
 
@@ -225,42 +226,40 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
               </div>
             )}
 
-            {/* Upload to the panel. */}
-            {episode.source && (
-              <div className="space-y-2 border-t border-line pt-4">
-                <Button
-                  className="w-full"
-                  variant={pending ? 'primary' : 'secondary'}
-                  icon={<CloudUpload className="size-4" />}
-                  loading={uploading}
-                  disabled={working || !local.length || Boolean(offline)}
-                  onClick={() => void upload()}
-                >
-                  {state?.uploaded ? 'Subir de nuevo' : 'Subir miniaturas'}
-                </Button>
-                {offline ? (
-                  <p className="text-[12px] leading-snug text-faint">{offline}</p>
-                ) : error ? (
-                  <p className="selectable text-[12px] leading-snug text-bad" role="alert">
-                    No se pudieron subir las miniaturas: {error}
-                  </p>
-                ) : state?.uploaded && !pending ? (
-                  <p className="flex items-start gap-1.5 text-[12px] leading-snug text-ok">
-                    <CheckCircle2 className="mt-px size-3.5 shrink-0" /> En el panel como portada p{state.uploaded.version}. Se usa al publicar.
-                  </p>
-                ) : (
-                  <p className="text-[12px] leading-snug text-faint">
-                    {state?.uploaded
-                      ? 'Cambiaste las miniaturas después de subirlas: súbelas de nuevo para que el panel use estas.'
-                      : current.length
-                        ? `El panel tiene la portada p${current[0].version}.`
-                        : 'Aún no hay miniaturas en el panel.'}
-                  </p>
-                )}
-              </div>
-            )}
           </div>
         </div>
+      )}
+
+      {/* The send bar, the same in the three sections: status on the left, «Enviar al panel» on the right. */}
+      {episode.source && (
+        <SendBar
+          className="mt-4 pt-4"
+          status={
+            offline ? (
+              <span className="text-faint">{offline}</span>
+            ) : error ? (
+              <span className="selectable text-bad" role="alert">
+                No se pudieron enviar las miniaturas: {error}
+              </span>
+            ) : state?.uploaded && !pending ? (
+              <span className="flex items-start gap-1.5 text-ok">
+                <CheckCircle2 className="mt-px size-3.5 shrink-0" /> En el panel como portada p{state.uploaded.version}. Se usa al publicar.
+              </span>
+            ) : (
+              <span className="text-faint">
+                {!local.length
+                  ? locked ?? 'Crea las miniaturas para poder enviarlas.'
+                  : state?.uploaded
+                    ? 'Cambiaste las miniaturas después de enviarlas: envíalas de nuevo para que el panel use estas.'
+                    : current.length
+                      ? `El panel tiene la portada p${current[0].version}.`
+                      : 'Aún no hay miniaturas en el panel.'}
+              </span>
+            )
+          }
+        >
+          <SendToPanelButton sent={Boolean(state?.uploaded) && !pending} sending={uploading} disabled={working || !local.length || Boolean(offline)} onClick={() => void upload()} />
+        </SendBar>
       )}
     </Card>
   );

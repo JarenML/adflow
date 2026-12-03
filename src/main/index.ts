@@ -166,7 +166,7 @@ function registerIpc() {
   handle('feedVideo', (id: string) => pipeline.feedVideo(id));
   handle('hasProject', (id: string) => pipeline.hasProject(id));
   handle('cropFeed', (id: string) => pipeline.cropFeed(id));
-  // «Subir video final»: only episodes of Producción de redes have somewhere to go.
+  // «Enviar al panel» del video final: only episodes of Producción de redes have somewhere to go.
   const teamEpisode = (id: string) => {
     const e = pipeline.get(id);
     return e.source?.id === 'produccion-redes' ? e.source.episodeId : null;

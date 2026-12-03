@@ -126,8 +126,8 @@ export interface TeamProgress {
 export interface EpisodeState {
   id: string;
   /**
-   * The final video is in the team's bucket (owner's decision, Nov 2026: that is what Terminado means).
-   * Set when «Subir video final» succeeds, or read back from the panel.
+   * The episode was delivered: video (9:16 and 4:5), texts and miniaturas in the panel (owner's decision, Dec 2026: that is what Terminado means).
+   * Set by «Marcar como entregado», or read back from the panel (Terminado).
    */
   delivered?: { version?: number; at: string };
   playbookId: string;
