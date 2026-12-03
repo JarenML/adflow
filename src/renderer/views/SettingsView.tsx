@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
-import { MAX_RENDERS } from '@shared/types';
-import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
+import { CODEX_EFFORTS, CODEX_MODELS, MAX_RENDERS } from '@shared/types';
+import type { Capability, CodexEffort, CodexModel, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
+
+const CODEX_MODEL_LABEL: Record<CodexModel, string> = { 'gpt-6.2-sol': 'GPT 6.2 Sol' };
+const CODEX_EFFORT_LABEL: Record<CodexEffort, string> = { medium: 'Medio', high: 'Alto' };
 import type { CodexUsage } from '@shared/api';
 import { api, useClaudeUsage, useCodexUsage } from '../lib/api';
 import { CodexBars, LimitBars } from '../components/ClaudeUsage';
@@ -39,6 +42,7 @@ export function SettingsView() {
   });
   const [showAvailable, setShowAvailable] = useState(false);
   const [showBrain, setShowBrain] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
   const [s, setS] = useState<Settings>();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -306,7 +310,43 @@ export function SettingsView() {
                             <ChevronDown className={cx('size-4 transition-transform', showBrain && 'rotate-180')} />
                           </button>
                         )}
+                        {cap === 'image' && s.defaults.image === 'codex-cli' && (
+                          <button
+                            className="no-drag grid w-10 shrink-0 place-items-center rounded-lg border border-line-2 bg-[#0a0c11] text-mute hover:text-ink"
+                            onClick={() => setShowCodex((x) => !x)}
+                            aria-expanded={showCodex}
+                            aria-label={showCodex ? 'Ocultar opciones de Codex' : 'Mostrar opciones de Codex'}
+                            title="Modelo y esfuerzo de Codex"
+                          >
+                            <ChevronDown className={cx('size-4 transition-transform', showCodex && 'rotate-180')} />
+                          </button>
+                        )}
                       </div>
+                      {cap === 'image' && s.defaults.image === 'codex-cli' && showCodex && (
+                        // Codex's agent only hands the prompt to its image tool and saves the file: the
+                        // effort changes how much quota it uses, not the drawing.
+                        <div className="mt-2 rounded-xl border border-line bg-panel-2/30 px-3 py-2.5">
+                          <div className="grid grid-cols-2 items-end gap-3">
+                            <Field label="Modelo">
+                              <Select
+                                value={s.codex.model}
+                                onChange={(v) => save({ ...s, codex: { ...s.codex, model: v as CodexModel } })}
+                                options={CODEX_MODELS.map((m) => ({ value: m, label: CODEX_MODEL_LABEL[m] }))}
+                              />
+                            </Field>
+                            <Field label="Esfuerzo">
+                              <Select
+                                value={s.codex.effort}
+                                onChange={(v) => save({ ...s, codex: { ...s.codex, effort: v as CodexEffort } })}
+                                options={CODEX_EFFORTS.map((e) => ({ value: e, label: CODEX_EFFORT_LABEL[e] }))}
+                              />
+                            </Field>
+                          </div>
+                          <p className="mt-2 text-[11px] leading-relaxed text-faint">
+                            Codex solo pasa el prompt a su herramienta de imágenes y guarda el archivo. Medio basta y gasta menos de tu límite de uso; Alto no cambia el dibujo.
+                          </p>
+                        </div>
+                      )}
                       {cap === 'brain' && showBrain && (
                         // The brain is Claude Code: its model, effort and account sit right under it.
                         <div className="mt-2 grid grid-cols-[1fr_1fr_1.4fr] items-end gap-3 rounded-xl border border-line bg-panel-2/30 px-3 py-2.5">

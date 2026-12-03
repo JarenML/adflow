@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runCli } from '../proc';
+import { loadSettings } from '../store';
+import type { CodexEffort, CodexModel } from '@shared/types';
 
 export interface ImageJob {
   cwd: string;
@@ -17,7 +19,18 @@ export interface ImageJob {
   styleReferences?: string[];
   /** How Codex is asked to frame it (default portrait 9:16, at least 1080x1920). */
   shape?: string;
+  /** The agent model and effort (default: the ones in Ajustes → Proveedores → Codex). */
+  model?: CodexModel;
+  effort?: CodexEffort;
   signal?: AbortSignal;
+}
+
+/** The arguments of `codex exec`, with the model and effort chosen in AdFlow instead of ~/.codex/config.toml. */
+export function codexArgs(cwd: string, model: CodexModel, effort: CodexEffort, images: string[]): string[] {
+  const args = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', model, '-c', `model_reasoning_effort=${effort}`, '-C', cwd];
+  for (const r of images) args.push('-i', r);
+  args.push('-');
+  return args;
 }
 
 export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; error?: string }> {
@@ -42,9 +55,8 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
     .filter((l) => l !== '')
     .join('\n');
 
-  const args = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', job.cwd];
-  for (const r of [...refs, ...styles]) args.push('-i', r);
-  args.push('-');
+  const codex = job.model && job.effort ? { model: job.model, effort: job.effort } : loadSettings().codex;
+  const args = codexArgs(job.cwd, job.model ?? codex.model, job.effort ?? codex.effort, [...refs, ...styles]);
 
   const res = await runCli('codex', args, {
     cwd: job.cwd,

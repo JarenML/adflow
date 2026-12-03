@@ -240,6 +240,11 @@ export interface ClaudeAccount {
   configDir?: string;
 }
 
+export const CODEX_MODELS = ['gpt-6.2-sol'] as const;
+export type CodexModel = (typeof CODEX_MODELS)[number];
+export const CODEX_EFFORTS = ['medium', 'high'] as const;
+export type CodexEffort = (typeof CODEX_EFFORTS)[number];
+
 export interface Settings {
   playbooks: Playbook[];
   activePlaybookId: string;
@@ -248,6 +253,11 @@ export interface Settings {
   /** Team admin («Producción de redes»): its address and who the token belongs to. The token itself is a secret. */
   team: { url: string; userName?: string };
   claude: { model: string; effort: 'low' | 'medium' | 'high'; accounts: ClaudeAccount[]; defaultAccount: string };
+  /**
+   * Codex, the image provider: the agent model and how much it reasons. The agent only passes the
+   * prompt to Codex's image tool and saves the file, so medium is enough; the drawing does not change.
+   */
+  codex: { model: CodexModel; effort: CodexEffort };
   defaults: Record<Capability, string>;
   concurrency: ConcurrencySettings;
   /** Paid providers stay blocked until this is on (and each spend is still confirmed). */
