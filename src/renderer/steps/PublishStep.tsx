@@ -386,7 +386,7 @@ const TONE: Record<SyncState['tone'], string> = {
   idle: 'text-mute bg-white/[0.04] border-line-2',
 };
 
-/** The texts' send bar: where they stand in the panel and «Enviar al panel» (they also go on their own when written). */
+/** The texts' send bar: where they stand in the panel and «Enviar al panel» (like the video and the miniaturas, they go only when it is pressed). */
 function SyncControl({ episode, state }: { episode: EpisodeState; state: ReturnType<typeof syncState> }) {
   const [sending, setSending] = useState(false);
   if (!episode.source) return null;
@@ -441,8 +441,8 @@ function AdTextStep({ episode, copy, texts, comments, sync, locked }: { episode:
             <div className="flex items-center gap-1">
               <h3 className="text-[15px] font-semibold text-ink">Texto del anuncio</h3>
               <InfoTip label="Cómo se escriben los textos">
-                Claude escribe un post distinto para cada red, pensado para cómo esa red da alcance: gancho en la primera línea, hashtags precisos y el enlace donde no le quita alcance. Se
-                envían solos al panel.
+                Claude escribe un post distinto para cada red, pensado para cómo esa red da alcance: gancho en la primera línea, hashtags precisos y el enlace donde no le quita alcance. Llegan al
+                panel cuando pulsas «Enviar al panel».
               </InfoTip>
             </div>
             <p className="text-[12px] text-mute">Un post por red, listo para publicar con el video.</p>
@@ -976,7 +976,7 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
       <DeliveryChecklist
         items={[
           { label: 'Video final', done: videoReady, hint: 'Envía el render al panel en 9:16 y 4:5 (paso 1).' },
-          { label: 'Textos', done: textsReady, hint: 'Claude escribe un post por red y se envían solos al panel (paso 2).' },
+          { label: 'Textos', done: textsReady, hint: 'Claude escribe un post por red; envíalos al panel con «Enviar al panel» (paso 2).' },
           { label: 'Miniaturas', done: coversReady, hint: 'La portada en 9:16 y 4:5; el panel la usa al publicar en Instagram y Facebook (paso 3).' },
           { label: 'Entregado', done: Boolean(episode.delivered), hint: 'Con las tres listas, márcalo como entregado: pasa a Terminado y entra en la cola de publicación (paso 4).' },
         ]}

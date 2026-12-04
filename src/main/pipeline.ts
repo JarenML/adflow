@@ -482,12 +482,9 @@ export class Pipeline {
         const res = await this.brainStep(id, 'publish', a.type === 'adCopy' ? P.adCopyPrompt() : P.adCopyFeedbackPrompt(a.message), {
           fresh: a.type === 'adCopy',
         });
-        // AdFlow puts the right links (Claude only writes [ENLACE]); then every new version of the
-        // texts goes to the panel, which publishes each with the video in its network.
-        if (this.get(id).steps.publish.status !== 'error') {
-          await this.fillAdLinks(id);
-          await this.shareCaption(id);
-        }
+        // AdFlow puts the right links (Claude only writes [ENLACE]). The texts go to the panel only with
+        // «Enviar al panel», like the final video and the miniaturas (owner's decision, Dec 2026).
+        if (this.get(id).steps.publish.status !== 'error') await this.fillAdLinks(id);
         return res;
       }
       if (a.type === 'sendCaption') {
