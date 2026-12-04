@@ -352,8 +352,11 @@ export class Pipeline {
     // that depend on a narration line that changed.
     if (a.step === 'script' && a.type === 'feedback') return this.scriptFeedback(id, a.message, a.sceneId);
     // A message to Claude on an approved step keeps it approved (and where the episode was): it runs
-    // as working, and if it ends fine the approval comes back instead of «Esperando por ti».
-    if (a.type === 'feedback' && this.get(id).steps[a.step].status === 'approved') {
+    // as working, and if it ends fine the approval comes back instead of «Esperando por ti». The same
+    // for «Otra versión» of the ad texts once Entrega is approved (owner's decision, Dec 2026): the
+    // newest texts go to the panel and the episode stays delivered.
+    const keepsApproval = a.type === 'feedback' || (a.step === 'publish' && a.type === 'adCopy');
+    if (keepsApproval && this.get(id).steps[a.step].status === 'approved') {
       const current = this.get(id).current;
       const res = await this.run(id, a);
       if (this.get(id).steps[a.step].status === 'review') {
