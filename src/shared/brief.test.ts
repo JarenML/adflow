@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adReference, linkSlug, parseBrief, scriptReference } from './brief';
+import { adLinkData, adReference, linkSlug, parseBrief, scriptReference, variantFor } from './brief';
 
 // The brief the admin builds since Nov 2026: only the essentials.
 const BRIEF = `## Clínicas dentales · Ep. 01 — Recepcionista IA por teléfono: «La llamada que nadie contestó»
@@ -47,14 +47,17 @@ describe('brief', () => {
   });
 
   it('builds the ad link data from the episode', () => {
-    const ad = adReference(BRIEF, EP);
-    expect(ad).toContain('- **Tipo de negocio en el enlace (i=):** clinicas-dentales');
-    expect(ad).toContain('- **utm_content:** la-llamada-que-nadie-contesto');
-    expect(ad).toContain('elígela según la solución');
-    expect(adReference(BRIEF, { ...EP, businessType: 'Cualquier negocio' })).toContain('sin i=');
-    // An older brief keeps its own link data, phrase and tags.
-    const old = adReference(OLD, { title: 'Nadie escucha el audio de 3 minutos', businessType: 'Centros de estética y dermatología' });
-    expect(old).toContain('- **utm_content:** voz-de-tu-marca');
+    expect(adLinkData(BRIEF, EP)).toEqual({ variant: 'chatbots', industry: 'clinicas-dentales', utmContent: 'la-llamada-que-nadie-contesto' });
+    expect(adReference(BRIEF, EP)).toContain('variante «chatbots»');
+    expect(adLinkData(BRIEF, { ...EP, businessType: 'Cualquier negocio' }).industry).toBeNull();
+    // Solutions without a page of their own go to the general landing.
+    expect(variantFor('Transcripción y análisis')).toBeNull();
+    expect(variantFor('Extracción de datos de facturas')).toBe('docs');
+    expect(variantFor('Asistente de conocimiento (RAG)')).toBe('rag');
+    // An older brief keeps its own link data, phrase and tags; its «s= —» means no variant.
+    const oldEp = { title: 'Nadie escucha el audio de 3 minutos', businessType: 'Centros de estética y dermatología', solution: 'Voz con IA' };
+    expect(adLinkData(OLD, oldEp)).toEqual({ variant: null, industry: 'centros-de-estetica-y-dermatologia', utmContent: 'voz-de-tu-marca' });
+    const old = adReference(OLD, oldEp);
     expect(old).toContain('Tu marca, con su propia voz');
     expect(old).not.toContain('Milagros');
     expect(linkSlug('  Law Firms & Notaries ')).toBe('law-firms-notaries');

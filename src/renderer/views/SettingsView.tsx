@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
-import { MAX_RENDERS } from '@shared/types';
-import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
+import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
+import { CODEX_EFFORTS, CODEX_MODELS, MAX_RENDERS } from '@shared/types';
+import type { Capability, CodexEffort, CodexModel, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
+
+const CODEX_MODEL_LABEL: Record<CodexModel, string> = { 'gpt-6.2-sol': 'GPT 6.2 Sol' };
+const CODEX_EFFORT_LABEL: Record<CodexEffort, string> = { medium: 'Medio', high: 'Alto' };
 import type { CodexUsage } from '@shared/api';
 import { api, useClaudeUsage, useCodexUsage } from '../lib/api';
 import { CodexBars, LimitBars } from '../components/ClaudeUsage';
@@ -39,6 +42,7 @@ export function SettingsView() {
   });
   const [showAvailable, setShowAvailable] = useState(false);
   const [showBrain, setShowBrain] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
   const [s, setS] = useState<Settings>();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -306,7 +310,43 @@ export function SettingsView() {
                             <ChevronDown className={cx('size-4 transition-transform', showBrain && 'rotate-180')} />
                           </button>
                         )}
+                        {cap === 'image' && s.defaults.image === 'codex-cli' && (
+                          <button
+                            className="no-drag grid w-10 shrink-0 place-items-center rounded-lg border border-line-2 bg-[#0a0c11] text-mute hover:text-ink"
+                            onClick={() => setShowCodex((x) => !x)}
+                            aria-expanded={showCodex}
+                            aria-label={showCodex ? 'Ocultar opciones de Codex' : 'Mostrar opciones de Codex'}
+                            title="Modelo y esfuerzo de Codex"
+                          >
+                            <ChevronDown className={cx('size-4 transition-transform', showCodex && 'rotate-180')} />
+                          </button>
+                        )}
                       </div>
+                      {cap === 'image' && s.defaults.image === 'codex-cli' && showCodex && (
+                        // Codex's agent only hands the prompt to its image tool and saves the file: the
+                        // effort changes how much quota it uses, not the drawing.
+                        <div className="mt-2 rounded-xl border border-line bg-panel-2/30 px-3 py-2.5">
+                          <div className="grid grid-cols-2 items-end gap-3">
+                            <Field label="Modelo">
+                              <Select
+                                value={s.codex.model}
+                                onChange={(v) => save({ ...s, codex: { ...s.codex, model: v as CodexModel } })}
+                                options={CODEX_MODELS.map((m) => ({ value: m, label: CODEX_MODEL_LABEL[m] }))}
+                              />
+                            </Field>
+                            <Field label="Esfuerzo">
+                              <Select
+                                value={s.codex.effort}
+                                onChange={(v) => save({ ...s, codex: { ...s.codex, effort: v as CodexEffort } })}
+                                options={CODEX_EFFORTS.map((e) => ({ value: e, label: CODEX_EFFORT_LABEL[e] }))}
+                              />
+                            </Field>
+                          </div>
+                          <p className="mt-2 text-[11px] leading-relaxed text-faint">
+                            Codex solo pasa el prompt a su herramienta de imágenes y guarda el archivo. Medio basta y gasta menos de tu límite de uso; Alto no cambia el dibujo.
+                          </p>
+                        </div>
+                      )}
                       {cap === 'brain' && showBrain && (
                         // The brain is Claude Code: its model, effort and account sit right under it.
                         <div className="mt-2 grid grid-cols-[1fr_1fr_1.4fr] items-end gap-3 rounded-xl border border-line bg-panel-2/30 px-3 py-2.5">
@@ -452,15 +492,7 @@ export function SettingsView() {
             <div className="space-y-2">
               {!diag && [0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-14 rounded-xl" />)}
               {diag?.map((d) => (
-                <div key={d.id} className="flex items-center gap-3 rounded-xl border border-line bg-panel-2/30 px-4 py-3">
-                  {d.ok ? <CheckCircle2 className="size-5 text-ok" /> : d.required ? <CircleAlert className="size-5 text-bad" /> : <CircleDashed className="size-5 text-warn" />}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-semibold">
-                      {d.label} {d.required && !d.ok && <span className="text-[11px] font-normal text-bad">· requerido</span>}
-                    </p>
-                    <p className="selectable truncate text-[12px] text-faint">{d.detail}</p>
-                  </div>
-                </div>
+                <DiagnosticRow key={d.id} d={d} onInstalled={() => api.diagnostics().then(setDiag)} />
               ))}
             </div>
           </Card>
@@ -469,6 +501,58 @@ export function SettingsView() {
         {tab === 'about' && <AboutTab settings={s} save={save} />}
       </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * One check of Diagnóstico. A missing tool AdFlow can install has «Instalar» (the command is shown and
+ * fixed in the main process); when it needs another tool first (Python, Node) the button says so.
+ */
+function DiagnosticRow({ d, onInstalled }: { d: DiagnosticItem; onInstalled: () => void }) {
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; output?: string }>({});
+  const install = async () => {
+    setState({ busy: true });
+    try {
+      const r = await api.installTool(d.id);
+      setState({ ok: r.ok, output: r.output });
+      if (r.ok) onInstalled();
+    } catch (err) {
+      setState({ ok: false, output: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  return (
+    <div className="rounded-xl border border-line bg-panel-2/30 px-4 py-3">
+      <div className="flex items-center gap-3">
+        {d.ok ? <CheckCircle2 className="size-5 text-ok" /> : d.required ? <CircleAlert className="size-5 text-bad" /> : <CircleDashed className="size-5 text-warn" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold">
+            {d.label} {d.required && !d.ok && <span className="text-[11px] font-normal text-bad">· requerido</span>}
+          </p>
+          <p className="selectable truncate text-[12px] text-faint">{d.detail}</p>
+          {!d.ok && d.install && <p className="selectable truncate font-mono text-[11px] text-faint">{d.install.command}</p>}
+        </div>
+        {!d.ok && d.install && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Download className="size-3.5" />}
+            loading={state.busy}
+            disabled={!!d.install.blockedBy}
+            title={d.install.blockedBy ?? `Ejecuta: ${d.install.command}`}
+            onClick={() => void install()}
+          >
+            {state.busy ? 'Instalando…' : (d.install.blockedBy ?? 'Instalar')}
+          </Button>
+        )}
+      </div>
+      {state.output && !state.busy && (
+        <div className={cx('selectable mt-2 whitespace-pre-wrap rounded-lg px-3 py-2 font-mono text-[11px]', state.ok ? 'bg-ok/5 text-ok' : 'bg-bad/5 text-bad')}>
+          {state.ok ? 'Instalado. ' : 'No se pudo instalar. '}
+          {state.output}
+          {state.ok && ['node', 'python', 'ffmpeg'].includes(d.id) && '\nSi sigue apareciendo como faltante, cierra y abre AdFlow para que lo encuentre.'}
+        </div>
+      )}
     </div>
   );
 }

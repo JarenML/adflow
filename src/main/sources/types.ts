@@ -1,6 +1,7 @@
 // An episode source tells AdFlow which episodes exist and hears about their progress.
 // The pipeline and the UI only talk to this interface, never to a specific source.
 import type { EpisodeSourceInfo, Playbook, SourceEpisode, TeamProgress } from '@shared/types';
+import type { Captions } from '@shared/adCopy';
 
 export interface EpisodeSource extends EpisodeSourceInfo {
   /** Every episode the source knows, with its team status. */
@@ -15,6 +16,11 @@ export interface EpisodeSource extends EpisodeSourceInfo {
   script?(playbook: Playbook, episodeId: string): Promise<EpisodeScript | null>;
   /** Keeps the approved script with the team. */
   saveScript?(playbook: Playbook, episodeId: string, script: EpisodeScript): Promise<void>;
+  /**
+   * Sends the texts of the post, one per network (the panel publishes each with the video). 'queued' =
+   * no connection yet; 'outdated' = the panel cannot take them yet (it is sent again on each sync).
+   */
+  saveCaption?(playbook: Playbook, episodeId: string, captions: Captions, comments: Captions): Promise<'sent' | 'queued' | 'outdated'>;
 }
 
 /** guion.md and escenas.json as text. */

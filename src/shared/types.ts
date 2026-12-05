@@ -43,6 +43,37 @@ export interface StepState {
   updatedAt?: string;
   note?: string;
   error?: string;
+  /** Why an approved step went back to review because the script changed after it (cleared on approval). */
+  outdated?: string;
+  /** Render final: changes Claude made to the project (asked in the chat) that the video does not have
+   * yet, in the order asked. Cleared when a render finishes. */
+  unrendered?: string[];
+}
+
+/** A moment of the final video the person flagged for a change (Render final → chat). */
+export interface VideoMark {
+  /** Seconds from the start. */
+  at: number;
+  /** Which render was playing: the 9:16 or the 4:5. */
+  format: 'reels' | 'feed';
+}
+
+/** Pure: 30.25 → «0:30.2». */
+export function formatMark(at: number): string {
+  const tenths = Math.round(Math.max(0, at) * 10) / 10;
+  const m = Math.floor(tenths / 60);
+  const s = tenths - m * 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
+/**
+ * Pure: where «Aprobar y seguir» on `step` goes: the first later step that is not approved, skipping the
+ * ones already approved (e.g. after a narrator line changed, Imágenes and Videos are still approved, so
+ * it goes to Voz). When every later step is approved, the next one. Undefined on the last step.
+ */
+export function stepAfterApproval(steps: Record<StepId, StepState>, step: StepId): StepId | undefined {
+  const later = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1);
+  return later.find((s) => steps[s].status !== 'approved') ?? later[0];
 }
 
 export interface CostEntry {
@@ -95,14 +126,30 @@ export interface TeamProgress {
 export interface EpisodeState {
   id: string;
   /**
-   * The final video is in the team's bucket (owner's decision, Nov 2026: that is what Terminado means).
-   * Set when «Subir video final» succeeds, or read back from the panel.
+   * The episode was delivered: video (9:16 and 4:5), texts and miniaturas in the panel (owner's decision, Dec 2026: that is what Terminado means).
+   * Set by «Marcar como entregado», or read back from the panel (Terminado).
    */
   delivered?: { version?: number; at: string };
   playbookId: string;
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
   publication?: Publication;
+  /** The miniaturas (covers) of Entrega: being made, ready or failed, and the version in the panel. */
+  covers?: import('./covers').CoverState;
+  /**
+   * The post texts, one per network, sent to the team's panel (robles.ai publishes each with the
+   * video). `sentAt` when the panel has them, `queued` while they wait (no connection, or a panel that
+   * cannot take them yet: `pending` says why), `error` when the panel refused them.
+   */
+  caption?: {
+    texts: Partial<Record<'instagram' | 'tiktok' | 'facebook' | 'linkedin', string>>;
+    /** The first comment, with the link, of LinkedIn and Facebook. */
+    comments?: Partial<Record<'instagram' | 'tiktok' | 'facebook' | 'linkedin', string>>;
+    sentAt?: string;
+    queued?: boolean;
+    pending?: string;
+    error?: string;
+  };
   title: string;
   serie: string;
   slug: string;
@@ -193,6 +240,11 @@ export interface ClaudeAccount {
   configDir?: string;
 }
 
+export const CODEX_MODELS = ['gpt-6.2-sol'] as const;
+export type CodexModel = (typeof CODEX_MODELS)[number];
+export const CODEX_EFFORTS = ['medium', 'high'] as const;
+export type CodexEffort = (typeof CODEX_EFFORTS)[number];
+
 export interface Settings {
   playbooks: Playbook[];
   activePlaybookId: string;
@@ -201,6 +253,11 @@ export interface Settings {
   /** Team admin («Producción de redes»): its address and who the token belongs to. The token itself is a secret. */
   team: { url: string; userName?: string };
   claude: { model: string; effort: 'low' | 'medium' | 'high'; accounts: ClaudeAccount[]; defaultAccount: string };
+  /**
+   * Codex, the image provider: the agent model and how much it reasons. The agent only passes the
+   * prompt to Codex's image tool and saves the file, so medium is enough; the drawing does not change.
+   */
+  codex: { model: CodexModel; effort: CodexEffort };
   defaults: Record<Capability, string>;
   concurrency: ConcurrencySettings;
   /** Paid providers stay blocked until this is on (and each spend is still confirmed). */
@@ -237,6 +294,8 @@ export interface DiagnosticItem {
   ok: boolean;
   detail: string;
   required: boolean;
+  /** When missing and AdFlow can install it: the command it runs, or why it cannot yet (e.g. needs Python). */
+  install?: { command: string; blockedBy?: string };
 }
 
 /**
@@ -338,7 +397,7 @@ export interface VoiceOption {
 /** Actions the renderer can ask the pipeline to run. */
 export type PipelineAction =
   | { step: 'script'; type: 'generate' }
-  | { step: 'script'; type: 'feedback'; message: string }
+  | { step: 'script'; type: 'feedback'; message: string; sceneId?: string }
   | { step: 'script'; type: 'regenerate' }
   | { step: 'images'; type: 'prepare' }
   | { step: 'images'; type: 'generate'; sceneIds?: string[] }
@@ -354,10 +413,18 @@ export type PipelineAction =
   | { step: 'voice'; type: 'preview'; text: string }
   | { step: 'voice'; type: 'generate'; lineIds?: string[] }
   | { step: 'render'; type: 'build' }
-  | { step: 'render'; type: 'feedback'; message: string }
+  | { step: 'render'; type: 'feedback'; message: string; mark?: VideoMark }
   | { step: 'render'; type: 'rerender' }
   | { step: 'publish'; type: 'adCopy' }
+  /** Sends the post text (built from anuncio.md) to the team's panel again. */
+  | { step: 'publish'; type: 'sendCaption' }
   | { step: 'publish'; type: 'feedback'; message: string }
+  /** Entrega → Miniaturas: Claude writes the copy and prompts, Codex draws the 9:16 and the 4:5. */
+  | { step: 'publish'; type: 'covers' }
+  /** A change to the miniaturas (both, or only one format): Claude rewrites, Codex draws again. */
+  | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5' }
+  /** Codex draws again with the same prompts. */
+  | { step: 'publish'; type: 'coversRedraw'; format?: '9x16' | '4x5' }
   | { step: 'publish'; type: 'markPublished'; publication: Publication }
   | { step: 'publish'; type: 'unpublish' }
   | { step: StepId; type: 'approve' }

@@ -15,14 +15,14 @@ export const TEAM_STATUS_LABEL: Record<TeamStatus, string> = {
 export const TEAM_STATUS_HINT: Record<TeamStatus, string> = {
   pendiente: 'Sin iniciar',
   en_produccion: 'En proceso por el equipo',
-  terminado: 'Video final subido, pendiente de publicación',
+  terminado: 'Entregado: video, textos y miniaturas en el panel; pendiente de publicación',
   publicado: 'Publicado en redes',
 };
 
 /**
- * Publicado is marked in the panel (robles.ai) and read back into the episode; Terminado means the final
- * video is uploaded («Subir video final» in Entrega); with the render approved but not uploaded yet it
- * is still En proceso · Entrega.
+ * Publicado is marked in the panel (robles.ai) and read back into the episode; Terminado means the
+ * episode was marked delivered («Marcar como entregado» in Entrega, once the final video in 9:16 and
+ * 4:5, the texts and the miniaturas are in the panel); until then it is En proceso · Entrega.
  */
 export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'publication' | 'delivered'>): TeamProgress {
   if (e.publication) return { status: 'publicado', step: 'publish', publication: e.publication };

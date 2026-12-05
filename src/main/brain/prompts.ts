@@ -104,11 +104,14 @@ del anuncio no van en el video (se escriben en Entrega).
 ${SCENE_FORMAT}`;
 }
 
-export function scriptFeedbackPrompt(message: string): string {
+export function scriptFeedbackPrompt(message: string, scene?: { id: string; narration?: string }): string {
+  const target = scene
+    ? `\nSe refiere a la escena ${scene.id}${scene.narration ? `, cuya locución hoy es: "${scene.narration}"` : ''}. Cambia solo esa escena, salvo que pida otra cosa.\n`
+    : '';
   return `La persona revisó el guion y pide este cambio:
 
 "${message}"
-
+${target}
 Aplícalo en guion.md y escenas.json (mismo formato, tiempos recalculados). No cambies lo que no pidió.
 Las escenas real_clip siguen durando como máximo ${MAX_CLIP_S} s.`;
 }
@@ -209,31 +212,115 @@ export function videoFeedbackPrompt(sceneId: string | undefined, message: string
   return `La persona revisó ${sceneId ? `el clip de ${sceneId}` : 'los clips'} y pide:\n\n"${message}"\n\nCorrige el prompt afectado en prompts_video.json y en prompts_firefly.md. No agregues ni quites clips: eso lo decide el guion.\n\n${CLIP_TIMING} Si lo que pide no cabe en ${MAX_CLIP_S} s, ajústalo para que quepa y dilo en tu respuesta.`;
 }
 
+/**
+ * The publishing texts: one post per network, written for how that network rewards a post (research
+ * of Dec 2026: captions and keywords weigh more than hashtags; LinkedIn and Facebook cut the reach of
+ * posts with a link, so it goes in the first comment; Instagram and TikTok are searched like Google).
+ * Claude never writes a link: it writes [ENLACE] and AdFlow puts the right one (fillLinks).
+ */
 export function adCopyPrompt(): string {
-  return `Paso de publicación: texto del anuncio.
+  return `Paso de publicación: los textos de las redes.
 
-Lee escenas.json y el brief. Escribe anuncio.md con este formato exacto (en español):
+Lee guion.md, escenas.json y el brief (sobre todo la PRIMERA escena: el texto tiene que prometer lo
+mismo que se ve en los primeros 3 segundos del video). Escribe anuncio.md con el formato de abajo, en
+español neutro de Latinoamérica. El panel publica cada texto TAL CUAL junto al video en su red: cada
+red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 
-# Texto del anuncio
-(2–4 líneas para el post o el anuncio: gancho, solución y llamada a la acción; escribe tú una
-FRASE corta y 2–3 ETIQUETAS a partir del guion —o usa las del caso si las trae—, que no van dentro
-del video; sin cifras de resultados ni promesas medibles)
+## Antes de escribir, piensa (no lo escribas en el archivo)
+- ¿Quién es el que debe detenerse? El dueño o responsable de ese tipo de negocio, no un experto en IA.
+- ¿Cuál es el momento exacto de dolor que muestra el video (una escena concreta, con detalle)? Ese es el gancho.
+- ¿Qué buscaría esa persona en el buscador de Instagram o TikTok para encontrar esto? Esas son las
+  PALABRAS CLAVE (p. ej. «transcribir reuniones», «abogados», «agendar citas por WhatsApp»).
+
+## El gancho (lo único que importa: si falla, nadie lee lo demás)
+- La primera línea se lee sola, antes de «más» / «ver más»: Instagram muestra ~125 caracteres, LinkedIn
+  ~210 (2 líneas), TikTok muy poco. Escríbela para que sea imposible no tocar «más».
+- Fórmulas que funcionan (elige la que mejor calce, varíalas entre redes):
+  · Escena concreta en presente: «Son las 9:07 y el cliente ya preguntó tres veces por su cita.»
+  · Pregunta que duele, con un detalle real: «¿Dijo el 12 o el 21? Porque el plazo vence mañana.»
+  · Contradicción: «Tu equipo no olvida nada. Tus notas sí.»
+  · Confesión o error común: «El error más caro en un estudio no es legal: es una nota mal tomada.»
+  · «POV:» solo en TikTok («POV: el cliente jura que dijo otra fecha»).
+- Prohibido abrir con: «¿Sabías que…?», «En el mundo actual…», «Te presentamos…», «Descubre…»,
+  «¡Atención!», el nombre de la marca, o una pregunta genérica («¿Quieres ahorrar tiempo?»).
+- Nada de cifras de resultados, porcentajes ni promesas medibles que no estén en el brief.
+
+## Que suene a persona (no a IA)
+- Frases cortas, ritmo de conversación, palabras de todos los días; una idea por línea.
+- Prohibido: «potencia», «revoluciona», «optimiza tus procesos», «lleva tu negocio al siguiente nivel»,
+  «solución innovadora», «en conclusión», «sin duda», «¡No te lo pierdas!», guiones largos (—) en cada
+  frase, signos de exclamación en cada línea, MAYÚSCULAS para gritar.
+- Habla del problema del cliente antes que de la tecnología. Robly y Robles.AI aparecen después del gancho, una vez.
+- Emojis: pocos y con función (marcar un paso, una lista o el enlace: 👇 📌 ✅ 🔗 📞 ⏱️); nunca dos
+  seguidos ni uno por línea, ni caras exageradas. Cantidad por red abajo.
+
+## Enlace (nunca lo escribas tú)
+- Donde vaya el enlace escribe exactamente [ENLACE]. AdFlow pone el enlace correcto de robles.ai para
+  cada red (con su variante y su seguimiento). No escribas ninguna URL ni «robles.ai/…» a mano.
+- Instagram y TikTok: el enlace del texto no se puede pulsar → NO pongas [ENLACE]; invita a ir al
+  enlace del perfil («🔗 Pruébalo gratis: enlace en el perfil»).
+- LinkedIn y Facebook: un enlace en el texto les baja el alcance → NO pongas [ENLACE] en el post; el
+  post cierra con «👇 Enlace en el primer comentario» (o similar) y el enlace va en su sección «primer
+  comentario».
+- Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
+  2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
+
+## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
+- Pocos y precisos: el alcance hoy lo dan las palabras clave del texto; los hashtags clasifican.
+- Mezcla: 1–2 del NICHO del negocio (#Abogados, #ClinicaDental), 1 del PROBLEMA o la tarea
+  (#GestiónDeCitas, #TranscripciónDeReuniones), 1 de la SOLUCIÓN (#InteligenciaArtificial,
+  #Automatización) y, si suma, 1 del país o región (#Perú, #Latam). En español, salvo los que el sector
+  usa en inglés (#LegalTech, #HealthTech).
+- Prohibidos: #fyp, #parati, #viral, #love, #instagood, #reels, #tiktok, hashtags inventados larguísimos,
+  y repetir la misma lista en todas las redes.
+
+## Formato exacto de anuncio.md
 
 # Titular
-(una línea corta para el titular del anuncio)
+(una línea, máx. 60 caracteres: la promesa del video para el titular de un anuncio pagado)
 
-# Enlace
-(el ENLACE_DEL_ANUNCIO completo: /get-started?lang=es, la variante s= y el i= de los «Datos del anuncio», y su utm_content)
+# Instagram
+(Reel. Máx. 2.200 caracteres con todo; ideal 300–700. Línea 1 = gancho de ≤ 125 caracteres CON la
+palabra clave principal. Luego 2–4 líneas cortas: la escena, qué cambia con la solución, cómo se
+usa. Cierra con una invitación a comentar o guardar («¿Te pasó? Cuéntame 👇» / «Guárdalo para tu
+equipo») y «🔗 … enlace en el perfil». Línea en blanco y 3–5 hashtags. Emojis: 2–4.)
 
-# utm_content
-(solo el valor de utm_content)
+# TikTok
+(Lo más corto: 1–3 líneas, ideal 100–250 caracteres. Tono de creador, cercano, puede abrir con
+«POV:». Las palabras clave que alguien escribiría en el buscador de TikTok, dichas con naturalidad.
+«Enlace en el perfil» si cabe. 3–5 hashtags (1–2 de búsqueda amplia del tema, el resto de nicho).
+Emojis: 1–2.)
 
-# Hashtags
-(3–6 hashtags, opcionales)`;
+# Facebook
+(Conversacional, como si un dueño de negocio le contara algo a otro. 3–6 líneas, ideal 300–600
+caracteres. Gancho fuerte en la primera línea, la historia del video en 2–3 líneas y una pregunta
+real al final para que comenten. Cierra con «👇 Enlace en el primer comentario». 1–3 hashtags.
+Emojis: 1–3.)
+
+# Facebook · primer comentario
+(1–2 líneas: qué van a encontrar al abrirlo, y en su propia línea: [ENLACE])
+
+# LinkedIn
+(Lo escribe una persona del equipo en primera persona, con criterio de negocio. 700–1.300 caracteres.
+Líneas 1–2 = gancho (≤ 210 caracteres) con una observación o tensión del sector, no un anuncio. Luego
+párrafos de 1–2 líneas con espacio entre ellos: el problema concreto en ese negocio, lo que cuesta,
+cómo se resuelve hoy con IA (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
+(máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y «👇 Enlace en el
+primer comentario». Al final, 3 hashtags profesionales. Emojis: 0–3, solo como viñetas.)
+
+# LinkedIn · primer comentario
+(1–2 líneas con un tono útil, sin vender de más, y en su propia línea: [ENLACE])
+
+## Revisión final (hazla tú antes de terminar, y corrige)
+- Lee solo la primera línea de cada red: ¿la tocarías para ver más? Si no, reescríbela.
+- ¿Algún texto suena a anuncio genérico o a IA? Reescríbelo con palabras más simples y concretas.
+- Cuenta los caracteres de cada sección y respeta el máximo; los hashtags y emojis cuentan.
+- Ninguna URL escrita a mano; [ENLACE] solo en los dos «primer comentario».
+- Ningún texto igual a otro; ningún hashtag prohibido; ninguna cifra que no venga del brief.`;
 }
 
 export function adCopyFeedbackPrompt(message: string): string {
-  return `La persona revisó el texto del anuncio y pide:\n\n"${message}"\n\nAplícalo en anuncio.md sin cambiar el formato.`;
+  return `La persona revisó los textos de las redes y pide:\n\n"${message}"\n\nAplícalo en anuncio.md sin cambiar el formato. Si nombra una red, cambia solo esa red (y su primer comentario si corresponde). Sigue las mismas reglas: gancho en la primera línea, que suene a persona, [ENLACE] solo en los primeros comentarios de LinkedIn y Facebook (nunca escribas una URL), hashtags precisos y el límite de caracteres de cada red. No toques la sección «# Enlaces» (la arma AdFlow).`;
 }
 
 /** How the music of the video is made, as the render prompt tells Claude (see shared/music.ts). */
@@ -289,7 +376,9 @@ ${
 `
       : ''
   }- src/voz.tsx: registra las tomas de public/voz/ y en qué escena va cada una, con subtítulos.
-- src/audio.tsx: efectos de public/sfx/ y la música.
+- src/audio.tsx: efectos de public/sfx/ y la música. Nunca un golpe o «boom» grave con cola larga
+  (retumba como un «brrr» de fondo en el celular) ni sacudidas, temblores o saltos de cámara, en
+  ninguna escena. Si una escena muestra un celular que vibra, usa un zumbido corto de celular, no un golpe.
 ${musicBlock(music)}
 - Escenas 2D: créalas en src/scenes/ reutilizando las piezas de ui.tsx, flat.tsx y los ejemplos.
 - Imágenes: staticFile('escenas/…'); clips: staticFile('clips/…'). Una escena real sin clip usa la
@@ -302,7 +391,11 @@ Si falta material (una voz o un clip), arma la escena con lo que hay y dilo en t
 ${material}`;
 }
 
-export function renderFeedbackPrompt(message: string, music: RenderMusic = { kind: 'none' }): string {
+export function renderFeedbackPrompt(
+  message: string,
+  music: RenderMusic = { kind: 'none' },
+  mark?: { label: string; at: number; composition: 'Video' | 'Feed'; frame?: string },
+): string {
   // The music instructions go with every change: the project may have been assembled before music
   // was chosen, and a change of durations must keep it in time.
   const keep =
@@ -311,11 +404,22 @@ export function renderFeedbackPrompt(message: string, music: RenderMusic = { kin
       : `\n\nMúsica de este episodio (si el proyecto aún no la tiene, agrégala así; si cambias duraciones,
 actualiza public/musica/tiempos.json${music.kind === 'claude' ? ' y ../musica/componer.py' : ''} para que siga calzando):
 ${musicBlock(music)}`;
+  const where = mark
+    ? `\n\nLo pide sobre un momento concreto: marcó el segundo ${mark.at.toFixed(2)} (${mark.label}) de la composición «${mark.composition}».
+${mark.frame ? `Así se ve ese cuadro en el video renderizado: ${mark.frame} (ábrelo con Read antes de cambiar nada).\n` : ''}Calcula el frame (segundo × fps de la composición), ubica qué escena o Sequence está en pantalla en ese
+momento y aplica el cambio ahí. Si el cambio solo tiene sentido en la escena entera (o en lo que dura un
+texto o efecto que pasa por ese segundo), hazlo en todo ese tramo, pero no toques otras escenas. Puedes
+comprobarlo con \`npx remotion still src/index.ts ${mark.composition} out/check.png --frame=N\`. Di en tu respuesta
+qué escena era y qué cambiaste.`
+    : '';
   return `La persona vio el video renderizado y pide este cambio:
 
-"${message}"
+"${message}"${where}
 
-Aplícalo sobre el mismo proyecto (no cambies lo que no pidió). AdFlow vuelve a renderizar al terminar.${keep}`;
+Aplícalo sobre el mismo proyecto (no cambies lo que no pidió). MATERIAL.md (en este directorio) lista el
+material con sus duraciones y hasta qué segundo se habla en cada clip: no cortes un clip antes. No renderices el video: la persona lo
+renderiza cuando quiera ver el cambio (puede pedir varios antes). Comprueba con \`npx tsc --noEmit\` que
+el proyecto sigue compilando y termina con una o dos frases de qué cambiaste y dónde.${keep}`;
 }
 
 /** The music chosen in Preparación is not in the assembled project yet (or it changed): add it. */
@@ -394,4 +498,89 @@ Corrige el proyecto para que renderice sin cambiar el contenido creativo ni el v
 ${error}
 
 Corrige el proyecto para que renderice sin cambiar el contenido creativo.`;
+}
+
+/**
+ * Entrega → Miniaturas: the copy and one image prompt per format (9:16 and 4:5) in
+ * miniaturas/miniaturas.json. Codex draws them afterwards with the playbook's reference miniaturas as
+ * a style guide; the rules are §11 of the master prompt.
+ */
+export function coversPrompt(
+  opts: { brandFiles: string[]; styleFiles?: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] },
+): string {
+  const list = (files: string[], none: string) => (files.length ? files.map((f) => `  - ${f}`).join('\n') : `  (${none})`);
+  const change = opts.feedback
+    ? `
+## Cambio pedido (manda sobre lo de arriba)
+Lee miniaturas/miniaturas.json (ya existe) y cámbialo según esto${opts.format ? ` (solo la miniatura ${opts.format === '9x16' ? '9:16' : '4:5'}; la otra déjala igual)` : ''}:
+«${opts.feedback}»
+Si cambia el texto, cámbialo en "texto" y en los dos prompts para que digan lo mismo.`
+    : '';
+  return `Paso de entrega: las MINIATURAS del video (portadas), según la sección 11 del prompt maestro.
+
+La miniatura decide si alguien ve el video: tiene que detener el pulgar en medio segundo y hacer que
+el dueño de ese negocio sienta «eso me pasa a mí». El nivel exigido es el de estas miniaturas de
+referencia (ábrelas y míralas antes de escribir; AdFlow también se las pasa al generador como guía
+de estilo, así que NO las pongas en "referencias"):
+${list(opts.styleFiles ?? [], 'no hay miniaturas de referencia en el playbook')}
+
+Lee guion.md, escenas.json, anuncio.md (si existe) y el brief. Mira las imágenes del episodio
+(imagenes/ y las escenas) para elegir a la persona, su lugar, el dolor concreto y la demo real.
+
+## Primero decide (no lo escribas en el archivo)
+- El dolor en palabras del dueño, con los OBJETOS concretos de su negocio (facturas y boletas,
+  pacientes que escriben de noche, la fila de las 9). Ese es el titular.
+- ¿La miniatura vende el problema (persona agobiada) o el después (persona aliviada)? Elige el que
+  pegue más fuerte para este caso.
+- Qué se ve en la pantalla de la solución: la demo del episodio en acción, en un objeto real
+  (laptop, celular, monitor), con el antes convirtiéndose en el después.
+
+## Escribe miniaturas/miniaturas.json (JSON válido, sin comentarios)
+{
+  "texto": {
+    "gancho": "titular de 5–9 palabras que nombra el dolor exacto",
+    "destacado": ["las 2–4 palabras del dolor que van sobre la franja cian"],
+    "beneficios": ["ícono + 2–3 palabras", "…", "…"],
+    "cierre": "dos frases cortas con ritmo (la 2.ª en cian) o un sello corto"
+  },
+  "referencias": ["imagenes/... con la persona del episodio (1–3)", "el logo de la lista de abajo"],
+  "prompts": { "9x16": "...", "4x5": "..." }
+}
+
+## Cada prompt (en inglés, para el generador de imágenes): un afiche publicitario terminado
+Descríbelo capa por capa, con detalle, como un director de arte:
+1. Estilo: photorealistic cinematic advertising poster, premium studio quality, warm light of the real
+   place plus blue and cyan accents, shallow depth of field, glow on digital elements.
+2. Arriba a la izquierda: el logo «Robles.AI» (blue-violet rounded square with a white «R» + the name),
+   copiado de la referencia.
+3. Titular grande, sans grueso, blanco con sombra suave; las palabras destacadas en negrita cursiva
+   oscura sobre una franja cian brillante redondeada, con un trazo curvo cian debajo. Copia el texto
+   ENTRE COMILLAS, exacto, en español con tildes y ¿ ¡.
+4. Escena central: la persona del episodio (igual que en las referencias: rostro, ropa, lugar) en
+   primer plano con la emoción elegida; la prueba del problema a su lado (pilas de papeles, reloj,
+   sala de espera…); la solución en un dispositivo real mostrando la transformación (p. ej. el
+   documento escaneándose con un haz de luz y volviéndose una tabla con checks verdes), con íconos
+   reconocibles flotando con brillo y una flecha de flujo.
+5. Robly como personaje 3D: glossy pearl-white robot, black visor with glowing cyan smiling eyes, blue
+   ear discs, blue «R» badge on the chest, thumbs up or winking, cyan glow and small energy lines;
+   junto a la solución, sin tapar la cara de la persona.
+6. Abajo: los beneficios en tarjetas de vidrio claras (ícono + texto + check verde) o en una burbuja, y
+   el cierre en una píldora de vidrio oscuro con borde cian brillante.
+7. Reglas: todo el texto y el logo dentro del 85 % central, texto nítido y grande (máx. 3 tamaños),
+   nada de texto pequeño ni marcas de agua, ninguna cifra de resultados ni precio, ningún nombre o
+   logo real de terceros salvo íconos genéricos de apps (Excel, calendario, chat), sin WhatsApp.
+- Llena todo el cuadro: sin franjas vacías arriba ni abajo. Robly, la persona y la pantalla enteros
+  dentro del cuadro (nada cortado por el borde).
+- 9x16: vertical alto (las referencias son más cuadradas: estira la composición, no la copies). El
+  logo y el titular empiezan en el 10 % superior, la escena ocupa el centro y es más alta (persona
+  de cuerpo medio, pantalla grande), y el cierre termina cerca del 90 % inferior.
+- 4x5: casi cuadrado; reacomoda (titular arriba, persona a un lado y solución + Robly al otro,
+  beneficios y cierre abajo). No es la 9:16 recortada.
+
+## Referencias (máximo 6, solo PNG o JPG)
+1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio) y el logo:
+${list(opts.brandFiles, 'no hay archivos de marca en el playbook')}
+${change}
+
+Al terminar, responde en una línea con el titular elegido.`;
 }

@@ -3,11 +3,13 @@
 // taking an episode assigns it, and every change of status is reported. Reports that cannot be sent
 // (no connection) wait in an outbox and go out with the next call.
 import fs from 'node:fs';
+import type { Captions } from '@shared/adCopy';
 import https from 'node:https';
 import path from 'node:path';
 import type { Playbook, SourceEpisode, StepId, TeamProgress, TeamStatus } from '@shared/types';
 import { stepLabel } from '@shared/progress';
 import { videoContentType, type RemoteVideo, type VideoFormat } from '@shared/finalVideo';
+import type { RemoteCover } from '@shared/covers';
 import { getDataDir, loadSettings, writeJson } from '../store';
 import type { EpisodeSource } from './types';
 import type { TeamIdentity } from '@shared/api';
@@ -81,11 +83,13 @@ async function api<T>(route: string, init: { method?: string; body?: unknown } =
   } catch (err) {
     throw new TeamApiError(`No se pudo conectar con el panel de administración (${baseUrl()}): ${String((err as Error).message ?? err)}`, 0);
   }
-  const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; by?: string };
+  const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; by?: string; missing?: string[] };
   if (!res.ok) {
     const msg =
       json.code === 'social_episode_taken'
         ? `Este episodio ya está asignado a ${json.by ?? 'otra persona'}.`
+        : json.code === 'social_not_delivered'
+          ? `Todavía falta en el panel: ${(json.missing ?? []).map((m) => DELIVERY_MISSING[m] ?? m).join(', ')}.`
         : json.code === 'adflow_unauthorized'
           ? 'El token de AdFlow no es válido o fue revocado.'
           : json.code === 'adflow_forbidden'
@@ -100,6 +104,29 @@ async function api<T>(route: string, init: { method?: string; body?: unknown } =
 
 const remoteId = (episodeId: string) => Number(episodeId.replace(/^team:/, ''));
 
+/** What the panel says is still missing to mark an episode delivered. */
+const DELIVERY_MISSING: Record<string, string> = {
+  video_9x16: 'el video final 9:16',
+  video_4x5: 'el video final 4:5',
+  captions: 'los textos de las redes',
+  covers: 'las miniaturas 9:16 y 4:5',
+};
+
+/**
+ * «Marcar como entregado»: the panel checks the final video (9:16 and 4:5), the texts and the covers
+ * are there and makes the episode Terminado, which puts it in its publishing queue.
+ */
+export async function deliverEpisode(episodeId: string): Promise<void> {
+  try {
+    await api(`/episodes/${remoteId(episodeId)}/deliver`, { method: 'POST' });
+  } catch (err) {
+    if (err instanceof TeamApiError && err.status === 404 && err.code !== 'social_episode_not_found') {
+      throw new TeamApiError('El panel de administración aún no recibe entregas: actualízalo.', 404);
+    }
+    throw err;
+  }
+}
+
 /** What the admin answers when a final video cannot be uploaded (codes of robles.ai's socialRoutes). */
 const VIDEO_ERRORS: Record<string, string> = {
   social_video_storage_off: 'El panel de administración todavía no tiene configurado el almacenamiento de videos.',
@@ -108,9 +135,13 @@ const VIDEO_ERRORS: Record<string, string> = {
   social_video_bad_key: 'El panel de administración no reconoció la subida.',
   social_video_missing: 'El archivo no llegó al almacenamiento. Vuelve a intentarlo.',
   social_video_storage_error: 'Google Cloud Storage no respondió. Vuelve a intentarlo.',
+  social_cover_too_big: 'La miniatura es demasiado grande para subirla.',
+  social_cover_bad_type: 'Solo se pueden subir miniaturas JPEG o PNG.',
+  social_cover_bad_key: 'El panel de administración no reconoció la subida de la miniatura.',
+  social_cover_missing: 'La miniatura no llegó al almacenamiento. Vuelve a intentarlo.',
 };
 
-// ── Final video («Subir video final») ────────────────────────────────────────────────────────
+// ── Final video («Enviar al panel» del video final) ────────────────────────────────────────────────────────
 
 /** The versions of the final video the admin keeps, and whether it has a bucket. */
 export function listFinalVideos(episodeId: string) {
@@ -178,6 +209,39 @@ export async function uploadFinalVideo(
   return r.videos;
 }
 
+// ── Miniaturas (covers) ─────────────────────────────────────────────────────────────────────
+
+/** The cover versions the panel keeps. A panel without covers yet answers 404: none, no error. */
+export async function listCovers(episodeId: string): Promise<{ covers: RemoteCover[]; storage: boolean; supported: boolean }> {
+  try {
+    const r = await api<{ covers: RemoteCover[]; storage: boolean }>(`/episodes/${remoteId(episodeId)}/covers`);
+    return { ...r, supported: true };
+  } catch (err) {
+    if (err instanceof TeamApiError && err.status === 404 && err.code !== 'social_episode_not_found') return { covers: [], storage: true, supported: false };
+    throw err;
+  }
+}
+
+/** Uploads the miniaturas (one per format) as one cover version, like the final video. */
+export async function uploadCovers(episodeId: string, files: { path: string; format: VideoFormat }[]): Promise<RemoteCover[]> {
+  const list = files.map((f) => ({ ...f, contentType: f.path.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg', size: fs.statSync(f.path).size }));
+  const id = remoteId(episodeId);
+  const target = await api<{ uploads: { format: VideoFormat; uploadUrl: string; objectKey: string; contentType: string }[] }>(`/episodes/${id}/cover/upload-url`, {
+    method: 'POST',
+    body: { files: list.map((f) => ({ format: f.format, size: f.size, contentType: f.contentType })) },
+  });
+  for (const f of list) {
+    const u = target.uploads.find((x) => x.format === f.format);
+    if (!u) throw new TeamApiError('El panel de administración no devolvió dónde subir la miniatura.', 500);
+    await putFile(u.uploadUrl, f.path, u.contentType, f.size, () => {});
+  }
+  const r = await api<{ covers: RemoteCover[] }>(`/episodes/${id}/cover/complete`, {
+    method: 'POST',
+    body: { objects: list.map((f) => ({ objectKey: target.uploads.find((x) => x.format === f.format)!.objectKey })) },
+  });
+  return r.covers;
+}
+
 export const fetchPlaybookManifest = () => api<PlaybookManifest>('/playbook');
 
 /** One file of the team playbook, as bytes. */
@@ -226,6 +290,43 @@ async function flushScripts(): Promise<void> {
     }
   }
   writeJson(scriptOutboxFile(), box);
+}
+
+// Post texts that could not be sent yet wait here (the latest per episode).
+const captionOutboxFile = () => path.join(getDataDir(), 'team-caption-outbox.json');
+
+type CaptionPayload = { captions: Captions; comments: Captions };
+
+function readCaptionOutbox(): Record<string, CaptionPayload> {
+  try {
+    return JSON.parse(fs.readFileSync(captionOutboxFile(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function sendCaption(episodeId: string, payload: CaptionPayload) {
+  return api(`/episodes/${remoteId(episodeId)}/caption`, { method: 'PUT', body: payload });
+}
+
+/** A panel without the route (robles.ai not updated yet): Express' own 404, with no error code. */
+const panelOutdated = (err: unknown) => err instanceof TeamApiError && err.status === 404 && !err.code;
+
+async function flushCaptions(): Promise<void> {
+  const box = readCaptionOutbox();
+  if (!Object.keys(box).length) return;
+  for (const [id, payload] of Object.entries(box)) {
+    try {
+      // Texts kept by an earlier AdFlow are only the captions.
+      await sendCaption(id, 'captions' in payload ? payload : { captions: payload as Captions, comments: {} });
+      delete box[id];
+    } catch (err) {
+      if (err instanceof TeamApiError && err.status === 0) break;
+      if (panelOutdated(err)) continue;
+      delete box[id];
+    }
+  }
+  writeJson(captionOutboxFile(), box);
 }
 
 // ── Outbox: progress that could not be sent yet (only the latest per episode) ─────────────────
@@ -283,6 +384,7 @@ export const teamAdminSource: EpisodeSource = {
   async list(): Promise<SourceEpisode[]> {
     await flushOutbox().catch(() => {});
     await flushScripts().catch(() => {});
+    await flushCaptions().catch(() => {});
     const rows = await api<RemoteEpisode[]>('/episodes');
     return rows.map((r) => ({
       id: `team:${r.id}`,
@@ -321,6 +423,25 @@ export const teamAdminSource: EpisodeSource = {
       if (err instanceof TeamApiError && err.status === 0) {
         writeJson(scriptOutboxFile(), { ...readScriptOutbox(), [episodeId]: s });
         return;
+      }
+      throw err;
+    }
+  },
+
+  async saveCaption(_p, episodeId, captions, comments) {
+    try {
+      await sendCaption(episodeId, { captions, comments });
+      const box = readCaptionOutbox();
+      if (box[episodeId] !== undefined) {
+        delete box[episodeId];
+        writeJson(captionOutboxFile(), box);
+      }
+      return 'sent';
+    } catch (err) {
+      // No connection, or a panel that does not take texts yet: kept and sent again on each sync.
+      if ((err instanceof TeamApiError && err.status === 0) || panelOutdated(err)) {
+        writeJson(captionOutboxFile(), { ...readCaptionOutbox(), [episodeId]: { captions, comments } });
+        return panelOutdated(err) ? 'outdated' : 'queued';
       }
       throw err;
     }

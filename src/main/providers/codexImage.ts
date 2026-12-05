@@ -3,13 +3,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runCli } from '../proc';
+import { loadSettings } from '../store';
+import type { CodexEffort, CodexModel } from '@shared/types';
 
 export interface ImageJob {
   cwd: string;
   file: string;
   prompt: string;
+  /** Relative to cwd, or absolute (brand files of the playbook). */
   references: string[];
+  /**
+   * Finished pieces of the same brand to match in finish and style only (the miniaturas of the
+   * playbook): their text, people and business are never copied. Absolute paths.
+   */
+  styleReferences?: string[];
+  /** How Codex is asked to frame it (default portrait 9:16, at least 1080x1920). */
+  shape?: string;
+  /** The agent model and effort (default: the ones in Ajustes → Proveedores → Codex). */
+  model?: CodexModel;
+  effort?: CodexEffort;
   signal?: AbortSignal;
+}
+
+/** The arguments of `codex exec`, with the model and effort chosen in AdFlow instead of ~/.codex/config.toml. */
+export function codexArgs(cwd: string, model: CodexModel, effort: CodexEffort, images: string[]): string[] {
+  const args = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', model, '-c', `model_reasoning_effort=${effort}`, '-C', cwd];
+  for (const r of images) args.push('-i', r);
+  args.push('-');
+  return args;
 }
 
 export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; error?: string }> {
@@ -17,11 +38,15 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const before = fs.existsSync(target) ? fs.statSync(target).mtimeMs : 0;
 
-  const refs = job.references.map((r) => path.join(job.cwd, r)).filter((r) => fs.existsSync(r));
+  const refs = job.references.map((r) => (path.isAbsolute(r) ? r : path.join(job.cwd, r))).filter((r) => fs.existsSync(r));
+  const styles = (job.styleReferences ?? []).filter((r) => fs.existsSync(r) && !refs.includes(r));
   const instructions = [
     'Generate exactly one image with your image generation tool, using the prompt below verbatim.',
-    `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (portrait 9:16, at least 1080x1920).`,
-    refs.length ? 'The attached images are references: keep the same people, clothes and objects.' : '',
+    `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (${job.shape ?? 'portrait 9:16, at least 1080x1920'}).`,
+    refs.length ? `The first ${refs.length} attached image(s) are references: keep the same people, clothes and objects.` : '',
+    styles.length
+      ? `The last ${styles.length} attached image(s) are STYLE references only: finished thumbnails of the same brand. Match their level of finish (photorealistic, cinematic light, glow, depth), the 3D look of the robot, the typography treatment and how full and layered the layout is. Never copy their text, people, business, devices or exact composition.`
+      : '',
     'Do not create, edit or delete any other file. Reply with the saved path only.',
     '',
     'PROMPT:',
@@ -30,9 +55,8 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
     .filter((l) => l !== '')
     .join('\n');
 
-  const args = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-C', job.cwd];
-  for (const r of refs) args.push('-i', r);
-  args.push('-');
+  const codex = job.model && job.effort ? { model: job.model, effort: job.effort } : loadSettings().codex;
+  const args = codexArgs(job.cwd, job.model ?? codex.model, job.effort ?? codex.effort, [...refs, ...styles]);
 
   const res = await runCli('codex', args, {
     cwd: job.cwd,

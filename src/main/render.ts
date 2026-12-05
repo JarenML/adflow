@@ -9,6 +9,9 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { getDataDir, resolveIn } from './store';
 import { feedCrop } from '@shared/finalVideo';
+import { wavSamples } from '@shared/musicImage';
+import { speechEnd, speechNote } from '@shared/speechEnd';
+import { findRumble } from '@shared/rumble';
 
 /** The playbook's templates live next to its master prompt (creative/social/playbook/ in robles.ai). */
 const templatesDir = (pb: Playbook) => path.dirname(resolveIn(pb, pb.masterPrompt));
@@ -119,8 +122,10 @@ export async function prepareProject(
 ): Promise<PrepareResult> {
   const dest = remotionDir(episodeDir);
   let createdFrom: string | undefined;
+  let sourceSfx: string | undefined;
   if (!isProject(dest)) {
     const src = projectSource(pb, episodeDir, serie);
+    sourceSfx = path.join(src.dir, 'public', 'sfx');
     if (!isProject(src.dir)) throw new Error('No se encontró la plantilla de Remotion en el playbook. Actualízalo desde Ajustes.');
     log(`Crea el proyecto Remotion desde ${src.label}`);
     fs.mkdirSync(dest, { recursive: true });
@@ -128,11 +133,12 @@ export async function prepareProject(
       if (fs.existsSync(path.join(src.dir, f))) fs.copyFileSync(path.join(src.dir, f), path.join(dest, f));
     }
     copyDir(path.join(src.dir, 'src'), path.join(dest, 'src'));
-    // Another episode's code without its material.
+    // Another episode's code without its material. Its sound effects are not carried over either: each
+    // new project gets the playbook's current ones (an old «hit» rumbled like a phone vibrating).
     if (fs.existsSync(path.join(src.dir, 'public'))) {
       copyDir(path.join(src.dir, 'public'), path.join(dest, 'public'), (e, rel) => {
         const top = rel.split('/')[0];
-        return !['clips', 'voz', 'musica', 'escenas'].includes(top) && !(e.isFile() && /^escena_\d+\./i.test(e.name));
+        return !['clips', 'voz', 'musica', 'escenas', 'sfx'].includes(top) && !(e.isFile() && /^escena_\d+\./i.test(e.name));
       });
     }
     const pkgFile = path.join(dest, 'package.json');
@@ -165,6 +171,10 @@ export async function prepareProject(
     const r = await runCli('python', [tool, sfx], { timeoutMs: 120_000, shell: false, signal });
     if (r.code !== 0) log('No se pudieron generar los efectos de sonido porque falta Python. El video se renderizará sin ellos.');
   }
+  // Without Python, the other episode's effects are better than none (all but its old «hit»).
+  if (sourceSfx && fs.existsSync(sourceSfx) && !fs.readdirSync(sfx).some((f) => f.endsWith('.wav'))) {
+    for (const f of fs.readdirSync(sourceSfx)) if (f.endsWith('.wav') && f !== 'hit.wav') fs.copyFileSync(path.join(sourceSfx, f), path.join(sfx, f));
+  }
 
   syncMaterial(episodeDir, dest);
 
@@ -180,6 +190,51 @@ export async function mediaDuration(project: string, file: string): Promise<numb
   });
   const n = Number.parseFloat(r.stdout.trim());
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Where a clip's speech ends (see shared/speechEnd.ts): null when it has no sound, undefined when it
+ * could not be measured (then MATERIAL.md says nothing about it).
+ */
+async function clipSpeechEnd(project: string, file: string): Promise<number | null | undefined> {
+  const rate = 8000;
+  const tmp = path.join(os.tmpdir(), `adflow-voz-${process.pid}-${Date.now()}.wav`);
+  try {
+    const r = await runCli('npx', ['remotion', 'ffmpeg', '-y', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-c:a', 'pcm_s16le', tmp], {
+      cwd: project,
+      timeoutMs: 60_000,
+    });
+    if (r.code !== 0 || !fs.existsSync(tmp)) return /does not contain any stream|matches no streams/i.test(`${r.stderr}${r.stdout}`) ? null : undefined;
+    const samples = wavSamples(fs.readFileSync(tmp));
+    return samples ? speechEnd(samples, rate) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * Where a rendered video rumbles (see shared/rumble.ts): seconds of the composition, [] when it is
+ * clean, null when it could not be measured.
+ */
+export async function videoRumble(project: string, video: string, signal?: AbortSignal): Promise<[number, number][] | null> {
+  const rate = 8000;
+  const tmp = path.join(os.tmpdir(), `adflow-graves-${process.pid}-${Date.now()}.wav`);
+  try {
+    const r = await runCli('npx', ['remotion', 'ffmpeg', '-y', '-loglevel', 'error', '-i', video, '-vn', '-ac', '1', '-ar', String(rate), '-c:a', 'pcm_s16le', tmp], {
+      cwd: project,
+      timeoutMs: 5 * 60_000,
+      signal,
+    });
+    if (r.code !== 0 || !fs.existsSync(tmp)) return null;
+    const samples = wavSamples(fs.readFileSync(tmp));
+    return samples ? findRumble(samples, rate) : null;
+  } catch {
+    return null;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 /** What Claude gets to know about the material: files and lengths, written next to the project. */
@@ -198,8 +253,17 @@ export async function writeMaterialList(project: string): Promise<string> {
     if (!files.length) lines.push('- (ninguno)');
     for (const f of files) {
       const d = /\.(png|jpe?g|webp)$/i.test(f) ? null : await mediaDuration(project, path.join(abs, f));
-      lines.push(`- ${dir}/${f}${d !== null ? ` · ${d.toFixed(2)} s` : ''}`);
+      // Clips: also until when the character speaks, so a scene never cuts them mid-word.
+      const end = dir === 'clips' ? await clipSpeechEnd(project, path.join(abs, f)) : undefined;
+      lines.push(`- ${dir}/${f}${d !== null ? ` · ${d.toFixed(2)} s` : ''}${end !== undefined ? speechNote(end, d) : ''}`);
     }
+    if (dir === 'clips' && files.length)
+      lines.push(
+        '',
+        'Lo que dice cada clip lo midió AdFlow en su audio. Una escena con clip dura como mínimo hasta ese',
+        'punto (empieza el clip desde su inicio); si no cabe en los tiempos de escenas.json, alarga la escena y',
+        'corre las siguientes en lugar de cortar al personaje a media palabra.',
+      );
     lines.push('');
   }
   const text = `# Material del episodio\n\nUsa estos archivos con staticFile('<carpeta>/<archivo>').\n\n${lines.join('\n')}`;
@@ -246,6 +310,29 @@ export async function cropToFeed(video: string, out: string, signal?: AbortSigna
   const c = feedCrop(width, height);
   const r = await tool('ffmpeg', ['-y', '-i', video, '-vf', `crop=${c.w}:${c.h}:0:${c.y}`, '-c:v', 'libx264', '-crf', '19', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', out]);
   return r.code === 0 && fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
+}
+
+/**
+ * A cover at its exact size as a JPEG: scaled to cover the frame and cut at the center (the playbook
+ * keeps text and logo inside the central 85 %, so a slightly different shape from Codex loses nothing).
+ */
+export async function fitImage(input: string, out: string, width: number, height: number, signal?: AbortSignal): Promise<{ ok: boolean; error?: string }> {
+  const runtime = remotionRuntime();
+  const args = ['-y', '-loglevel', 'error', '-i', input, '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`, '-frames:v', '1', '-q:v', '2', out];
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(out, { force: true });
+  const r = await (runtime ? runCli('npx', ['remotion', 'ffmpeg', ...args], { cwd: runtime, timeoutMs: 60_000, signal }) : runCli('ffmpeg', args, { timeoutMs: 60_000, signal }));
+  return fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
+}
+
+/** One frame of a video as a PNG (the moment the person flagged), for Claude to look at. */
+export async function frameAt(video: string, seconds: number, out: string, signal?: AbortSignal): Promise<boolean> {
+  const runtime = remotionRuntime();
+  const args = ['-y', '-loglevel', 'error', '-ss', seconds.toFixed(2), '-i', video, '-frames:v', '1', out];
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(out, { force: true });
+  await (runtime ? runCli('npx', ['remotion', 'ffmpeg', ...args], { cwd: runtime, timeoutMs: 60_000, signal }) : runCli('ffmpeg', args, { timeoutMs: 60_000, signal }));
+  return fs.existsSync(out);
 }
 
 /** The 4:5 for the feeds lives in the same project as the composition «Feed» (playbook template). */

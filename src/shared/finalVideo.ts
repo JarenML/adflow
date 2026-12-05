@@ -1,4 +1,4 @@
-// «Subir video final»: the final render goes to the team's private bucket through the robles.ai
+// «Enviar al panel» del video final: the final render goes to the team's private bucket through the robles.ai
 // admin (Producción de redes), which keeps every version. Pure helpers, testable without the API.
 
 /** The two formats AdFlow renders: 9:16 (Reels, Stories, TikTok) and 4:5 (feeds). */

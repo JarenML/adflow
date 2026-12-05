@@ -2,8 +2,8 @@
 // episode's state lives inside its own folder (<episode>/.adflow/episode.json), next to its files.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EpisodeState, Playbook, Settings, StepId } from '@shared/types';
-import { clampRenders, STEP_IDS } from '@shared/types';
+import type { CodexEffort, CodexModel, EpisodeState, Playbook, Settings, StepId } from '@shared/types';
+import { clampRenders, CODEX_EFFORTS, CODEX_MODELS, STEP_IDS } from '@shared/types';
 
 let dataDir = '';
 
@@ -69,6 +69,7 @@ export function defaultSettings(): Settings {
       accounts: [{ id: 'system', label: 'Claude del sistema' }],
       defaultAccount: 'system',
     },
+    codex: { model: 'gpt-6.2-sol', effort: 'medium' },
     defaults: { brain: 'claude-cli', image: 'codex-cli', video: 'manual', voice: 'windows-sapi', music: 'none' },
     concurrency: { image: 2, clip: 2, voice: 2, render: 1, episodes: 3 },
     allowPaidProviders: false,
@@ -87,6 +88,11 @@ export function loadSettings(): Settings {
     ...base,
     ...saved,
     claude: { ...base.claude, ...saved.claude },
+    // Only the options AdFlow offers: anything else saved goes back to the default.
+    codex: {
+      model: CODEX_MODELS.includes(saved.codex?.model as CodexModel) ? (saved.codex!.model as CodexModel) : base.codex.model,
+      effort: CODEX_EFFORTS.includes(saved.codex?.effort as CodexEffort) ? (saved.codex!.effort as CodexEffort) : base.codex.effort,
+    },
     defaults: { ...base.defaults, ...saved.defaults },
     // Older settings also had brain (now fixed): only the configurable ones are kept.
     concurrency: {

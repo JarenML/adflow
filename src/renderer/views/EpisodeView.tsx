@@ -84,11 +84,11 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
   const meta = STEPS.find((s) => s.id === step)!;
   const panel = {
     prep: <PrepStep episode={episode} />,
-    script: <ScriptStep episode={episode} />,
+    script: <ScriptStep episode={episode} target={target} onTarget={setTarget} />,
     images: <ImagesStep episode={episode} onTarget={setTarget} target={target} />,
     videos: <VideosStep episode={episode} onTarget={setTarget} />,
     voice: <VoiceStep episode={episode} />,
-    render: <RenderStep episode={episode} />,
+    render: <RenderStep episode={episode} target={target} onTarget={setTarget} />,
     publish: <PublishStep episode={episode} />,
   }[step];
 
@@ -138,6 +138,10 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
               </div>
               <StatusPill status={episode.steps[step].status} />
             </div>
+            {/* Render final shows it among the changes its video does not have yet. */}
+            {step !== 'render' && episode.steps[step].status !== 'approved' && episode.steps[step].outdated && (
+              <div className="selectable mb-5 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">{episode.steps[step].outdated}</div>
+            )}
             {episode.steps[step].status === 'error' && episode.steps[step].error && (
               <div className="selectable mb-5 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-[12.5px] text-bad">{episode.steps[step].error}</div>
             )}

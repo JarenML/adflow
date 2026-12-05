@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp, Bot, CircleAlert, CircleCheck, FileEdit, Info, PanelRightClose, Sparkles, Square } from 'lucide-react';
-import type { ActivityEvent, EpisodeState, StepId } from '@shared/types';
+import type { ActivityEvent, EpisodeState, StepId, VideoMark } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { api, useActivity } from '../lib/api';
 import { cx, inputCls } from './ui';
@@ -18,6 +18,8 @@ const ICON: Record<ActivityEvent['kind'], typeof Info> = {
 
 export interface ChatTarget {
   sceneId?: string;
+  /** A moment flagged on the final video (Render final). */
+  mark?: VideoMark;
   label: string;
 }
 
@@ -51,8 +53,10 @@ export function BrainPanel({
     if (!text) return;
     const action =
       step === 'script'
-        ? ({ step, type: 'feedback', message: text } as const)
-        : step === 'publish' || step === 'render'
+        ? ({ step, type: 'feedback', message: text, sceneId: target?.sceneId } as const)
+        : step === 'render'
+          ? ({ step, type: 'feedback', message: text, mark: target?.mark } as const)
+          : step === 'publish'
           ? ({ step, type: 'feedback', message: text } as const)
           : step === 'images'
           ? ({ step, type: 'feedback', message: text, sceneId: target?.sceneId } as const)
@@ -154,10 +158,14 @@ export function BrainPanel({
                   ? 'Genera este paso para usar el chat.'
                   : step === 'publish'
                     ? 'Ej.: el texto más corto y que mencione la demo gratis…'
+                    : step === 'render' && target?.mark
+                    ? 'Ej.: en este momento el subtítulo tapa la cara, súbelo…'
                     : step === 'render'
                     ? 'Ej.: los subtítulos más grandes y que el logo entre medio segundo antes…'
+                    : step === 'script' && target
+                    ? 'Ej.: que el narrador diga «…» en vez de lo que dice ahora…'
                     : step === 'script'
-                    ? 'Ej.: el gancho es muy lento, que el contador aparezca desde el primer cuadro…'
+                    ? 'Ej.: el gancho es muy lento, que el contador aparezca desde el primer cuadro… (o elige una escena)'
                     : 'Ej.: en la S02 el personaje debe mirar a cámara…'
             }
             value={message}

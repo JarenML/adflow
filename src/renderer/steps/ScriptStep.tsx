@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleAlert, CircleCheck, Clapperboard, Clock, FileText, Mic, RefreshCw, Sparkles, Type, Wand2 } from 'lucide-react';
+import { CircleAlert, CircleCheck, Clapperboard, Clock, FileText, Headphones, Info, MessageSquare, Mic, Play, RefreshCw, Sparkles, Square, Stethoscope, Volume2, Wand2, X } from 'lucide-react';
+import type { ChatTarget } from '../components/BrainPanel';
+import { isPreviewVoice, PREVIEW_VOICES, type PreviewVoiceId } from '@shared/narrationPreview';
 import type { EpisodeState } from '@shared/types';
 import { isClipScene, sceneDuration, sceneKind, sceneNarration, screenTexts, type Scene, type SceneKind } from '@shared/schemas';
 import { api, useLive } from '../lib/api';
@@ -56,16 +59,289 @@ function DurationBar({ scenes }: { scenes: Scene[] }) {
   );
 }
 
-function SceneCard({ s, i }: { s: Scene; i: number }) {
+/** A free-form field of the scene (string, list or object) as plain text, or null when empty. */
+function asText(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v === 'string') return v.trim() || null;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) {
+    const parts = v.map(asText).filter((x): x is string => !!x);
+    return parts.length ? parts.join(' · ') : null;
+  }
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o.texto === 'string') return [asText(o.quien), o.texto].filter(Boolean).join(': ') || null;
+    const parts = Object.entries(o)
+      .map(([key, val]) => {
+        const t = asText(val);
+        return t ? `${key}: ${t}` : null;
+      })
+      .filter((x): x is string => !!x);
+    return parts.length ? parts.join(' · ') : null;
+  }
+  return null;
+}
+
+/** Everything about a scene except what is seen and what the narrator says (those stay on the card). */
+function sceneDetails(s: Scene): { label: string; value: string }[] {
+  const extra = s as Record<string, unknown>;
+  const rows: [string, unknown][] = [
+    ['Texto en pantalla', screenTexts(s)],
+    ['Diálogo', extra.dialogo],
+    ['Momento', extra.momento],
+    ['Cambios', extra.cambios],
+    ['Transición de salida', s.transicion_salida],
+    ['Motor', s.motor],
+    ['Motivo', s.motivo],
+    ['Prompt de imagen', s.prompt_imagen],
+  ];
+  return rows.map(([label, v]) => ({ label, value: asText(v) })).filter((r): r is { label: string; value: string } => !!r.value);
+}
+
+function SceneDetailsModal({ s, onClose }: { s: Scene; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const k = sceneKind(s.tipo);
+  const rows = sceneDetails(s);
+  return createPortal(
+    <div className="no-drag fixed inset-0 z-50 grid place-items-center bg-black/70 p-8 backdrop-blur-sm" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Detalles de ${s.id}`}
+        className="flex max-h-[min(calc(100vh-4rem),640px)] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line-2 bg-panel shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 border-b border-line px-5 py-3.5">
+          <span className="font-mono text-[13px] font-semibold text-ink">{s.id}</span>
+          <Tag tone={KIND_STYLE[k].tag}>{KIND_STYLE[k].label}</Tag>
+          <span className="font-mono text-[11px] text-faint">
+            {typeof s.inicio === 'number' ? `${s.inicio.toFixed(1)}–${(s.fin ?? 0).toFixed(1)} s` : fmt(sceneDuration(s))}
+          </span>
+          <button className="ml-auto rounded-md p-1 text-faint hover:bg-panel-2 hover:text-ink" onClick={onClose} aria-label="Cerrar">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {rows.length ? (
+            rows.map((r) => (
+              <div key={r.label}>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">{r.label}</p>
+                <p className="selectable mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">{r.value}</p>
+              </div>
+            ))
+          ) : (
+            <p className="text-[12.5px] text-faint">Esta escena no tiene más detalles en el guion.</p>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+const PREVIEW_VOICE_KEY = 'adflow_preview_voice';
+const PREVIEW_SPEED_KEY = 'adflow_preview_speed';
+/** Playback speeds of the test. Applied when playing (pitch kept), so the cached audio is reused as is. */
+const PREVIEW_SPEEDS = [1, 1.25, 1.5, 1.75, 2] as const;
+const DEFAULT_PREVIEW_SPEED = 1.25;
+
+function savedPreviewSpeed(): number {
+  try {
+    const v = Number(localStorage.getItem(PREVIEW_SPEED_KEY));
+    if ((PREVIEW_SPEEDS as readonly number[]).includes(v)) return v;
+  } catch {
+    // No storage: the default speed.
+  }
+  return DEFAULT_PREVIEW_SPEED;
+}
+
+function savedPreviewVoice(): PreviewVoiceId {
+  try {
+    const v = localStorage.getItem(PREVIEW_VOICE_KEY);
+    if (isPreviewVoice(v)) return v;
+  } catch {
+    // No storage: the default voice.
+  }
+  return PREVIEW_VOICES[0].id;
+}
+
+/**
+ * «Escuchar la narración»: the whole narration with a free Edge TTS voice, line after line, as a test of
+ * how the script sounds before choosing the real voice in Voz. Nothing of it reaches the video.
+ */
+function NarrationPreview({ episode, disabled, onPlaying }: { episode: EpisodeState; disabled: boolean; onPlaying: (sceneId?: string) => void }) {
+  const [voiceId, setVoiceId] = useState<PreviewVoiceId>(savedPreviewVoice);
+  const [speed, setSpeed] = useState<number>(savedPreviewSpeed);
+  // Read by the playback loop, so a change applies to the line that is sounding and to the next ones.
+  const speedRef = useRef(speed);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  const [missingEdge, setMissingEdge] = useState(false);
+  const [playing, setPlaying] = useState<{ index: number; total: number; sceneId: string }>();
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const run = useRef(0);
+
+  const stop = () => {
+    run.current++;
+    audio.current?.pause();
+    audio.current = null;
+    setPlaying(undefined);
+    onPlaying(undefined);
+  };
+  // Stops when leaving the step or the episode.
+  useEffect(() => stop, []);
+
+  const listen = async () => {
+    stop();
+    const mine = run.current;
+    setLoading(true);
+    setError(undefined);
+    setMissingEdge(false);
+    let r: Awaited<ReturnType<typeof api.previewNarration>>;
+    try {
+      r = await api.previewNarration(episode.id, voiceId);
+    } catch (err) {
+      // E.g. an AdFlow window older than this button: say so instead of «Preparando…» forever.
+      if (mine === run.current) setError(`No se pudo preparar la prueba (${err instanceof Error ? err.message : String(err)}). Si acabas de actualizar AdFlow, ciérralo y ábrelo de nuevo.`);
+      return;
+    } finally {
+      setLoading(false);
+    }
+    if (mine !== run.current) return;
+    const lines = r.lines.filter((l) => l.url);
+    const missing = r.lines.length - lines.length;
+    if (r.missingEdge) setMissingEdge(true);
+    if (r.error || !lines.length) return setError(r.error ?? 'No se pudo generar la prueba.');
+    if (missing) setError(`${missing} frase(s) no se pudieron generar y se saltan.`);
+    const play = (i: number) => {
+      if (mine !== run.current) return;
+      if (i >= lines.length) return stop();
+      setPlaying({ index: i, total: lines.length, sceneId: lines[i].sceneId });
+      onPlaying(lines[i].sceneId);
+      const a = new Audio(lines[i].url);
+      a.preservesPitch = true;
+      a.playbackRate = speedRef.current;
+      audio.current = a;
+      // A short pause between lines, like a narrator breathing between scenes (shorter when sped up).
+      a.onended = () => setTimeout(() => play(i + 1), Math.round(250 / speedRef.current));
+      a.onerror = () => play(i + 1);
+      void a.play();
+    };
+    play(0);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel-2/40 px-4 py-3">
+      <div className="grid size-8 place-items-center rounded-lg bg-brand-2/10 text-brand-2">
+        <Headphones className="size-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-semibold text-ink">Escuchar la narración</p>
+        <p className="text-[11.5px] leading-snug text-faint">
+          {playing
+            ? `Sonando ${playing.sceneId} (${playing.index + 1} de ${playing.total})`
+            : 'Prueba gratis con una voz de Edge TTS: no gasta créditos y no se usa en el video. La voz real la eliges en el paso Voz.'}
+        </p>
+        {error && <p className="mt-0.5 text-[11.5px] text-warn">{error}</p>}
+        {missingEdge && (
+          <button
+            className="no-drag mt-1 inline-flex items-center gap-1 rounded-md bg-warn/10 px-2 py-1 text-[11.5px] font-semibold text-warn hover:bg-warn/20"
+            onClick={() => {
+              stop();
+              // Opens Ajustes → Diagnóstico, where Edge TTS has its «Instalar» button. The event is sent
+              // by hand too, for when the hash already points there.
+              location.hash = 'settings:diagnostics';
+              window.dispatchEvent(new HashChangeEvent('hashchange'));
+            }}
+          >
+            <Stethoscope className="size-3.5" /> Ir a Diagnóstico para instalarlo
+          </button>
+        )}
+      </div>
+      <select
+        className="no-drag rounded-md border border-line bg-panel px-2 py-1.5 text-[12px] text-ink"
+        value={voiceId}
+        aria-label="Voz de prueba"
+        onChange={(e) => {
+          const v = e.target.value;
+          if (!isPreviewVoice(v)) return;
+          setVoiceId(v);
+          try {
+            localStorage.setItem(PREVIEW_VOICE_KEY, v);
+          } catch {
+            // Only a convenience.
+          }
+        }}
+      >
+        {PREVIEW_VOICES.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.label}
+          </option>
+        ))}
+      </select>
+      <select
+        className="no-drag rounded-md border border-line bg-panel px-2 py-1.5 text-[12px] text-ink"
+        value={speed}
+        aria-label="Velocidad de la prueba"
+        title="Velocidad de reproducción (no regenera el audio)"
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          setSpeed(v);
+          speedRef.current = v;
+          if (audio.current) audio.current.playbackRate = v;
+          try {
+            localStorage.setItem(PREVIEW_SPEED_KEY, String(v));
+          } catch {
+            // Only a convenience.
+          }
+        }}
+      >
+        {PREVIEW_SPEEDS.map((s) => (
+          <option key={s} value={s}>
+            {`${s}×`}
+          </option>
+        ))}
+      </select>
+      {playing ? (
+        <Button size="sm" icon={<Square className="size-3.5" />} onClick={stop}>
+          Detener
+        </Button>
+      ) : (
+        <Button size="sm" variant="primary" icon={<Play className="size-3.5" />} loading={loading} disabled={disabled} onClick={() => void listen()}>
+          {loading ? 'Preparando…' : 'Escuchar'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function SceneCard({ s, i, active, playing, onSelect }: { s: Scene; i: number; active: boolean; playing?: boolean; onSelect?: () => void }) {
   const k = sceneKind(s.tipo);
   const n = sceneNarration(s);
-  const texts = screenTexts(s);
+  const [open, setOpen] = useState(false);
+  const hasDetails = sceneDetails(s).length > 0;
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(i * 0.04, 0.4) }}
-      className="relative grid grid-cols-[84px_1fr] gap-4 rounded-xl border border-line bg-panel-2/40 p-4"
+      // Clicking the card picks the scene for Claude's chat (again, to let it go). Not when the click
+      // ends a text selection, nor from the details modal (it is a portal: React still bubbles it here).
+      onClick={(e) => {
+        if (!onSelect || !e.currentTarget.contains(e.target as Node)) return;
+        if (window.getSelection()?.toString()) return;
+        onSelect();
+      }}
+      title={onSelect ? (active ? 'Escena elegida para el chat de Claude (clic para quitarla)' : 'Clic para pedirle a Claude un cambio en esta escena') : undefined}
+      className={cx(
+        'relative grid grid-cols-[84px_1fr] gap-4 rounded-xl border bg-panel-2/40 p-4 transition-colors',
+        onSelect && 'cursor-pointer hover:border-line-2',
+        active ? 'border-brand/60 glow' : 'border-line',
+      )}
     >
       <div className="flex flex-col items-start gap-2">
         <span className="font-mono text-[13px] font-semibold text-ink">{s.id}</span>
@@ -86,8 +362,8 @@ function SceneCard({ s, i }: { s: Scene; i: number }) {
       <div className="min-w-0 space-y-2.5">
         {s.descripcion && <p className="selectable text-[13px] leading-relaxed text-ink">{s.descripcion}</p>}
         {n && (
-          <div className="flex gap-2.5 rounded-lg bg-[#0a0c11] px-3 py-2.5">
-            <Mic className="mt-0.5 size-3.5 shrink-0 text-brand-2" />
+          <div className={cx('flex gap-2.5 rounded-lg bg-[#0a0c11] px-3 py-2.5', playing && 'ring-1 ring-brand-2/60')}>
+            {playing ? <Volume2 className="mt-0.5 size-3.5 shrink-0 animate-pulse text-brand-2" /> : <Mic className="mt-0.5 size-3.5 shrink-0 text-brand-2" />}
             <div className="selectable text-[13px] leading-relaxed">
               <span className="mr-1.5 text-[11px] font-semibold uppercase tracking-wide text-mute">{n.who}</span>
               {n.tone && <span className="mr-1.5 font-mono text-[11px] text-[#b6a5ff]">{n.tone}</span>}
@@ -95,32 +371,28 @@ function SceneCard({ s, i }: { s: Scene; i: number }) {
             </div>
           </div>
         )}
-        {texts.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {texts.map((t) => (
-              <span key={t} className="selectable inline-flex items-center gap-1 rounded-md border border-line-2 bg-panel px-2 py-0.5 text-[11.5px] text-mute">
-                <Type className="size-3" />
-                {t}
+        {(hasDetails || active) && (
+          <div className="flex items-center justify-end gap-2">
+            {active && (
+              <span className="mr-auto inline-flex items-center gap-1 text-[11.5px] text-[#b6a5ff]">
+                <MessageSquare className="size-3.5" /> Escribe en el chat de Claude qué cambiar en esta escena
               </span>
-            ))}
-          </div>
-        )}
-        {(s.transicion_salida || s.motor) && (
-          <div className="grid gap-1 text-[11.5px] text-faint">
-            {s.transicion_salida && (
-              <p>
-                <span className="text-mute">Transición →</span> {s.transicion_salida}
-              </p>
             )}
-            {s.motor && (
-              <p>
-                <span className="text-mute">Motor:</span> {s.motor}
-                {s.motivo ? ` · ${s.motivo}` : ''}
-              </p>
+            {hasDetails && (
+              <button
+                className="no-drag inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-mute hover:bg-panel-2 hover:text-ink"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpen(true);
+                }}
+              >
+                <Info className="size-3.5" /> Detalles
+              </button>
             )}
           </div>
         )}
       </div>
+      {open && <SceneDetailsModal s={s} onClose={() => setOpen(false)} />}
     </motion.div>
   );
 }
@@ -208,9 +480,10 @@ function ScriptProgress({ startedAt }: { startedAt?: string }) {
   );
 }
 
-export function ScriptStep({ episode }: { episode: EpisodeState }) {
+export function ScriptStep({ episode, target, onTarget }: { episode: EpisodeState; target?: ChatTarget; onTarget?: (t?: ChatTarget) => void }) {
   const [data] = useLive(() => api.script(episode.id), [episode.id, episode.updatedAt], episode.id);
   const [tab, setTab] = useState<'scenes' | 'md'>('scenes');
+  const [playingScene, setPlayingScene] = useState<string>();
   const st = episode.steps.script.status;
   const script = data?.script;
 
@@ -314,8 +587,17 @@ export function ScriptStep({ episode }: { episode: EpisodeState }) {
 
       {tab === 'scenes' ? (
         <div className="space-y-2.5">
+          <NarrationPreview episode={episode} disabled={st === 'working'} onPlaying={setPlayingScene} />
           {script.escenas.map((s, i) => (
-            <SceneCard key={s.id} s={s} i={i} />
+            <SceneCard
+              key={s.id}
+              s={s}
+              i={i}
+              playing={playingScene === s.id}
+              active={target?.sceneId === s.id}
+              // Claude can change it only when the step is not running.
+              onSelect={onTarget && st !== 'working' && st !== 'locked' ? () => onTarget(target?.sceneId === s.id ? undefined : { sceneId: s.id, label: `escena ${s.id}` }) : undefined}
+            />
           ))}
         </div>
       ) : (

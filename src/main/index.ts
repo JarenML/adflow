@@ -6,11 +6,11 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { AdflowApi } from '@shared/api';
 import { checkScript } from '@shared/playbookConfig';
-import { runDiagnostics } from './diagnostics';
+import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, fetchTeamIdentity, listFinalVideos, TEAM_TOKEN_SECRET, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -144,6 +144,7 @@ function registerIpc() {
   handle('providers', () => PROVIDERS);
   handle('estimate', (id: string, units: number, model?: string) => estimate(id, units, model));
   handle('diagnostics', () => runDiagnostics(loadSettings()));
+  handle('installTool', (id: string) => installTool(id));
   handle('playbookSections', () => sectionStatus(activePlaybook(loadSettings())));
   handle('playbookConfigOrigin', () => { const c = loadConfig(activePlaybook(loadSettings())); return { origin: c.origin, error: c.error }; });
   handle('episodeSources', () => sourceInfos());
@@ -165,7 +166,7 @@ function registerIpc() {
   handle('feedVideo', (id: string) => pipeline.feedVideo(id));
   handle('hasProject', (id: string) => pipeline.hasProject(id));
   handle('cropFeed', (id: string) => pipeline.cropFeed(id));
-  // «Subir video final»: only episodes of Producción de redes have somewhere to go.
+  // «Enviar al panel» del video final: only episodes of Producción de redes have somewhere to go.
   const teamEpisode = (id: string) => {
     const e = pipeline.get(id);
     return e.source?.id === 'produccion-redes' ? e.source.episodeId : null;
@@ -187,7 +188,9 @@ function registerIpc() {
     if (!video) throw new Error('Aún no hay video final (.mp4) en la carpeta del episodio.');
     const dir = pipeline.get(id).dir;
     const feed = pipeline.feedVideo(id);
-    const files = [{ path: path.join(dir, video.file), format: '9x16' as const }, ...(feed ? [{ path: path.join(dir, feed.file), format: '4x5' as const }] : [])];
+    // The panel publishes the feeds in 4:5: Entrega needs both formats.
+    if (!feed) throw new Error('Falta el video 4:5 (feed): renderízalo en el paso anterior y vuelve a subir.');
+    const files = [{ path: path.join(dir, video.file), format: '9x16' as const }, { path: path.join(dir, feed.file), format: '4x5' as const }];
     let last = 0;
     const videos = await uploadFinalVideo(remote, files, (sent, total) => {
       // About 4 updates per second is plenty for a progress bar.
@@ -196,9 +199,36 @@ function registerIpc() {
         broadcast('videoUpload', { episodeId: id, sent, total });
       }
     });
-    // The video is in the bucket: the episode is Terminado (the panel marks it too).
-    pipeline.markDelivered(id, videos[0]?.version);
+    // The video is in the bucket; the episode is Terminado only once it is marked delivered.
     return videos;
+  });
+  // «Marcar como entregado»: the panel checks video, texts and covers and makes it Terminado.
+  handle('deliver', async (id: string) => {
+    const remote = teamEpisode(id);
+    if (remote) await deliverEpisode(remote);
+    return pipeline.markDelivered(id);
+  });
+  // Miniaturas: the plan, the local images and the cover versions the panel keeps.
+  handle('coversView', async (id: string) => {
+    const base = { plan: pipeline.coverPlan(id), local: pipeline.covers(id) };
+    const remote = teamEpisode(id);
+    if (!remote) return { ...base, team: false, storage: false, remote: [] };
+    try {
+      const r = await listCovers(remote);
+      return { ...base, team: true, storage: r.storage, remote: r.covers, ...(r.supported ? {} : { error: 'El panel de administración aún no recibe miniaturas: actualízalo.' }) };
+    } catch (err) {
+      return { ...base, team: true, storage: false, remote: [], error: String((err as Error).message ?? err) };
+    }
+  });
+  handle('uploadCovers', async (id: string) => {
+    const remote = teamEpisode(id);
+    if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
+    const local = pipeline.covers(id);
+    if (!local.length) throw new Error('Aún no hay miniaturas: créalas primero.');
+    const dir = pipeline.get(id).dir;
+    const covers = await uploadCovers(remote, local.map((c) => ({ path: path.join(dir, c.file), format: c.format })));
+    pipeline.markCoversUploaded(id, covers[0]?.version ?? 0);
+    return covers;
   });
   handle('renderReport', (id: string) => pipeline.renderReport(id));
   handle('library', () => pipeline.library());
@@ -220,9 +250,10 @@ function registerIpc() {
   handle('images', (id: string) => pipeline.images(id));
   handle('clips', (id: string) => pipeline.clips(id));
   handle('clipCandidates', (id: string) => pipeline.clipCandidates(id));
-  handle('narration', (id: string) => pipeline.narration(id));
+  handle('narration', (id: string) => pipeline.narrationForPanel(id));
   handle('voices', (providerId: string, refresh?: boolean) => listVoices(providerId, getSecrets(), { dataDir: getDataDir(), refresh }));
   handle('previewVoice', (id: string, text: string) => pipeline.previewVoice(id, text));
+  handle('previewNarration', (id: string, voiceId: string) => pipeline.previewNarration(id, voiceId));
   // The provider's recorded sample of a voice (free): downloaded once, played from disk.
   handle('voiceById', (providerId: string, voiceId: string) => voiceById(providerId, voiceId, getSecrets(), { dataDir: getDataDir() }));
   handle('voiceSample', async (voiceId: string, previewUrl: string) => fileUrl(await voiceSample(getDataDir(), voiceId, previewUrl)));
