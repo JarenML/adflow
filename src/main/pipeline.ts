@@ -37,6 +37,7 @@ import { addAudio, cropToFeed, fitImage, frameAt, hasFeedComposition, hasProject
 import { rumbleList } from '@shared/rumble';
 import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
+import { askSystemPrompt } from './brain/askPrompt';
 import { episodeSlug, serieSlug } from './playbookParse';
 import { stepContext } from './playbook';
 import { getSource } from './sources';
@@ -128,6 +129,8 @@ export class Pipeline {
   private dirs = new Map<string, string>();
   /** Episodes being taken in their source right now («Comenzar con el guion»): true once they are ours. */
   private claiming = new Map<string, Promise<boolean>>();
+  /** The question each episode's chat is answering (questions mode), to stop it. */
+  private asking = new Map<string, AbortController>();
 
   constructor(private ev: PipelineEvents) {
     // Every Claude run made for an episode (steps, format fixes, clips, voices) lands in its costs.
@@ -324,6 +327,9 @@ export class Pipeline {
   // ── Actions ───────────────────────────────────────────────────────────────────────────────
 
   async act(id: string, a: PipelineAction): Promise<unknown> {
+    // The questions mode of the chat touches no step: it runs beside whatever the step is doing.
+    if (a.type === 'ask') return this.ask(id, a.step, a.message);
+    if (a.type === 'cancelAsk') return void this.asking.get(id)?.abort();
     // «Comenzar con el guion» sends the approval and the script right after: the script waits until
     // the episode is ours in its source.
     if (a.step === 'script' && this.claiming.has(id) && !(await this.claiming.get(id))) return;
@@ -828,8 +834,8 @@ export class Pipeline {
     return pick ? { file: pick.f, url: fileUrl(path.join(dir, pick.f)), size: pick.st.size } : null;
   }
 
-  private activity(id: string, step: StepId, kind: ActivityEvent['kind'], text: string) {
-    const a: ActivityEvent = { episodeId: id, step, at: now(), kind, text };
+  private activity(id: string, step: StepId, kind: ActivityEvent['kind'], text: string, mode?: ActivityEvent['mode']) {
+    const a: ActivityEvent = { episodeId: id, step, at: now(), kind, text, ...(mode ? { mode } : {}) };
     const e = this.get(id);
     fs.appendFileSync(path.join(e.dir, '.adflow', 'activity.jsonl'), `${JSON.stringify(a)}\n`);
     this.ev.activity(a);
@@ -874,6 +880,53 @@ export class Pipeline {
       }
     }
     if (any) this.update(id, (x) => (x.versions[step] = v));
+  }
+
+  /**
+   * The chat's questions mode. Claude gets only read-only tools, so nothing in the episode can change;
+   * it runs outside the queue (a question does not wait for the step's work) and leaves every step's
+   * status alone. One session per episode keeps the conversation across steps.
+   */
+  private async ask(id: string, step: StepId, message: string): Promise<void> {
+    if (this.asking.has(id) || !message.trim()) return;
+    const controller = new AbortController();
+    this.asking.set(id, controller);
+    const say = (kind: ActivityEvent['kind'], text: string) => this.activity(id, step, kind, text, 'ask');
+    say('question', message.trim());
+    try {
+      const settings = loadSettings();
+      const pb = activePlaybook(settings);
+      const e = this.get(id);
+      const account = brainAccount(settings.claude, e.brain.account);
+      const run = (sessionId?: string) =>
+        runBrain({
+          cwd: e.dir,
+          tools: ['Read', 'Glob', 'Grep'],
+          prompt: message.trim(),
+          system: askSystemPrompt({ episode: e, step, playbookName: pb.name, playbookDir: pb.rootDir, playbookText: stepContext(pb, step).text }),
+          systemFile: 'system-prompt-ask.md',
+          sessionId,
+          model: e.brain.model || settings.claude.model,
+          effort: settings.claude.effort,
+          addDirs: [...new Set([resolveIn(pb, pb.episodesRoot), pb.rootDir].filter(Boolean))],
+          configDir: account?.configDir,
+          signal: controller.signal,
+          // Only what Claude says and reads: the session's start, «Listo» and errors are said once below.
+          onEvent: (b) => {
+            if (b.kind === 'text' || b.kind === 'tool') say(b.kind, b.text);
+          },
+          usageFor: { episodeId: id, step, label: 'Claude · preguntas' },
+        });
+      let res = await run(e.brain.askSession);
+      // A session that no longer exists (another computer, cleaned up): ask again in a new one.
+      if (!res.ok && e.brain.askSession && !controller.signal.aborted) res = await run();
+      if (res.sessionId) this.update(id, (x) => void (x.brain.askSession = res.sessionId));
+      say(res.ok ? 'result' : 'error', res.ok ? 'Respondido' : res.error ?? 'No se pudo responder.');
+    } catch (err) {
+      say('error', String((err as Error)?.message ?? err));
+    } finally {
+      this.asking.delete(id);
+    }
   }
 
   /** Runs the brain for a step, then validates what it wrote. Returns the brain's final text. */
