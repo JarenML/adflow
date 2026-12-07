@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { GUARD_SCRIPT } from './heygenMcp';
+import { GUARD_SCRIPT, HEYGEN_PREFIXES, heygenMatcher } from './heygenMcp';
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex').slice(0, 16);
 const LINES = ['Frase uno.', 'Frase dos.', 'Frase tres.', 'Frase cuatro.'];
@@ -79,6 +79,38 @@ describe('HeyGen guard: credit limit on the real balance', () => {
   it('sends nothing when the balance cannot be read', () => {
     limit = 10;
     hook({ hook_event_name: 'PostToolUse', tool_name: 'mcp__heygen__get_current_user', tool_response: 'sin datos' });
+    expect(speak(LINES[0]).ok).toBe(false);
+  });
+});
+
+describe('HeyGen through the claude.ai connector', () => {
+  const CONNECTOR = 'mcp__claude_ai_HeyGen__';
+
+  it('the hook matchers catch the connector and the local MCP, and nothing else', () => {
+    expect(HEYGEN_PREFIXES).toContain(CONNECTOR);
+    const any = new RegExp(heygenMatcher('.*'));
+    const bal = new RegExp(heygenMatcher('get_current_user'));
+    expect(any.test(`${CONNECTOR}create_speech_without_player`)).toBe(true);
+    expect(any.test('mcp__heygen__create_speech_without_player')).toBe(true);
+    expect(any.test('mcp__claude_ai_HyperFrames_by_HeyGen__compose')).toBe(false);
+    expect(bal.test(`${CONNECTOR}get_current_user`)).toBe(true);
+    expect(bal.test(`${CONNECTOR}list_voices`)).toBe(false);
+  });
+
+  it('keeps the limit and the single attempt with the connector tool names', () => {
+    limit = 10;
+    const post = (n: number) =>
+      hook({
+        hook_event_name: 'PostToolUse',
+        tool_name: `${CONNECTOR}get_current_user`,
+        tool_response: [{ type: 'text', text: JSON.stringify({ subscription: { credits: { premium_credits: { remaining: n } } } }) }],
+      });
+    const say = (text: string) => hook({ hook_event_name: 'PreToolUse', tool_name: `${CONNECTOR}create_speech_without_player`, tool_input: { text } });
+    expect(say(LINES[0]).ok).toBe(false); // balance first
+    post(100);
+    expect(say(LINES[0]).ok).toBe(true);
+    post(99);
+    expect(say(LINES[0]).ok).toBe(false); // never repeated, not even through the local MCP
     expect(speak(LINES[0]).ok).toBe(false);
   });
 });

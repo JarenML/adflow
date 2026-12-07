@@ -1,4 +1,5 @@
-// HeyGen voices through the HeyGen MCP of the person's Claude Code (no API key in AdFlow). AdFlow
+// HeyGen voices through the HeyGen connector of the person's Claude account (claude.ai → Connectors,
+// named "HeyGen"), or a local HeyGen MCP of their Claude Code as a fallback (no API key in AdFlow). AdFlow
 // cannot call the MCP itself, so Claude does the MCP part with a fixed recipe and writes the result
 // to a JSON file that AdFlow reads:
 // - the voice catalog (free: listing voices spends nothing), cached for a week;
@@ -10,7 +11,15 @@ import path from 'node:path';
 import type { VoiceOption } from '@shared/types';
 import { runBrain, type BrainEvent, type BrainUsageTag } from '../brain/claudeCli';
 
-const HG = 'mcp__heygen__';
+/**
+ * Tool prefixes of HeyGen: the claude.ai connector named "HeyGen" (shared by everyone who signs in with
+ * the same Claude account) and the local MCP named "heygen" (`claude mcp add`), as a fallback.
+ */
+export const HEYGEN_PREFIXES = ['mcp__claude_ai_HeyGen__', 'mcp__heygen__'] as const;
+/** The same HeyGen tool under every prefix, for allowedTools. */
+const hg = (tool: string) => HEYGEN_PREFIXES.map((p) => p + tool);
+/** A hook matcher (regex) for a HeyGen tool under any prefix. */
+export const heygenMatcher = (tool: string) => `^mcp__(claude_ai_HeyGen|heygen)__${tool}$`;
 const CATALOG_DAYS = 7;
 
 const SYSTEM = `Eres el operador de voces de AdFlow. Solo usas las herramientas de HeyGen que te permiten y escribes
@@ -95,7 +104,7 @@ Escribe ${out.replace(/\\/g, '/')} con este JSON (copia los campos tal cual vien
 {"public": [{"voice_id": "…", "name": "…", "language": "es", "locale": "es-MX", "gender": "female", "mode": "instant", "preview_audio_url": "…"}], "private": [ …igual… ]}
 Responde en una línea cuántas voces escribiste.`,
       tools: ['Write', 'Bash'],
-      allowedTools: [`${HG}list_voices`, 'Bash(sleep:*)'],
+      allowedTools: [...hg('list_voices'), 'Bash(sleep:*)'],
       accountMcp: true,
       model: 'sonnet',
       effort: 'low',
@@ -105,7 +114,7 @@ Responde en una línea cuántas voces escribiste.`,
     if (!got || (!got.public?.length && !got.private?.length)) {
       if (cached) return cacheOptions(cached);
       throw new Error(
-        `No se pudo leer el catálogo de HeyGen: ${res.error || res.text || 'sin respuesta'}. Revisa que la integración de HeyGen esté conectada en Claude Code.`.slice(0, 400),
+        `No se pudo leer el catálogo de HeyGen: ${res.error || res.text || 'sin respuesta'}. Revisa que el conector de HeyGen esté conectado en claude.ai → Connectors (con el nombre «HeyGen»).`.slice(0, 400),
       );
     }
     const next: HeygenCache = { at: new Date().toISOString(), public: got.public ?? [], private: got.private ?? [], extra: cached?.extra ?? [] };
@@ -141,7 +150,7 @@ copiando los campos tal cual vienen:
 {"voice_id": "…", "name": "…", "language": "…", "locale": "…", "gender": "…", "mode": "…", "status": "…", "preview_audio_url": "…"}
 Si HeyGen responde que no existe o da error, escribe {"error": "<el mensaje de HeyGen>"}. Responde en una línea qué escribiste.`,
     tools: ['Write', 'Bash'],
-    allowedTools: [`${HG}get_voice`, 'Bash(sleep:*)'],
+    allowedTools: [...hg('get_voice'), 'Bash(sleep:*)'],
     accountMcp: true,
     model: 'sonnet',
     effort: 'low',
@@ -315,7 +324,7 @@ Receta:
 {"credits_before": 1014, "credits_after": 1010, "lines": [{"id": "n01", "audio_url": "url del audio", "error": null}]}
 No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
     tools: ['Write', 'Bash'],
-    allowedTools: [`${HG}create_speech_without_player`, `${HG}get_current_user`, 'Bash(sleep:*)'],
+    allowedTools: [...hg('create_speech_without_player'), ...hg('get_current_user'), 'Bash(sleep:*)'],
     accountMcp: true,
     model: 'sonnet',
     effort: 'low',
@@ -325,8 +334,8 @@ No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
     usageFor: opts.usageFor,
     settings: {
       hooks: {
-        PreToolUse: [{ matcher: `${HG}.*`, hooks: [{ type: 'command', command: guardCmd }] }],
-        PostToolUse: [{ matcher: `${HG}get_current_user`, hooks: [{ type: 'command', command: guardCmd }] }],
+        PreToolUse: [{ matcher: heygenMatcher('.*'), hooks: [{ type: 'command', command: guardCmd }] }],
+        PostToolUse: [{ matcher: heygenMatcher('get_current_user'), hooks: [{ type: 'command', command: guardCmd }] }],
       },
     },
   });
