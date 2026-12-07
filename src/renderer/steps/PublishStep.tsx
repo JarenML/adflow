@@ -5,14 +5,13 @@
 // queue. Publicado is marked by the team in the panel (robles.ai), not here.
 //
 // Layout: a checklist of where the delivery stands on top, then the four steps one under the other.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  ChevronDown,
   CloudUpload,
   Copy,
   PackageCheck,
@@ -34,7 +33,8 @@ import { FORMAT_LABEL, uploadedAs, versionsOf, type FinalVideoUploads } from '@s
 import { COVER_FORMATS, coversPending, type CoversView } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Modal, Tooltip } from '../components/ui';
-import { adCopySections as sections, composeCaptions, composeComments, hashtagsOf, NETWORK_INFO, NETWORKS, type Captions, type Network } from '@shared/adCopy';
+import { PostMockup, type PostMedia } from '../components/PostMockup';
+import { adCopySections as sections, composeCaptions, composeComments, NETWORK_INFO, NETWORKS, type Captions, type Network } from '@shared/adCopy';
 import { SocialIcon } from '../components/SocialIcon';
 import { FormatSwitch } from '../components/FormatSwitch';
 import { CoversCard } from './CoversCard';
@@ -90,15 +90,6 @@ function CopyButton({ value, label = 'Copiar', solid }: { value: string; label?:
   );
 }
 
-/** The trailing lines made only of hashtags, apart from the text (they show as chips). */
-function splitHashtags(text: string): { body: string; tags: string[] } {
-  const lines = text.split('\n');
-  const tags: string[] = [];
-  while (lines.length && /^\s*(#[\p{L}\p{N}_]+\s*)+$/u.test(lines[lines.length - 1])) tags.unshift(...hashtagsOf(lines.pop()!));
-  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  return { body: lines.join('\n'), tags };
-}
-
 /** «# Enlaces» of anuncio.md (AdFlow writes it): each network's link. */
 function linksOf(section: string | undefined): Captions {
   const out: Captions = {};
@@ -143,8 +134,10 @@ function LinkRow({ network, url }: { network: Network; url: string }) {
         }
       >
         <span className="selectable flex min-w-0 items-center gap-1.5 text-[12px]" tabIndex={0}>
-          <span className="truncate font-mono text-mute">{short}</span>
-          <span className="shrink-0 rounded-full bg-brand-2/10 px-1.5 py-px text-[10.5px] font-medium text-brand-2">seguimiento {NETWORK_INFO[network].label}</span>
+          <span className="min-w-[6ch] truncate font-mono text-mute">{short}</span>
+          <span className="truncate rounded-full bg-brand-2/10 px-1.5 py-px text-[10.5px] font-medium text-brand-2" title={`Enlace con seguimiento de ${NETWORK_INFO[network].label}`}>
+            seguimiento
+          </span>
         </span>
       </Tooltip>
       <CopyButton value={url} />
@@ -157,81 +150,45 @@ const LINK_HELP: Record<'bio' | 'comment', string> = {
   comment: 'Esta red reduce el alcance de los posts con enlace: el panel lo publica como primer comentario, justo después del post.',
 };
 
-/** Hashtags of a post, as chips. */
-function TagChips({ tags }: { tags: string[] }) {
-  if (!tags.length) return null;
-  return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
-      {tags.map((t, i) => (
-        <span key={`${t}-${i}`} className="rounded-full bg-brand/10 px-2 py-0.5 text-[11.5px] text-[#b6a5ff]">
-          {t}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** Height of the post (text and hashtags) while collapsed: the same for every network. */
-const POST_H = 264;
-
-/**
- * The post (text, then its hashtags, as it reads in the network) in a box of fixed height, the same
- * for every network, so switching never changes the card. When it does not fit, the end fades out
- * and «Ver texto completo» sits on the fade; open, «Ver menos» goes below. A new text starts closed.
- */
-function PostBody({ body, tags }: { body: string; tags: string[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-
-  useEffect(() => setOpen(false), [body]);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const check = () => setOverflows(el.scrollHeight > POST_H + 1);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [body, tags.join(' ')]);
-
-  const toggle = (
-    <button
-      type="button"
-      className="no-drag flex items-center gap-1.5 rounded-full border border-line-2 bg-panel px-3 py-1 text-[12px] font-medium text-mute shadow-lg transition-colors hover:border-faint hover:text-ink"
-      onClick={() => setOpen((o) => !o)}
-      aria-expanded={open}
-    >
-      {open ? 'Ver menos' : 'Ver texto completo'}
-      <ChevronDown className={cx('size-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
-    </button>
-  );
-
-  return (
-    <div>
-      <motion.div className="relative overflow-hidden" initial={false} animate={{ height: open ? 'auto' : POST_H }} transition={{ duration: 0.25, ease: [0.2, 0.7, 0.2, 1] }}>
-        <div ref={ref}>
-          <p className="selectable whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-ink">{body}</p>
-          <TagChips tags={tags} />
-        </div>
-        {overflows && !open && (
-          <div className="absolute inset-x-0 bottom-0 flex h-20 items-end justify-center bg-gradient-to-t from-[#0a0c11] via-[#0a0c11]/85 to-transparent pb-0.5">
-            {toggle}
-          </div>
-        )}
-      </motion.div>
-      {overflows && open && <div className="mt-3 flex justify-center">{toggle}</div>}
-    </div>
-  );
-}
-
-/** The post of one network as it goes out: limit, text, hashtags, first comment and link. */
-function PostPreview({ network, text, comment, link, compact }: { network: Network; text: string | undefined; comment: string | undefined; link: string | undefined; compact?: boolean }) {
+/** Characters used against the network's limit. */
+function LimitBar({ network, len }: { network: Network; len: number }) {
   const info = NETWORK_INFO[network];
-  const { body, tags } = splitHashtags(text ?? '');
-  const len = text?.length ?? 0;
   const over = len > info.max;
   const pct = Math.min(100, (len / info.max) * 100);
+  return (
+    <div className="min-w-[140px] flex-1">
+      <p className="text-[11px] tabular-nums">
+        <span className={over ? 'font-semibold text-bad' : 'text-mute'}>{num(len)}</span> <span className="text-faint">/ {num(info.max)} caracteres</span>
+      </p>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-panel-2" aria-hidden="true">
+        <div className={cx('h-full rounded-full', over ? 'bg-bad' : pct > 85 ? 'bg-warn' : 'bg-brand')} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Where the link goes in this network, with the reason in its tooltip. */
+function LinkPlacementChip({ network }: { network: Network }) {
+  const comment = NETWORK_INFO[network].link === 'comment';
+  return (
+    <Tooltip content={LINK_HELP[NETWORK_INFO[network].link]}>
+      <span tabIndex={0} className="no-drag inline-flex cursor-help items-center gap-1.5 whitespace-nowrap rounded-full border border-line-2 px-2.5 py-1 text-[11px] text-mute">
+        {comment ? <MessageCircle className="size-3.5" aria-hidden="true" /> : <UserRound className="size-3.5" aria-hidden="true" />}
+        {comment ? 'Enlace en el 1.er comentario' : 'Enlace en el perfil'}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * The post of one network as it will look in that network (text cut where it puts «más», the video's
+ * cover, the first comment), with its limit, where the link goes, the copy actions and the link.
+ * Compact: one column, for the four side by side.
+ */
+function PostPreview({ network, text, comment, link, media, compact }: { network: Network; text: string | undefined; comment: string | undefined; link: string | undefined; media: PostMedia; compact?: boolean }) {
+  const info = NETWORK_INFO[network];
+  const len = text?.length ?? 0;
+  const over = len > info.max;
 
   if (!text)
     return (
@@ -240,66 +197,57 @@ function PostPreview({ network, text, comment, link, compact }: { network: Netwo
       </div>
     );
 
+  const overNote = over && (
+    <p className="flex items-start gap-1.5 text-[12px] text-bad" role="alert">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" /> Supera el límite de {info.label} por {num(len - info.max)} caracteres: pide a Claude que lo acorte.
+    </p>
+  );
+  const mock = <PostMockup network={network} text={text} comment={info.link === 'comment' ? comment : undefined} media={media} />;
+
+  if (compact)
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2.5">
+          <SocialIcon network={network} />
+          <p className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink">{info.label}</p>
+          <CopyButton value={text} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <LimitBar network={network} len={len} />
+          <LinkPlacementChip network={network} />
+        </div>
+        {overNote}
+        {mock}
+        {link && <LinkRow network={network} url={link} />}
+      </div>
+    );
+
   return (
-    <div className="space-y-3">
-      {/* Limit and where the link goes; the copy action at hand. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {compact && (
-          <div className="flex w-full items-center gap-2.5">
-            <SocialIcon network={network} />
-            <p className="flex-1 text-[13.5px] font-semibold text-ink">{info.label}</p>
-            <CopyButton value={text} />
-          </div>
-        )}
-        <div className="min-w-[140px] flex-1">
-          <div className="flex items-baseline justify-between gap-2 text-[11px] tabular-nums">
-            <span className={over ? 'font-semibold text-bad' : 'text-mute'}>
-              {num(len)} <span className="text-faint">/ {num(info.max)} caracteres</span>
-            </span>
-          </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-panel-2" aria-hidden="true">
-            <div className={cx('h-full rounded-full', over ? 'bg-bad' : pct > 85 ? 'bg-warn' : 'bg-brand')} style={{ width: `${pct}%` }} />
-          </div>
+    <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+      {mock}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <LimitBar network={network} len={len} />
+          <CopyButton value={text} label="Copiar texto" solid />
         </div>
-        <Tooltip content={LINK_HELP[info.link]}>
-          <span tabIndex={0} className="no-drag inline-flex cursor-help items-center gap-1.5 rounded-full border border-line-2 px-2.5 py-1 text-[11px] text-mute">
-            {info.link === 'comment' ? <MessageCircle className="size-3.5" aria-hidden="true" /> : <UserRound className="size-3.5" aria-hidden="true" />}
-            {info.link === 'comment' ? 'Enlace en el 1.er comentario' : 'Enlace en el perfil'}
-          </span>
-        </Tooltip>
-        {!compact && <CopyButton value={text} label="Copiar texto" solid />}
-      </div>
-      {over && (
-        <p className="flex items-center gap-1.5 text-[12px] text-bad" role="alert">
-          <AlertTriangle className="size-3.5 shrink-0" /> Supera el límite de {info.label} por {num(len - info.max)} caracteres: pide a Claude que lo acorte.
+        <LinkPlacementChip network={network} />
+        {overNote}
+        <p className="text-[12px] leading-relaxed text-faint">
+          Así se ve en el feed de {info.label}: lo que queda antes de «más» es lo que la mayoría lee. Pulsa «más» en la vista previa para ver el texto completo.
         </p>
-      )}
-
-      {/* The post itself. */}
-      <div className={cx('rounded-xl border bg-[#0a0c11] p-4', over ? 'border-bad/40' : 'border-line')}>
-        {compact ? (
-          <>
-            <p className="selectable whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink">{body}</p>
-            <TagChips tags={tags} />
-          </>
-        ) : (
-          <PostBody body={body} tags={tags} />
-        )}
-      </div>
-
-      {info.link === 'comment' && (
-        <div className="rounded-xl border border-line bg-panel-2/40 px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">
-              <MessageCircle className="size-3.5" aria-hidden="true" /> Primer comentario
-            </p>
-            {comment && <CopyButton value={comment} />}
+        {info.link === 'comment' && (
+          <div className="rounded-xl border border-line bg-panel-2/40 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">
+                <MessageCircle className="size-3.5" aria-hidden="true" /> Primer comentario
+              </p>
+              {comment && <CopyButton value={comment} />}
+            </div>
+            {!comment && <p className="mt-1 text-[12.5px] text-mute">Sin comentario: pide otra versión para que lleve el enlace.</p>}
           </div>
-          <p className="selectable mt-1 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-mute">{comment || 'Sin comentario: pide otra versión para que lleve el enlace.'}</p>
-        </div>
-      )}
-
-      {link && <LinkRow network={network} url={link} />}
+        )}
+        {link && <LinkRow network={network} url={link} />}
+      </div>
     </div>
   );
 }
@@ -423,7 +371,7 @@ function SyncControl({ episode, state }: { episode: EpisodeState; state: ReturnT
 }
 
 /** Step 1: Claude writes the headline and one post per network; AdFlow puts the links; changes go in the side chat. */
-function AdTextStep({ episode, copy, texts, comments, sync, locked }: { episode: EpisodeState; copy: string | null | undefined; texts: Captions; comments: Captions; sync: ReturnType<typeof syncState>; locked: string | null }) {
+function AdTextStep({ episode, copy, texts, comments, sync, locked, media }: { episode: EpisodeState; copy: string | null | undefined; texts: Captions; comments: Captions; sync: ReturnType<typeof syncState>; locked: string | null; media: Record<'reel' | 'feed', PostMedia> }) {
   const ad = useMemo(() => sections(copy ?? ''), [copy]);
   const links = useMemo(() => linksOf(ad['enlaces']), [ad]);
   const [active, setActive] = useState<Network>('instagram');
@@ -510,7 +458,7 @@ function AdTextStep({ episode, copy, texts, comments, sync, locked }: { episode:
             </Tooltip>
           </div>
           <div id="net-panel" role="tabpanel" aria-labelledby={`net-tab-${active}`}>
-            <PostPreview network={active} text={texts[active]} comment={comments[active]} link={links[active]} />
+            <PostPreview network={active} text={texts[active]} comment={comments[active]} link={links[active]} media={media[active === 'tiktok' ? 'reel' : 'feed']} />
           </div>
 
           <p className="flex items-center gap-2 border-t border-line pt-3.5 text-[12px] text-faint">
@@ -532,10 +480,11 @@ function AdTextStep({ episode, copy, texts, comments, sync, locked }: { episode:
           onClose={() => setAll(false)}
           maxWidth={1240}
         >
-          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+          {/* Columns by the modal's own width (not the screen's): as many as fit at a readable width. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,270px),1fr))] items-start gap-4">
             {NETWORKS.map((n) => (
-              <div key={n} className="rounded-xl border border-line bg-panel-2/30 p-4">
-                <PostPreview network={n} text={texts[n]} comment={comments[n]} link={links[n]} compact />
+              <div key={n} className="rounded-xl border border-line bg-panel-2/30 p-3">
+                <PostPreview network={n} text={texts[n]} comment={comments[n]} link={links[n]} media={media[n === 'tiktok' ? 'reel' : 'feed']} compact />
               </div>
             ))}
           </div>
@@ -613,18 +562,18 @@ function VideoLightbox({
             <X className="size-4" />
           </button>
         </div>
-        <div className="grid min-h-0 place-items-center bg-[#0a0c11] p-3">
+        <div className="flex min-h-0 items-center justify-center bg-[#0a0c11] p-3">
           {/*
             A fixed stage, as wide as the widest format available (4:5 when there is a feed version),
             so switching formats never resizes the modal; each video keeps its own shape inside it.
           */}
-          <div className="grid w-full place-items-center" style={{ height: STAGE_H }}>
+          <div className="grid grid-cols-[minmax(0,1fr)] place-items-center" style={{ width: `calc(${STAGE_H} * ${feed ? 0.8 : 0.5625})`, maxWidth: '100%', aspectRatio: feed ? '4 / 5' : '9 / 16' }}>
           <video
             ref={ref}
             key={shown.url}
             src={shown.url}
-            className="max-w-full rounded-lg bg-black object-contain"
-            style={{ height: STAGE_H, aspectRatio: isFeed ? '4 / 5' : '9 / 16' }}
+            className="h-full max-w-full rounded-lg bg-black object-contain"
+            style={{ aspectRatio: isFeed ? '4 / 5' : '9 / 16' }}
             controls
             controlsList="noremoteplayback"
             disablePictureInPicture
@@ -641,13 +590,13 @@ function VideoLightbox({
   );
 }
 
-/** Height of the player in the card: as tall as the window allows, so the column stays in view. */
+/** Height of the players in the card: as tall as the window allows, so the section stays in view. */
 const CARD_H = 'clamp(300px, calc(100vh - 500px), 560px)';
 
 /**
- * Step 1: the render to check (9:16 / 4:5) and «Enviar al panel», which sends both formats to the
- * team admin (it keeps every version). Without the 4:5 it cannot be uploaded. If the upload fails, the
- * message shows under the button to retry. Uploading does not finish the episode: step 4 does.
+ * Step 1: the render to check, 9:16 and 4:5 side by side, and «Enviar al panel», which sends both
+ * formats to the team admin (it keeps every version). Without the 4:5 it cannot be uploaded. If the
+ * upload fails, the message shows under the button to retry. Uploading does not finish the episode: step 4 does.
  */
 function VideoDeliveryCard({
   episode,
@@ -664,18 +613,17 @@ function VideoDeliveryCard({
   info: FinalVideoUploads | null | undefined;
   reload: () => void;
 }) {
-  const [showFeed, setShowFeed] = useState(false);
   const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
-  const shown = showFeed && feed ? feed : video;
-  const isFeed = showFeed && Boolean(feed);
-  const player = useRef<HTMLVideoElement>(null);
-  const [large, setLarge] = useState<number | null>(null);
+  const reelPlayer = useRef<HTMLVideoElement>(null);
+  const feedPlayer = useRef<HTMLVideoElement>(null);
+  /** The large view: which format and from where; its 9:16 / 4:5 switch can change the format. */
+  const [large, setLarge] = useState<{ at: number; feed: boolean } | null>(null);
   // Opens the large view where the small player was, and the small one picks up where it left off.
-  const openLarge = () => {
-    const v = player.current;
-    setLarge(v?.currentTime ?? 0);
+  const openLarge = (isFeed: boolean) => {
+    const v = (isFeed ? feedPlayer : reelPlayer).current;
+    setLarge({ at: v?.currentTime ?? 0, feed: isFeed });
     v?.pause();
   };
 
@@ -725,11 +673,8 @@ function VideoDeliveryCard({
           : null;
 
   return (
-    // In the side column it reads top to bottom; full width (narrow windows) the player goes on the
-    // left and the rest beside it, so it never leaves a tall empty band.
-    <Card className="@container overflow-hidden">
-      <div className="flex flex-col @lg:grid @lg:grid-cols-[auto_minmax(0,1fr)] @lg:grid-rows-[auto_auto_auto_1fr]">
-      <div className="flex items-center gap-3 px-4 pb-3 pt-4 @lg:col-start-2">
+    <Card className="overflow-hidden">
+      <div className="flex items-center gap-3 px-4 pb-3 pt-4">
         <StepBadge n={1} done={ready} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
@@ -739,69 +684,38 @@ function VideoDeliveryCard({
               termina recién al marcarlo como entregado (paso 4).
             </InfoTip>
           </div>
-          <p className="text-[12px] text-mute">Revísalo y envíalo al panel en 9:16 y 4:5.</p>
+          <p className="text-[12px] text-mute">Revisa los dos formatos y envíalos al panel.</p>
         </div>
-      </div>
-
-      {feed && (
-        <div className="px-4 pb-3 @lg:col-start-2">
-          <FormatSwitch id="card" feed={showFeed} onChange={setShowFeed} className="text-[11.5px]" />
-        </div>
-      )}
-
-      {/* The player: as tall as the window allows, so the column stays fully in view. */}
-      <div className="grid place-items-center border-y border-line bg-[#0a0c11] px-3 py-3 @lg:col-start-1 @lg:row-[1/-1] @lg:border-y-0 @lg:border-r">
-        {/* Fixed stage (as wide as the widest format), so switching 9:16 / 4:5 never moves the card. */}
-        <div className="grid place-items-center" style={{ height: CARD_H, width: `calc(${CARD_H} * ${feed ? 0.8 : 0.5625})`, maxWidth: '100%' }}>
-        <div
-          className="group relative max-w-full"
-          style={{ height: CARD_H, aspectRatio: isFeed ? '4 / 5' : '9 / 16' }}
-        >
-          {shown ? (
-            <>
-              <video ref={player} key={shown.url} src={shown.url} className="absolute inset-0 size-full rounded-lg bg-black object-contain" controls controlsList="noremoteplayback" disablePictureInPicture onDoubleClick={openLarge} />
-              <Tooltip content="Ver en grande (o doble clic en el video)" className="absolute right-2 top-2">
-                <button
-                  type="button"
-                  className="no-drag grid size-8 place-items-center rounded-lg bg-black/60 text-white opacity-80 backdrop-blur-sm transition-opacity hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-100"
-                  onClick={openLarge}
-                  aria-label="Ver el video en grande"
-                >
-                  <Maximize2 className="size-4" />
-                </button>
-              </Tooltip>
-            </>
-          ) : (
-            <div className="absolute inset-0 grid place-items-center rounded-lg border border-dashed border-line-2 p-4 text-center text-[12px] text-faint">
-              Aún no hay video final (.mp4) en la carpeta del episodio.
-            </div>
-          )}
-        </div>
-        </div>
-      </div>
-      <div className="flex items-center justify-between gap-2 px-4 py-1.5 @lg:col-start-2">
-        <Tooltip content={shown?.file} className="min-w-0">
-          <span className="block truncate font-mono text-[11px] text-faint">{shown?.file ?? 'Sin render'}</span>
-        </Tooltip>
         <Tooltip content="Abrir la carpeta del episodio">
           <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} onClick={() => api.openPath(episode.dir)} aria-label="Abrir carpeta" />
         </Tooltip>
       </div>
+
+      {/*
+        Both formats at once, at the same height: the columns split the width 45:64, which is the
+        ratio of a 9:16 and a 4:5 of equal height, so each shrinks with the card and keeps its shape.
+      */}
+      <div className="border-y border-line bg-[#0a0c11] px-4 py-4">
+        <div className="mx-auto grid grid-cols-[45fr_64fr] gap-4" style={{ maxWidth: `calc(${CARD_H} * 1.3625 + 1rem)` }}>
+          <FormatPlayer label="9:16" use="Reels y TikTok" ratio="9 / 16" clip={video} player={reelPlayer} onLarge={() => openLarge(false)} />
+          <FormatPlayer label="4:5" use="Feed" ratio="4 / 5" clip={feed} player={feedPlayer} onLarge={() => openLarge(true)} />
+        </div>
+      </div>
+
       {large !== null && (
         <VideoLightbox
           video={video}
           feed={feed}
-          isFeed={isFeed}
-          onFeed={setShowFeed}
-          startAt={large}
+          isFeed={large.feed && Boolean(feed)}
+          onFeed={(f) => setLarge((l) => (l ? { ...l, feed: f } : l))}
+          startAt={large.at}
           onClose={(at) => {
+            const p = (large.feed ? feedPlayer : reelPlayer).current;
             setLarge(null);
-            if (player.current) player.current.currentTime = at;
+            if (p) p.currentTime = at;
           }}
         />
       )}
-
-      </div>
 
       {/* The send bar, the same in the three sections: status on the left, «Enviar al panel» on the right. */}
       <SendBar
@@ -845,6 +759,66 @@ function VideoDeliveryCard({
         />
       </SendBar>
     </Card>
+  );
+}
+
+/** One format of the final video in the delivery card: what it is for, the player and its file. */
+function FormatPlayer({
+  label,
+  use,
+  ratio,
+  clip,
+  player,
+  onLarge,
+}: {
+  label: string;
+  use: string;
+  ratio: string;
+  clip: { file: string; url: string } | null | undefined;
+  player: RefObject<HTMLVideoElement | null>;
+  onLarge: () => void;
+}) {
+  return (
+    <figure className="min-w-0 space-y-2">
+      <p className="flex items-baseline gap-1.5 text-[12px]">
+        <span className="font-semibold text-ink">{label}</span>
+        <span className="truncate text-mute">{use}</span>
+      </p>
+      <div className="group relative w-full" style={{ aspectRatio: ratio }}>
+        {clip ? (
+          <>
+            <video
+              ref={player}
+              key={clip.url}
+              src={clip.url}
+              className="absolute inset-0 size-full rounded-lg bg-black object-contain"
+              controls
+              controlsList="noremoteplayback"
+              disablePictureInPicture
+              onDoubleClick={onLarge}
+              aria-label={`Video final ${label}`}
+            />
+            <Tooltip content="Ver en grande (o doble clic en el video)" className="absolute right-2 top-2">
+              <button
+                type="button"
+                className="no-drag grid size-8 place-items-center rounded-lg bg-black/60 text-white opacity-80 backdrop-blur-sm transition-opacity hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-100"
+                onClick={onLarge}
+                aria-label={`Ver el ${label} en grande`}
+              >
+                <Maximize2 className="size-4" />
+              </button>
+            </Tooltip>
+          </>
+        ) : (
+          <div className="absolute inset-0 grid place-items-center rounded-lg border border-dashed border-line-2 p-3 text-center text-[12px] text-faint">
+            Aún no hay video {label}: renderízalo en el paso anterior.
+          </div>
+        )}
+      </div>
+      <figcaption className="truncate font-mono text-[11px] text-faint" title={clip?.file}>
+        {clip?.file ?? 'Sin render'}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -991,6 +965,10 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
         comments={comments}
         sync={sync}
         locked={videoReady ? null : 'Primero envía el video final al panel en 9:16 y 4:5 (paso 1).'}
+        media={{
+          reel: { image: local.find((c) => c.format === '9x16')?.url, video: video?.url },
+          feed: { image: local.find((c) => c.format === '4x5')?.url, video: (feed ?? video)?.url },
+        }}
       />
 
       <CoversCard episode={episode} step={3} locked={copy ? null : 'Primero escribe los textos de las redes (paso 2): la miniatura parte de ellos.'} />

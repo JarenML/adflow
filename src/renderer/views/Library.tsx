@@ -14,7 +14,27 @@ function businessKey(b?: string): string {
   return (b ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-const TAB_LABEL: Record<TeamStatus, string> = {
+type Tab = TeamStatus | 'todos';
+const TABS: Tab[] = ['todos', ...TEAM_STATUSES];
+
+/** Newest first: last change (or creation) when known; without dates, the newest in the source (higher id). */
+function byRecent(a: LibraryItem, b: LibraryItem): number {
+  const t = (i: LibraryItem) => Date.parse(i.updatedAt ?? i.createdAt ?? '') || 0;
+  const n = (i: LibraryItem) => Number(/\d+$/.exec(i.id)?.[0] ?? 0);
+  return t(b) - t(a) || n(b) - n(a) || (b.caseNumber ?? 0) - (a.caseNumber ?? 0);
+}
+
+const rtf = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
+/** «hace 3 horas», «ayer»… */
+function ago(iso: string): string {
+  const s = (Date.parse(iso) - Date.now()) / 1000;
+  for (const [unit, sec] of [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]] as const)
+    if (Math.abs(s) >= sec) return rtf.format(Math.round(s / sec), unit);
+  return 'ahora';
+}
+
+const TAB_LABEL: Record<Tab, string> = {
+  todos: 'Todos',
   pendiente: 'Pendientes',
   en_produccion: 'En proceso',
   terminado: 'Terminados',
@@ -45,7 +65,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [reload]);
-  const [tab, setTab] = useState<TeamStatus>('pendiente');
+  const [tab, setTab] = useState<Tab>('todos');
   const [query, setQuery] = useState('');
   /** Normalized business type to filter by ('' = all). */
   const [business, setBusiness] = useState('');
@@ -67,7 +87,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   const businesses = useMemo(() => {
     const byKey = new Map<string, { label: string; count: number }>();
     for (const i of list) {
-      if (i.status !== tab) continue;
+      if (tab !== 'todos' && i.status !== tab) continue;
       const key = businessKey(i.businessType);
       if (!key) continue;
       const b = byKey.get(key);
@@ -78,14 +98,15 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   }, [list, tab]);
   const inBusiness = useCallback((i: LibraryItem) => !business || businessKey(i.businessType) === business, [business]);
   const counts = useMemo(
-    () => Object.fromEntries(TEAM_STATUSES.map((s) => [s, list.filter((i) => i.status === s && inBusiness(i)).length])) as Record<TeamStatus, number>,
+    () => Object.fromEntries(TABS.map((s) => [s, list.filter((i) => (s === 'todos' || i.status === s) && inBusiness(i)).length])) as Record<Tab, number>,
     [list, inBusiness],
   );
   const shown = useMemo(
     () =>
       list
-        .filter((i) => i.status === tab && inBusiness(i))
-        .filter((i) => !query || `${i.title} ${i.businessType} ${i.solution} ${i.summary}`.toLowerCase().includes(query.toLowerCase())),
+        .filter((i) => (tab === 'todos' || i.status === tab) && inBusiness(i))
+        .filter((i) => !query || `${i.title} ${i.businessType} ${i.solution} ${i.summary}`.toLowerCase().includes(query.toLowerCase()))
+        .sort(byRecent),
     [list, tab, query, inBusiness],
   );
 
@@ -145,9 +166,10 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
 
       <div className="mb-4 flex items-center gap-3">
         <div className="flex gap-1 rounded-lg border border-line bg-panel p-1 text-[12.5px]">
-          {TEAM_STATUSES.map((s) => (
+          {TABS.map((s) => (
             <button key={s} className={cx('no-drag whitespace-nowrap rounded-md px-3 py-1.5 font-medium', tab === s ? 'bg-panel-2 text-ink' : 'text-mute hover:text-ink')} onClick={() => setTab(s)}>
-              {TAB_LABEL[s]} <span className="ml-0.5 text-faint">{counts[s] ?? 0}</span>
+              {TAB_LABEL[s]}{' '}
+              {items ? <span className="ml-0.5 text-faint">{counts[s] ?? 0}</span> : <span className="shimmer ml-0.5 inline-block h-2.5 w-3 rounded-sm align-middle" aria-hidden="true" />}
             </button>
           ))}
         </div>
@@ -182,10 +204,12 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
       {loadError && <div className="selectable mb-4 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">No se pudo cargar la fuente de episodios: {loadError}</div>}
       {error && <div className="selectable mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-[12.5px] text-bad">{error}</div>}
 
-      {!items ? null : !list.length ? (
+      {!items ? (
+        <LibrarySkeleton />
+      ) : !list.length ? (
         <Empty icon={<CircleDashed className="size-5" />} title="La fuente no tiene episodios" hint="Revisa la conexión y el playbook en Ajustes." />
       ) : !shown.length ? (
-        <Empty icon={<CircleDashed className="size-5" />} title={`Ningún episodio ${TEAM_STATUS_LABEL[tab].toLowerCase()}`} />
+        <Empty icon={<CircleDashed className="size-5" />} title={tab === 'todos' ? 'Ningún episodio con estos filtros' : `Ningún episodio ${TEAM_STATUS_LABEL[tab].toLowerCase()}`} />
       ) : (
         <div className="space-y-2">
           {shown.map((i, idx) => {
@@ -197,7 +221,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx * 0.025, 0.3) }}
-                className={cx('grid grid-cols-[28px_56px_1fr_auto] items-center gap-4 rounded-2xl border bg-panel px-4 py-3.5 transition-colors', sel ? 'border-brand/50 bg-brand/5' : 'border-line hover:border-line-2')}
+                className={cx('grid grid-cols-[28px_56px_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border bg-panel px-4 py-3.5 transition-colors', sel ? 'border-brand/50 bg-brand/5' : 'border-line hover:border-line-2')}
               >
                 {selectable ? (
                   <input
@@ -224,6 +248,11 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
                     {i.publication && <Tag tone="ok">{[i.publication.network, i.publication.date].filter(Boolean).join(' · ')}</Tag>}
                   </div>
                   {i.solution && <p className="text-[12px] text-faint">{i.solution}</p>}
+                  {(i.updatedAt ?? i.createdAt) && (
+                    <p className="text-[11px] text-faint" title={new Date((i.updatedAt ?? i.createdAt)!).toLocaleString('es-PE')}>
+                      {i.updatedAt ? 'Modificado' : 'Creado'} {ago(i.updatedAt ?? i.createdAt!)}
+                    </p>
+                  )}
                   {i.summary && <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-mute">{i.summary}</p>}
                 </div>
                 {takenByOther(i) ? (
@@ -244,6 +273,30 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Placeholder rows with the shape of the real ones while the source answers, so the list doesn't pop in. */
+function LibrarySkeleton() {
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label="Cargando episodios">
+      {[0, 1, 2, 3].map((k) => (
+        <div key={k} className="grid grid-cols-[28px_56px_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border border-line bg-panel px-4 py-3.5" style={{ opacity: 1 - k * 0.2 }}>
+          <span className="shimmer size-4 rounded" />
+          <span className="shimmer size-12 rounded-xl" />
+          <div className="min-w-0 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="shimmer h-4 w-56 max-w-[50%] rounded" />
+              <span className="shimmer h-5 w-20 rounded-full" />
+              <span className="shimmer h-5 w-24 rounded-md" />
+            </div>
+            <span className="shimmer block h-3 w-full rounded" />
+            <span className="shimmer block h-3 w-2/3 rounded" />
+          </div>
+          <span className="shimmer h-8 w-24 rounded-lg" />
+        </div>
+      ))}
     </div>
   );
 }

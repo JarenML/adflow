@@ -73,7 +73,7 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
           )
         }
       />
-      <div className="grid grid-cols-[1.7fr_1fr_0.8fr_1fr] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-4">
         <Field label="Generar con">
           <Select
             value={cfg.provider}

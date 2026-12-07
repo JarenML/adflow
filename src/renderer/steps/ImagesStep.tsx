@@ -94,7 +94,7 @@ export function ImagesStep({ episode, onTarget, target }: { episode: EpisodeStat
 
   if (!list.length) {
     return st === 'working' ? (
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-4">
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <div key={i} className="shimmer aspect-[9/16] rounded-2xl" />
         ))}
@@ -137,7 +137,7 @@ export function ImagesStep({ episode, onTarget, target }: { episode: EpisodeStat
           <motion.div className="h-full brand-gradient" animate={{ width: `${(done / list.length) * 100}%` }} />
         </div>
       </Card>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-4">
         {[...list].sort((a, b) => a.sceneId.localeCompare(b.sceneId, undefined, { numeric: true })).map((img) => (
           <ImageCard key={img.sceneId} img={img} episode={episode} onView={() => setViewing(img.sceneId)} active={target?.sceneId === img.sceneId} onAsk={() => onTarget({ sceneId: img.sceneId, label: `imagen ${img.sceneId}` })} />
         ))}
