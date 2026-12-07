@@ -199,6 +199,9 @@ export interface SourceEpisode {
   assignee?: string;
   publication?: Publication;
   notes?: string;
+  /** When it was created / last changed, when the source says it (ISO). */
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 /** A row of the library: the source episode plus the local AdFlow episode linked to it, if any. */

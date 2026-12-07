@@ -224,7 +224,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
           right={prov && billingTag(prov, !!settings?.allowPaidProviders)}
         />
 
-        <div className="mb-4 grid grid-cols-[minmax(200px,260px)_1fr] gap-4">
+        <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">
           <Field label="Proveedor">
             <Select
               value={providerId}
@@ -299,7 +299,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
           </div>
         )}
 
-        <div className="grid max-h-[300px] grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2 overflow-y-auto pr-1">
+        <div className="grid max-h-[300px] grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-2 overflow-y-auto pr-1">
           {filtered.map((v) => {
             const selected = episode.voice?.voiceId === v.id;
             return (
@@ -381,7 +381,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                 : 'AdFlow verifica cada frase antes de enviarla y se detiene si superaría el límite. Un video completo usa ≈ 400–600 créditos (1 por carácter).'
             }
           />
-          <div className="grid grid-cols-[180px_1fr] items-center gap-5">
+          <div className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] items-center gap-5">
             <Field label="Por ejecución">
               <div className="relative">
                 <Coins className="absolute left-3 top-2.5 size-4 text-faint" />
@@ -463,14 +463,15 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
           }
         />
 
-        <div className="space-y-1.5">
+        {/* Narrow: the player goes under the text so the line keeps room to be read. */}
+        <div className="@container space-y-1.5">
           {list.map((l) => {
             const playing = playingAll !== null && list.filter((x) => x.url)[playingAll]?.id === l.id;
             return (
               <div
                 key={l.id}
                 className={cx(
-                  'grid grid-cols-[44px_minmax(0,1fr)_minmax(180px,240px)_auto] items-center gap-3 rounded-xl border px-3.5 py-2.5',
+                  'grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 @2xl:grid-cols-[44px_minmax(0,1fr)_minmax(180px,240px)_auto] rounded-xl border px-3.5 py-2.5',
                   playing ? 'border-brand/50 bg-brand/5' : l.stale ? 'border-warn/40 bg-warn/5' : 'border-line bg-panel-2/30',
                 )}
               >
@@ -493,8 +494,15 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                     <p className="selectable mt-1 text-[11.5px] text-warn/90">El audio todavía dice: «{l.recordedText}»</p>
                   )}
                 </div>
-                {l.url ? <audio src={l.url} controls className="h-8 w-full" /> : <span className="justify-self-start"><Tag>Sin audio</Tag></span>}
+                {l.url ? (
+                  <audio src={l.url} controls className="col-span-2 col-start-2 row-start-2 h-8 w-full @2xl:col-span-1 @2xl:col-start-auto @2xl:row-start-auto" />
+                ) : (
+                  <span className="col-start-2 row-start-2 justify-self-start @2xl:col-start-auto @2xl:row-start-auto">
+                    <Tag>Sin audio</Tag>
+                  </span>
+                )}
                 <Button
+                  className="col-start-3 row-start-1 @2xl:col-start-auto @2xl:row-start-auto"
                   size="sm"
                   variant={l.stale ? 'primary' : 'ghost'}
                   icon={l.url ? <RefreshCw className="size-3.5" /> : <Wand2 className="size-3.5" />}

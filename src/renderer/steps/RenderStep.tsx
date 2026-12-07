@@ -15,7 +15,6 @@ import {
   HardDrive,
   ImageIcon,
   Info,
-  Loader2,
   MessageSquare,
   Mic,
   LocateFixed,
@@ -30,7 +29,8 @@ import {
 } from 'lucide-react';
 import { formatMark, type EpisodeState } from '@shared/types';
 import type { ChatTarget } from '../components/BrainPanel';
-import { api, useLive } from '../lib/api';
+import { api, useActivity, useLive } from '../lib/api';
+import { RenderProgress } from '../components/RenderProgress';
 import { Button, Card, cx, Tag, Tooltip } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { FormatSwitch } from '../components/FormatSwitch';
@@ -210,6 +210,10 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
   );
   const st = episode.steps.render.status;
   const working = st === 'working';
+  // This run's activity (since the step went to «working»), for the progress on the page.
+  const activity = useActivity(episode.id);
+  const since = Date.parse(episode.steps.render.updatedAt ?? '') || Date.now();
+  const runEvents = working ? activity.filter((a) => a.step === 'render' && Date.parse(a.at) >= since - 1000) : [];
   const [showFeed, setShowFeed] = useState(false);
   // The video on screen (9:16 or 4:5) and its length, to flag a moment of it for Claude.
   const player = useRef<HTMLVideoElement | null>(null);
@@ -283,6 +287,15 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
 
   if (!data) return <div className="shimmer h-[420px] rounded-2xl" aria-busy="true" />;
 
+  const progress = working && (
+    <RenderProgress
+      events={runEvents}
+      feed45={episode.feed45 !== false}
+      since={since}
+      thumbs={data.imgs.filter((i) => i.exists && i.url).map((i) => i.url!)}
+    />
+  );
+
   // ── No video yet: the material, and the button that builds and renders it ──
   if (!data.video)
     return (
@@ -291,7 +304,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
           <div className="absolute -right-16 -top-16 size-64 rounded-full brand-gradient opacity-10 blur-3xl" aria-hidden="true" />
           <div className="relative flex items-start gap-4">
             <div className="grid size-11 shrink-0 place-items-center rounded-xl brand-gradient text-white">
-              {working ? <Loader2 className="size-5 animate-spin" /> : <Film className="size-5" />}
+              <Film className={cx('size-5', working && 'animate-pulse')} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
@@ -307,6 +320,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                   ? 'Claude monta las escenas y AdFlow renderiza el video. Puedes seguir el avance en el panel de Claude.'
                   : 'Claude monta las escenas con el material de abajo y AdFlow renderiza el video final (9:16 y 4:5) con el audio masterizado.'}
               </p>
+              {progress && <div className="mt-4">{progress}</div>}
               {episode.steps.render.error && (
                 <p className="selectable mt-3 rounded-lg border border-bad/30 bg-bad/5 px-3 py-2 text-[12.5px] text-bad" role="alert">
                   {episode.steps.render.error}
@@ -353,8 +367,10 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
               <FormatSwitch id="render" feed={isFeed} onChange={setShowFeed} className="text-[12px]" feedMissing={data.feed ? undefined : `4:5 no disponible: ${feedNote}`} />
             </div>
             {/* Fixed stage, as wide as the widest format, so switching never moves anything. */}
-            <div className="grid place-items-center border-t border-line bg-[#0a0c11] p-3">
-              <div className="grid max-w-full place-items-center" style={{ height: PLAYER_H, width: `calc(${PLAYER_H} * ${data.feed ? 0.8 : 0.5625})` }}>
+            {/* Flex, not grid: an auto grid track grows to the stage's width and max-w-full stops clipping it. */}
+            <div className="flex items-center justify-center border-t border-line bg-[#0a0c11] p-3">
+              {/* Its height follows its width, so in a narrow column the stage shrinks with the video. */}
+              <div className="grid max-w-full grid-cols-[minmax(0,1fr)] place-items-center" style={{ width: `calc(${PLAYER_H} * ${data.feed ? 0.8 : 0.5625})`, aspectRatio: data.feed ? '4 / 5' : '9 / 16' }}>
                 <video
                   ref={player}
                   key={shown.url}
@@ -369,8 +385,8 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                       setPendingSeek(null);
                     }
                   }}
-                  className="max-w-full rounded-lg bg-black object-contain"
-                  style={{ height: PLAYER_H, aspectRatio: isFeed ? '4 / 5' : '9 / 16' }}
+                  className="h-full max-w-full rounded-lg bg-black object-contain"
+                  style={{ aspectRatio: isFeed ? '4 / 5' : '9 / 16' }}
                 />
               </div>
             </div>
@@ -445,10 +461,11 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
               </div>
             </div>
 
-            {working && (
-              <p className="mt-4 flex items-center gap-2 rounded-xl border border-brand-2/30 bg-brand-2/5 px-3.5 py-2.5 text-[12.5px] text-brand-2" role="status">
-                <Loader2 className="size-4 shrink-0 animate-spin" /> Renderizando… el video de la izquierda se reemplaza al terminar.
-              </p>
+            {progress && (
+              <div className="mt-4 rounded-xl border border-brand-2/25 bg-brand-2/[0.04] p-3.5">
+                <p className="mb-3 text-[12px] text-mute">Renderizando: el video de la izquierda se reemplaza al terminar.</p>
+                {progress}
+              </div>
             )}
 
             {/* Only when the project has something the video does not (a new voice, changes asked in

@@ -124,7 +124,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
       ) : (
         <div className="mt-4 grid gap-5 @3xl:grid-cols-[auto_minmax(0,1fr)]">
           {/* The two covers, at their real shape. */}
-          <div className="flex items-end justify-center gap-3 rounded-xl bg-[#0a0c11] p-3">
+          <div className="flex flex-wrap items-end justify-center gap-3 rounded-xl bg-[#0a0c11] p-3">
             {COVER_FORMATS.map((format) => {
               const img = local.find((c) => c.format === format);
               return (

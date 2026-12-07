@@ -22,6 +22,8 @@ const CHAT_DEFAULT = 360;
 const CHAT_MIN = 260;
 const CHAT_MAX = 640;
 const CHAT_KEY = 'adflow.chatPanel';
+/** Sidebar (216) + room the step keeps: in a small window the panel gives way instead of crushing the step. */
+const CONTENT_MIN = 216 + 560;
 
 /** Width and collapsed state of Claude's panel, remembered on this computer. */
 function useChatPanel() {
@@ -161,7 +163,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
             <span className="mt-3 text-[11px] text-faint [writing-mode:vertical-rl]">Claude</span>
           </aside>
         ) : (
-          <aside className="relative shrink-0 border-l border-line bg-panel/60" style={{ width: chat.width }}>
+          <aside className="relative shrink-0 border-l border-line bg-panel/60" style={{ width: `max(${CHAT_MIN}px, min(${chat.width}px, calc(100vw - ${CONTENT_MIN}px)))` }}>
             {/* Drag to resize; double click goes back to the default width. */}
             <div
               role="separator"

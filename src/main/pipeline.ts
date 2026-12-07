@@ -184,7 +184,9 @@ export class Pipeline {
       const synced = local && src.shared ? this.syncWithSource(local, i) : local;
       const progress = synced ? toTeamStatus(synced) : undefined;
       const status = i.status === 'publicado' ? 'publicado' : (progress?.status ?? i.status);
-      return { ...i, sourceId: src.id, episodeId: local?.id, progress, status, publication: local?.publication ?? i.publication };
+      // The latest change, here or in the source (ISO strings compare in time order).
+      const updatedAt = [synced?.updatedAt, i.updatedAt].filter(Boolean).sort().pop();
+      return { ...i, sourceId: src.id, episodeId: local?.id, progress, status, publication: local?.publication ?? i.publication, createdAt: i.createdAt ?? synced?.createdAt, updatedAt };
     });
   }
 

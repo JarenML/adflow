@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+try { process.loadEnvFile(path.join(root, '.env')); } catch {} // ponytail: optional .env (ADFLOW_TEAM_URL, ADFLOW_TEAM_TOKEN)
 
 const server = await createServer({ configFile: path.join(root, 'vite.config.mts') });
 await server.listen();
