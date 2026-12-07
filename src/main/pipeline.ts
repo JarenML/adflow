@@ -35,6 +35,7 @@ import {
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
 import { addAudio, cropToFeed, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
 import { rumbleList } from '@shared/rumble';
+import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
 import { episodeSlug, serieSlug } from './playbookParse';
 import { stepContext } from './playbook';
@@ -696,7 +697,7 @@ export class Pipeline {
     });
   }
 
-  /** The playbook's brand images Codex can take as reference (PNG or JPG; Robly's SVGs cannot). */
+  /** The playbook's brand images Codex can take as reference (PNG or JPG: the logo and Robly's PNGs, not its SVGs). */
   private coverBrandFiles(): string[] {
     return this.playbookImages(['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar']);
   }
@@ -1043,6 +1044,8 @@ export class Pipeline {
       return;
     }
     this.setStatus(id, 'images', 'working', { error: undefined });
+    // Where Robly appears, Codex also gets the official one (if the playbook has its PNG).
+    const robly = this.playbookImages([ROBLY_REFERENCE])[0];
     // Generate in order: an image may use an earlier one as reference.
     const waitFor = new Map<string, Promise<void>>();
     const jobs = list.map((img) => {
@@ -1059,7 +1062,7 @@ export class Pipeline {
             fs.copyFileSync(abs, path.join(vdir, `${base}_v${n}.png`));
           }
           this.activity(id, 'images', 'tool', `Codex genera ${img.file}`);
-          const res = await generateWithCodex({ cwd: e.dir, file: img.file, prompt: img.prompt, references: img.references, signal });
+          const res = await generateWithCodex({ cwd: e.dir, file: img.file, prompt: img.prompt, references: img.references, roblyReference: robly && mentionsRobly(img.prompt, img.description) ? robly : undefined, signal });
           this.setImageState(id, img.sceneId, res.ok ? { status: 'done' } : { status: 'error', error: res.error });
           this.activity(id, 'images', res.ok ? 'result' : 'error', res.ok ? `${img.sceneId} lista` : `${img.sceneId}: ${res.error}`);
           if (res.ok) this.update(id, (x) => x.costs.push({ at: now(), step: 'images', provider: prov, label: `Imagen ${img.sceneId}` }));

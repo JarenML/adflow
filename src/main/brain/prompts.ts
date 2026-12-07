@@ -139,6 +139,9 @@ Lee escenas.json y escribe prompts_imagenes.json con este formato:
   siguientes usen como referencia esa imagen anterior (continuidad de caras, ropa y objetos).
 - En "referencias" solo rutas relativas a imágenes de esta misma lista que van antes, o archivos que ya
   existan en ref/.
+- Robly: AdFlow adjunta solo el Robly oficial (PNG del playbook) a cada imagen cuyo prompt lo menciona
+  («Robly» o «robot»). No lo pongas en "referencias" ni lo anotes en pendientes; en el prompt basta
+  nombrarlo y decir su pose y lugar en la escena.
 - Aplica las reglas del playbook para imágenes (texto en pantallas, sin logos inventados, Robly oficial).`;
 }
 
@@ -578,7 +581,8 @@ Descríbelo capa por capa, con detalle, como un director de arte:
   beneficios y cierre abajo). No es la 9:16 recortada.
 
 ## Referencias (máximo 6, solo PNG o JPG)
-1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio) y el logo:
+1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio), el logo y un
+Robly oficial (PNG) de esta lista:
 ${list(opts.brandFiles, 'no hay archivos de marca en el playbook')}
 ${change}
 

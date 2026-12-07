@@ -17,6 +17,8 @@ export interface ImageJob {
    * playbook): their text, people and business are never copied. Absolute paths.
    */
   styleReferences?: string[];
+  /** The official Robly (absolute path), for an image where the robot appears. */
+  roblyReference?: string;
   /** How Codex is asked to frame it (default portrait 9:16, at least 1080x1920). */
   shape?: string;
   /** The agent model and effort (default: the ones in Ajustes → Proveedores → Codex). */
@@ -39,11 +41,15 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
   const before = fs.existsSync(target) ? fs.statSync(target).mtimeMs : 0;
 
   const refs = job.references.map((r) => (path.isAbsolute(r) ? r : path.join(job.cwd, r))).filter((r) => fs.existsSync(r));
-  const styles = (job.styleReferences ?? []).filter((r) => fs.existsSync(r) && !refs.includes(r));
+  const robly = job.roblyReference && fs.existsSync(job.roblyReference) && !refs.includes(job.roblyReference) ? [job.roblyReference] : [];
+  const styles = (job.styleReferences ?? []).filter((r) => fs.existsSync(r) && !refs.includes(r) && !robly.includes(r));
   const instructions = [
     'Generate exactly one image with your image generation tool, using the prompt below verbatim.',
     `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (${job.shape ?? 'portrait 9:16, at least 1080x1920'}).`,
     refs.length ? `The first ${refs.length} attached image(s) are references: keep the same people, clothes and objects.` : '',
+    robly.length
+      ? `Attached image ${refs.length + 1} is Robly, the brand's official robot: draw the robot exactly like it (head and visor shape, cyan eyes, blue ear discs, «R» badge on the chest, colors), as a 3D character lit like the scene; only its pose may change.`
+      : '',
     styles.length
       ? `The last ${styles.length} attached image(s) are STYLE references only: finished thumbnails of the same brand. Match their level of finish (photorealistic, cinematic light, glow, depth), the 3D look of the robot, the typography treatment and how full and layered the layout is. Never copy their text, people, business, devices or exact composition.`
       : '',
@@ -56,7 +62,7 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
     .join('\n');
 
   const codex = job.model && job.effort ? { model: job.model, effort: job.effort } : loadSettings().codex;
-  const args = codexArgs(job.cwd, job.model ?? codex.model, job.effort ?? codex.effort, [...refs, ...styles]);
+  const args = codexArgs(job.cwd, job.model ?? codex.model, job.effort ?? codex.effort, [...refs, ...robly, ...styles]);
 
   const res = await runCli('codex', args, {
     cwd: job.cwd,
