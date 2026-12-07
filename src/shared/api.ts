@@ -95,6 +95,27 @@ export interface AppInfo extends UpdateState {
   releasesUrl: string;
 }
 
+/** One MCP server of Claude Code, as `claude mcp list` reports it. */
+export interface McpServer {
+  name: string;
+  target: string;
+  status: 'connected' | 'auth' | 'failed' | 'unknown';
+}
+
+/** Balances read through Claude Code's MCP (ElevenLabs and HeyGen); null: the tool was not available. */
+export interface McpBalances {
+  at: string;
+  elevenlabs: { used?: number; limit?: number; tier?: string; resetsAt?: number } | null;
+  heygen: { remaining?: number; plan?: string } | null;
+}
+
+/** Balances of the paid providers, for the Uso view. */
+export interface ProviderUsageReport {
+  elevenlabs: { connected: boolean; tier?: string; used?: number; limit?: number; resetsAt?: number; error?: string };
+  /** HeyGen is only reached through Claude Code: its premium balance as read after the last AdFlow run. */
+  heygen: { remaining?: number; at?: string };
+}
+
 export interface AdflowApi {
   getSettings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<Settings>;
@@ -106,7 +127,7 @@ export interface AdflowApi {
   diagnostics(): Promise<DiagnosticItem[]>;
   /** Installs a missing tool listed in Diagnóstico (by its item id; the command is fixed in the main process). */
   installTool(id: string): Promise<{ ok: boolean; output: string }>;
-  playbookSections(): Promise<{ id: string; title: string; found: boolean }[]>;
+  playbookSections(): Promise<{ id: string; title: string; found: boolean; text?: string }[]>;
   playbookConfigOrigin(): Promise<{ origin: 'playbook' | 'preset' | 'empty'; error?: string }>;
   episodeSources(): Promise<EpisodeSourceInfo[]>;
   /** Saves the admin address (and a new token, if given) and checks them; returns who the token belongs to. */
@@ -185,6 +206,14 @@ export interface AdflowApi {
   refreshCodexUsage(): Promise<CodexUsage>;
   /** The team of the connected admin panel (null when not working with a team panel). */
   teamIdentity(): Promise<TeamIdentity | null>;
+  /** ElevenLabs subscription (read now, free) and HeyGen's last known balance. */
+  providerUsage(): Promise<ProviderUsageReport>;
+  /** Claude Code's MCP servers and whether they are connected (a health check; spends nothing). */
+  mcpServers(): Promise<McpServer[]>;
+  /** The last balances read through MCP (null if never read). */
+  mcpBalances(): Promise<McpBalances | null>;
+  /** Reads ElevenLabs' and HeyGen's balances through MCP now (a short Claude run). */
+  refreshMcpBalances(): Promise<McpBalances>;
 
   on(channel: 'episode', cb: (e: EpisodeState) => void): () => void;
   on(channel: 'activity', cb: (a: ActivityEvent) => void): () => void;
@@ -253,4 +282,8 @@ export const API_METHODS = [
   'codexUsage',
   'refreshCodexUsage',
   'teamIdentity',
+  'providerUsage',
+  'mcpServers',
+  'mcpBalances',
+  'refreshMcpBalances',
 ] as const;

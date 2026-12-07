@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatMark, type EpisodeState } from '@shared/types';
+import { isClipScene, sceneDuration, sceneKind, type Scene } from '@shared/schemas';
 import type { ChatTarget } from '../components/BrainPanel';
 import { api, useActivity, useLive } from '../lib/api';
 import { RenderProgress } from '../components/RenderProgress';
@@ -99,6 +100,44 @@ function CheckRow({ ok, icon, label, value, target, action }: { ok: boolean; ico
 }
 
 /** The material of the episode, as compact counters (scenes, images, clips, voice lines). */
+const KIND_LABEL = { logo: 'Logo', final: 'Cierre', '2d': '2D', real: 'Imagen', other: 'Escena' } as const;
+
+/** The scenes in order, as the video will run: what Claude is going to assemble. */
+function Storyboard({ scenes, imgs, clips, totalS }: { scenes: Scene[]; imgs: { sceneId: string; url?: string; exists: boolean }[]; clips: { sceneId: string; url?: string; imageUrl?: string; exists: boolean }[]; totalS: number }) {
+  if (!scenes.length) return null;
+  return (
+    <Card className="p-5">
+      <SectionHead title="Guion visual" right={<span className="text-[12px] text-faint">{scenes.length} escenas · ≈ {Math.round(totalS)} s</span>} />
+      <ol className="flex gap-2 overflow-x-auto pb-2">
+        {scenes.map((sc) => {
+          const clip = isClipScene(sc) ? clips.find((c) => c.sceneId === sc.id) : undefined;
+          const img = imgs.find((i) => i.sceneId === sc.id && i.exists);
+          const thumb = clip?.imageUrl ?? img?.url;
+          const kind = clip ? 'Clip' : KIND_LABEL[sceneKind(sc.tipo)];
+          const lacks = clip ? !clip.exists : sceneKind(sc.tipo) === 'real' && !img;
+          return (
+            <li key={sc.id} className="w-[84px] shrink-0">
+              <div className={cx('relative aspect-[9/16] overflow-hidden rounded-lg border bg-[#0a0c11]', lacks ? 'border-warn/40' : 'border-line')}>
+                {thumb ? (
+                  <img src={thumb} alt="" className="absolute inset-0 size-full object-cover" loading="lazy" />
+                ) : (
+                  <span className="absolute inset-0 grid place-items-center text-faint">{sceneKind(sc.tipo) === 'logo' || sceneKind(sc.tipo) === 'final' ? <Film className="size-4" /> : <ImageIcon className="size-4" />}</span>
+                )}
+                {clip && <Video className="absolute right-1 top-1 size-3.5 text-white drop-shadow" aria-hidden="true" />}
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1.5 pb-1 pt-4 text-[10px] text-white/85">{sceneDuration(sc).toFixed(1).replace('.0', '')} s</span>
+              </div>
+              <p className="mt-1 flex items-center justify-between gap-1 text-[10.5px]">
+                <span className="font-mono font-semibold text-mute">{sc.id}</span>
+                <span className={cx('truncate', lacks ? 'text-warn' : 'text-faint')}>{lacks ? 'Falta' : kind}</span>
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
+  );
+}
+
 function MaterialRow({ assets }: { assets: { label: string; icon: ReactNode; have: number; total: number }[] }) {
   return (
     <ul className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
@@ -203,7 +242,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
         api.renderReport(episode.id),
         api.hasProject(episode.id),
       ]);
-      return { scenes: s.script?.escenas.length ?? 0, imgs, clips, lines, video, feed, report, ownProject };
+      return { scenes: s.script?.escenas.length ?? 0, sceneList: s.script?.escenas ?? [], imgs, clips, lines, video, feed, report, ownProject };
     },
     [episode.id],
     episode.id,
@@ -296,6 +335,8 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
     />
   );
 
+  const totalS = data.sceneList.reduce((t, sc) => t + sceneDuration(sc), 0);
+
   // ── No video yet: the material, and the button that builds and renders it ──
   if (!data.video)
     return (
@@ -333,7 +374,23 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
               )}
             </div>
           </div>
+          {!working && (
+            <ul className="relative mt-5 flex flex-wrap gap-2 border-t border-line pt-4 text-[12px]">
+              {[
+                ['Formatos', episode.feed45 === false ? '9:16 · 1080×1920 (4:5 apagado)' : '9:16 · 1080×1920 y 4:5 · 1080×1350'],
+                ['Duración', `≈ ${Math.round(totalS)} s · objetivo 40–50 s`],
+                ['Audio', 'Masterizado a −14 LUFS'],
+                ['Voz', episode.voice?.voiceName ?? 'Sin elegir'],
+              ].map(([k, v]) => (
+                <li key={k} className="rounded-lg border border-line bg-panel-2/50 px-2.5 py-1.5">
+                  <span className="text-faint">{k} </span>
+                  <span className={cx(k === 'Duración' && (totalS < 40 || totalS > 50) ? 'text-warn' : 'text-ink')}>{v}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
+        {!working && <Storyboard scenes={data.sceneList} imgs={data.imgs} clips={data.clips} totalS={totalS} />}
         <Card className="p-5">
           <SectionHead
             title="Material del episodio"

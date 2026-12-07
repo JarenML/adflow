@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronLeft, FolderOpen, PanelRightOpen } from 'lucide-react';
+import { Bot, Building2, ChevronLeft, FolderOpen, PanelRightOpen } from 'lucide-react';
 import type { StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { api, useEpisode } from '../lib/api';
 import { BrainPanel, type ChatTarget } from '../components/BrainPanel';
 import { EpisodeClaudeUsage } from '../components/ClaudeUsage';
-import { Timeline } from '../components/Timeline';
+import { CompactTimeline, STEP_ICONS } from '../components/Timeline';
 import { StepNavContext } from '../components/ApproveButton';
-import { Button, StatusPill, Tag, TeamStatusPill } from '../components/ui';
+import { Button, StatusPill, TeamStatusPill } from '../components/ui';
 import { PrepStep } from '../steps/PrepStep';
 import { ScriptStep } from '../steps/ScriptStep';
 import { ImagesStep } from '../steps/ImagesStep';
@@ -83,6 +83,8 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
   if (!episode) return <div className="p-10 text-mute">Cargando…</div>;
   const step = selected ?? episode.current;
   const meta = STEPS.find((s) => s.id === step)!;
+  const stepIndex = STEPS.indexOf(meta);
+  const StepIcon = STEP_ICONS[step];
   const panel = {
     prep: <PrepStep episode={episode} />,
     script: <ScriptStep episode={episode} target={target} onTarget={setTarget} />,
@@ -95,50 +97,78 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
 
   return (
     <div className="flex h-full flex-col">
-      <header className="drag flex items-center gap-4 border-b border-line px-6 pb-3 pt-3">
-        <button className="no-drag grid size-8 place-items-center rounded-lg text-mute hover:bg-panel-2 hover:text-ink" onClick={onBack} aria-label="Volver">
-          <ChevronLeft className="size-5" />
+      <header className="drag flex items-center gap-3 border-b border-line bg-[#090b10] px-5 py-2.5">
+        <button
+          className="no-drag grid size-9 shrink-0 place-items-center rounded-xl border border-line bg-panel/60 text-mute transition-colors hover:border-line-2 hover:bg-panel-2 hover:text-ink"
+          onClick={onBack}
+          aria-label="Volver a la biblioteca"
+          title="Volver"
+        >
+          <ChevronLeft className="size-4" />
         </button>
+        <div className="mx-1 h-8 w-px shrink-0 bg-line" aria-hidden="true" />
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-[17px] font-semibold">{episode.title}</h1>
-            {episode.caseNumber && <Tag>Caso #{episode.caseNumber}</Tag>}
-            <TeamStatusPill progress={toTeamStatus(episode)} />
+          <div className="flex min-w-0 items-center gap-2">
+            {episode.caseNumber && <span className="shrink-0 rounded-md bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mute">#{episode.caseNumber}</span>}
+            <h1 className="min-w-0 truncate text-[16px] font-semibold" title={episode.title}>
+              {episode.title}
+            </h1>
+            <span className="shrink-0">
+              <TeamStatusPill progress={toTeamStatus(episode)} />
+            </span>
           </div>
-          <p className="truncate text-[12px] text-faint">
-            {episode.businessType} · {episode.solution}
+          <p className="mt-0.5 flex min-w-0 items-center gap-3 text-[12px] text-faint">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Building2 className="size-3.5 shrink-0" />
+              <span className="truncate">{episode.businessType}</span>
+            </span>
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              <Bot className="size-3.5 shrink-0" />
+              <span className="truncate">{episode.solution}</span>
+            </span>
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-2 pr-36">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pr-36">
           <EpisodeClaudeUsage episode={episode} />
-          <Button size="sm" variant="ghost" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)}>
+          <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)}>
             Carpeta
           </Button>
         </div>
       </header>
 
-      <div className="border-b border-line bg-panel/40">
-        <Timeline
-          episode={episode}
-          selected={step}
-          onSelect={(s) => {
-            setSelected(s);
-            setTarget(undefined);
-          }}
-        />
+      {/* Step header: stays put while the step scrolls; the timeline sits compact on the right. */}
+      <div className="relative flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b border-line bg-gradient-to-r from-brand/[0.07] via-panel/40 to-panel/40 px-6 py-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl brand-gradient text-white shadow-[0_8px_24px_-10px_rgba(124,92,255,0.8)]">
+            <StepIcon className="size-5" strokeWidth={1.9} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
+              Paso {stepIndex + 1} de {STEPS.length}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h2 className="text-[19px] font-semibold leading-tight">{meta.label}</h2>
+              <StatusPill status={episode.steps[step].status} />
+            </div>
+            <p className="truncate text-[12.5px] text-mute">{meta.hint}</p>
+          </div>
+        </div>
+        <div className="ml-auto w-[min(100%,40rem)] rounded-2xl border border-line bg-panel/70 px-3 pb-1.5 pt-2">
+          <CompactTimeline
+            episode={episode}
+            selected={step}
+            onSelect={(s) => {
+              setSelected(s);
+              setTarget(undefined);
+            }}
+          />
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+        <main ref={mainRef} className="@container min-w-0 flex-1 overflow-y-auto">
           <StepNavContext.Provider value={goTo}>
-          <div className="mx-auto max-w-[1100px] px-8 py-6">
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <h2 className="text-xl font-semibold">{meta.label}</h2>
-                <p className="text-[13px] text-mute">{meta.hint}</p>
-              </div>
-              <StatusPill status={episode.steps[step].status} />
-            </div>
+          <div className="px-4 py-6 @min-[64rem]:px-8">
             {/* Render final shows it among the changes its video does not have yet. */}
             {step !== 'render' && episode.steps[step].status !== 'approved' && episode.steps[step].outdated && (
               <div className="selectable mb-5 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">{episode.steps[step].outdated}</div>

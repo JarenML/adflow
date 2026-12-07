@@ -63,6 +63,7 @@ import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type Take
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
 import {
   activePlaybook,
+  getDataDir,
   listEpisodeDirs,
   loadEpisode,
   loadSettings,
@@ -1705,6 +1706,7 @@ export class Pipeline {
         text: l.text,
         file,
         url: file ? fileUrl(file) : undefined,
+        takenAt: file ? fs.statSync(file).mtime.toISOString() : undefined,
         ...(stale ? { stale, recordedText: takes[lineId] } : {}),
       });
     }
@@ -1733,6 +1735,8 @@ export class Pipeline {
     fs.mkdirSync(dir, { recursive: true });
     const takes = { ...this.readTakes(id), [lineId]: text };
     fs.writeFileSync(path.join(dir, TAKES_FILE), `${JSON.stringify(takes, null, 2)}\n`);
+    // Lets the Voz panel show each take as it lands, not only when the whole run ends.
+    this.ev.episode(this.get(id));
   }
 
   async previewVoice(id: string, text: string): Promise<{ url?: string; error?: string }> {
@@ -1841,6 +1845,8 @@ export class Pipeline {
         }
       }
       const spent = r.creditsBefore != null && r.creditsAfter != null ? r.creditsBefore - r.creditsAfter : null;
+      // The only way to know HeyGen's balance without a Claude run: kept for the Uso view.
+      if (r.creditsAfter != null) writeJson(path.join(getDataDir(), 'heygen-saldo.json'), { remaining: r.creditsAfter, at: now() });
       this.activity(
         id,
         'voice',

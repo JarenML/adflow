@@ -47,7 +47,7 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
             </Button>
           }
         />
-        <div className="grid grid-cols-2 gap-4 text-[13px] lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 text-[13px] @min-[48rem]:grid-cols-4">
           {[
             ['Caso', episode.caseNumber ? `#${episode.caseNumber}` : '—'],
             ['Tipo de negocio', episode.businessType ?? '—'],

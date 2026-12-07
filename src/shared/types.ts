@@ -385,6 +385,8 @@ export interface NarrationLine {
   file?: string;
   url?: string;
   durationS?: number;
+  /** When the audio file was written (ISO): tells a take of the current run from an older one. */
+  takenAt?: string;
   /** The audio says another text (the script changed after it was generated): it needs a new take. */
   stale?: boolean;
   /** What the audio says, when it is stale. */

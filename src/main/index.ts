@@ -14,6 +14,8 @@ import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamIdentity, lis
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
+import { elevenSubscription } from './providers/elevenlabs';
+import { cachedMcpBalances, mcpServers, readMcpBalances } from './providers/mcpUsage';
 import { getSecrets, secretStatus, setSecret } from './secrets';
 import { activePlaybook, episodesDir, getDataDir, initStore, loadSettings, saveSettings } from './store';
 import { syncTeamPlaybook, teamPlaybookStatus } from './teamPlaybook';
@@ -283,6 +285,25 @@ function registerIpc() {
   handle('codexUsage', () => codexUsage());
   handle('refreshCodexUsage', () => refreshCodexUsage());
   // The team of the connected panel; offline, the last one read from it.
+  handle('providerUsage', async () => {
+    const key = getSecrets().elevenlabs;
+    const elevenlabs = !key
+      ? { connected: false }
+      : await elevenSubscription(key).then(
+          (u) => ({ connected: true, ...u }),
+          (e: Error) => ({ connected: true, error: e.message }),
+        );
+    let heygen = {};
+    try {
+      heygen = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'heygen-saldo.json'), 'utf8'));
+    } catch {
+      /* no HeyGen run yet */
+    }
+    return { elevenlabs, heygen };
+  });
+  handle('mcpServers', () => mcpServers());
+  handle('mcpBalances', () => cachedMcpBalances(getDataDir()));
+  handle('refreshMcpBalances', () => readMcpBalances(getDataDir()));
   handle('teamIdentity', async () => {
     if (loadSettings().episodeSource !== 'produccion-redes') return null;
     return fetchTeamIdentity().catch(() => cachedTeam());
