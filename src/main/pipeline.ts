@@ -93,11 +93,10 @@ function keys(): Record<string, string> {
   }
 }
 
-/** Why a provider cannot be used now (not connected, credits not allowed, key missing), or null. */
-export function providerBlock(providerId: string, allowPaid: boolean, secrets: Record<string, string>): string | null {
+/** Why a provider cannot be used now (not connected, key missing), or null. */
+export function providerBlock(providerId: string, secrets: Record<string, string>): string | null {
   const p = provider(providerId);
   if (!p?.implemented) return `${p?.name ?? providerId} aún no está disponible en AdFlow.`;
-  if (p.billing === 'credits' && !allowPaid) return `${p.name} consume créditos. Habilítalo en Ajustes → Proveedores.`;
   if (p.secret && !secrets[p.secret]) return `Falta la ${SECRET_LABELS[p.secret] ?? p.secret} en Ajustes → Proveedores.`;
   return null;
 }
@@ -1238,7 +1237,7 @@ export class Pipeline {
     // A model the provider does not offer (Lite through the API) falls back to the default.
     const cfg = { ...saved, model: videoModelFor(saved.provider, saved.model).id };
     const generates = cfg.provider === 'elevenlabs-video' || cfg.provider === 'elevenlabs-mcp';
-    const blocked = generates ? providerBlock(cfg.provider, loadSettings().allowPaidProviders, keys()) : 'Este proveedor no permite generar desde AdFlow. Sube el clip manualmente.';
+    const blocked = generates ? providerBlock(cfg.provider, keys()) : 'Este proveedor no permite generar desde AdFlow. Sube el clip manualmente.';
     if (blocked) {
       this.setStatus(id, 'videos', 'error', { error: blocked });
       return;
@@ -1621,7 +1620,7 @@ export class Pipeline {
     };
 
     if (providerId === MUSIC_ELEVENLABS) {
-      const blocked = providerBlock(providerId, loadSettings().allowPaidProviders, keys());
+      const blocked = providerBlock(providerId, keys());
       if (blocked) return blocked;
       const timesFile = path.join(project, MUSIC_TIMES_FILE);
       const times = parseMusicTimes(fs.existsSync(timesFile) ? fs.readFileSync(timesFile, 'utf8') : null);
@@ -1739,7 +1738,7 @@ export class Pipeline {
   async previewVoice(id: string, text: string): Promise<{ url?: string; error?: string }> {
     const e = this.get(id);
     if (!e.voice) return { error: 'Elige una voz para continuar.' };
-    const blocked = providerBlock(e.voice.provider, loadSettings().allowPaidProviders, keys());
+    const blocked = providerBlock(e.voice.provider, keys());
     if (blocked) return { error: blocked };
     if (e.voice.provider === 'heygen-voice') {
       // One line through the HeyGen MCP (one call, never repeated).
@@ -1864,7 +1863,7 @@ export class Pipeline {
       this.setStatus(id, 'voice', 'error', { error: 'Elige una voz para continuar.' });
       return;
     }
-    const blocked = providerBlock(e.voice.provider, loadSettings().allowPaidProviders, keys());
+    const blocked = providerBlock(e.voice.provider, keys());
     if (blocked) {
       this.setStatus(id, 'voice', 'error', { error: blocked });
       return;

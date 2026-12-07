@@ -269,8 +269,6 @@ export interface Settings {
   codex: { model: CodexModel; effort: CodexEffort };
   defaults: Record<Capability, string>;
   concurrency: ConcurrencySettings;
-  /** Paid providers stay blocked until this is on (and each spend is still confirmed). */
-  allowPaidProviders: boolean;
   userName: string;
   /** Where episode folders are created. Empty = AdFlow's own storage (<app data>/episodios). */
   storageDir: string;

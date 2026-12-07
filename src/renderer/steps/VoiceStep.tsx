@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, CircleAlert, Coins, Hash, Loader2, Mic, Pause, Play, RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react';
-import type { EpisodeState, ProviderInfo, Settings, VoiceOption } from '@shared/types';
+import type { EpisodeState, ProviderInfo, VoiceOption } from '@shared/types';
 import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
 import { languageOptions, matchesVoice, voiceIdFromQuery, type GenderFilter } from '@shared/voiceFilter';
 import { api, useLive } from '../lib/api';
@@ -41,7 +41,6 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
 export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const [lines] = useLive(() => api.narration(episode.id), [episode.id], episode.id);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [settings, setSettings] = useState<Settings>();
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(true);
   const [voiceError, setVoiceError] = useState('');
@@ -58,8 +57,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
 
   const providerId = episode.voice?.provider ?? episode.providers.voice;
   const prov = providers.find((p) => p.id === providerId);
-  /** Paid voices (ElevenLabs) work only when credits are allowed in Settings. */
-  const usable = !!prov?.implemented && (prov.billing !== 'credits' || !!settings?.allowPaidProviders);
+  const usable = !!prov?.implemented;
   const st = episode.steps.voice.status;
   const list = lines ?? [];
 
@@ -91,7 +89,6 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
 
   useEffect(() => {
     api.providers().then((p) => setProviders(p.filter((x) => x.capability === 'voice')));
-    api.getSettings().then(setSettings);
   }, []);
   const loadVoices = (refresh = false) => {
     if (!refresh) setVoices([]);
@@ -216,12 +213,8 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
       <Card className="p-5">
         <SectionTitle
           title="Voz del narrador"
-          hint={
-            prov?.implemented && !usable
-              ? 'ElevenLabs consume créditos. Habilítalo en Ajustes → Proveedores y agrega tu clave de API.'
-              : 'Usa la misma voz en toda la serie. Escucha las muestras gratuitas y selecciona una.'
-          }
-          right={prov && billingTag(prov, !!settings?.allowPaidProviders)}
+          hint="Usa la misma voz en toda la serie. Escucha las muestras gratuitas y selecciona una."
+          right={prov && billingTag(prov)}
         />
 
         <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">

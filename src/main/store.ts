@@ -72,7 +72,6 @@ export function defaultSettings(): Settings {
     codex: { model: 'gpt-6.2-sol', effort: 'medium' },
     defaults: { brain: 'claude-cli', image: 'codex-cli', video: 'manual', voice: 'windows-sapi', music: 'none' },
     concurrency: { image: 2, clip: 2, voice: 2, render: 1, episodes: 3 },
-    allowPaidProviders: false,
     userName: '',
     storageDir: '',
     autoUpdate: true,
