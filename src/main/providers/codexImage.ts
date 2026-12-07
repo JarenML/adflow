@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runCli } from '../proc';
 import { loadSettings } from '../store';
-import type { CodexEffort, CodexModel } from '@shared/types';
+import type { CodexEffort, CodexModel, CostEntry } from '@shared/types';
 
 export interface ImageJob {
   cwd: string;
@@ -27,15 +27,61 @@ export interface ImageJob {
   signal?: AbortSignal;
 }
 
-/** The arguments of `codex exec`, with the model and effort chosen in AdFlow instead of ~/.codex/config.toml. */
+/**
+ * The arguments of `codex exec`, with the model and effort chosen in AdFlow instead of ~/.codex/config.toml.
+ * --json makes Codex print its events as JSONL, so AdFlow reads the tokens it really used.
+ */
 export function codexArgs(cwd: string, model: CodexModel, effort: CodexEffort, images: string[]): string[] {
-  const args = ['exec', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', model, '-c', `model_reasoning_effort=${effort}`, '-C', cwd];
+  const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-m', model, '-c', `model_reasoning_effort=${effort}`, '-C', cwd];
   for (const r of images) args.push('-i', r);
   args.push('-');
   return args;
 }
 
-export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; error?: string }> {
+/**
+ * The tokens of a `codex exec --json` run: the sum of its `turn.completed` usages. Codex counts the cached
+ * part inside input_tokens; here it goes apart, like Claude's (input = new tokens, cacheRead = cached).
+ * Undefined when Codex reported no usage (an older Codex, or it stopped before finishing a turn).
+ */
+export function codexTokens(stdout: string): CostEntry['tokens'] {
+  let found = false;
+  const t = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  for (const line of stdout.split('\n')) {
+    if (!line.includes('turn.completed')) continue;
+    try {
+      const ev = JSON.parse(line);
+      if (ev?.type !== 'turn.completed' || !ev.usage) continue;
+      const cached = n(ev.usage.cached_input_tokens);
+      t.input += Math.max(0, n(ev.usage.input_tokens) - cached);
+      t.cacheRead += cached;
+      t.cacheWrite += n(ev.usage.cache_write_input_tokens);
+      t.output += n(ev.usage.output_tokens);
+      found = true;
+    } catch {
+      /* not an event */
+    }
+  }
+  return found ? t : undefined;
+}
+
+/** Why a `codex exec --json` run failed: its last error event, else the end of stderr. */
+function codexError(stdout: string, stderr: string): string {
+  let msg = '';
+  for (const line of stdout.split('\n')) {
+    if (!line.includes('error') && !line.includes('turn.failed')) continue;
+    try {
+      const ev = JSON.parse(line);
+      const m = ev?.type === 'error' ? ev.message : ev?.type === 'turn.failed' ? ev.error?.message : undefined;
+      if (typeof m === 'string' && m.trim()) msg = m.trim();
+    } catch {
+      /* not an event */
+    }
+  }
+  return msg || stderr.trim().split('\n').slice(-4).join(' ');
+}
+
+export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; error?: string; tokens?: CostEntry['tokens'] }> {
   const target = path.join(job.cwd, job.file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const before = fs.existsSync(target) ? fs.statSync(target).mtimeMs : 0;
@@ -71,7 +117,8 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
     signal: job.signal,
   });
   const after = fs.existsSync(target) ? fs.statSync(target).mtimeMs : 0;
-  if (after > before) return { ok: true };
-  const tail = (res.stderr || res.stdout).trim().split('\n').slice(-4).join(' ');
-  return { ok: false, error: job.signal?.aborted ? 'Cancelado' : `Codex no guardó la imagen. ${tail}`.trim() };
+  const tokens = codexTokens(res.stdout);
+  if (after > before) return { ok: true, tokens };
+  const tail = codexError(res.stdout, res.stderr);
+  return { ok: false, tokens, error: job.signal?.aborted ? 'Cancelado' : `Codex no guardó la imagen. ${tail}`.trim() };
 }

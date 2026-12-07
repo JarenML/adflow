@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, BellDot, Clapperboard, Cpu, Film, ImageIcon, Library, Mic, Plus } from 'lucide-react';
 import type { EpisodeState, QueueSnapshot, TeamStatus } from '@shared/types';
 import { TEAM_STATUSES, TEAM_STATUS_LABEL, toTeamStatus } from '@shared/progress';
-import { api, useClaudeUsage, useLive, useQueue } from '../lib/api';
+import { api, useLive, useQueue } from '../lib/api';
 import { ClaudeCardLine } from '../components/ClaudeUsage';
 import { MiniTimeline } from '../components/Timeline';
 import { Button, cx, Empty, formatDate, TeamStatusPill } from '../components/ui';
@@ -59,7 +59,6 @@ function Lanes({ q }: { q?: QueueSnapshot }) {
 export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; onCreate: () => void }) {
   const [episodes] = useLive(() => api.episodes(), []);
   const q = useQueue();
-  const claudeUsage = useClaudeUsage();
   const [filter, setFilter] = useState<Filter>('all');
   // A job starts with the script: an episode still in its Preparación is Pendiente and lives in the
   // Biblioteca (Pendientes, with «Abrir»), not here.
@@ -139,7 +138,7 @@ export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; 
                   <p className="truncate text-[12px] text-faint">
                     {e.businessType}
                     <span className="ml-2">
-                      <ClaudeCardLine episode={e} usage={claudeUsage} />
+                      <ClaudeCardLine episode={e} />
                     </span>
                   </p>
                 </div>

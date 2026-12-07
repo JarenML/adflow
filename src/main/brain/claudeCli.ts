@@ -64,9 +64,25 @@ export function onBrainUsage(fn: UsageListener): void {
   usageListener = fn;
 }
 
-function tokensOf(u: Record<string, any> | undefined): CostEntry['tokens'] {
+/**
+ * The tokens of a whole run. `modelUsage` adds up every call of the session per model (subagents and
+ * the small helper model included), so it is preferred; `usage` is the fallback for versions without it.
+ */
+export function tokensOf(u: Record<string, any> | undefined, modelUsage?: Record<string, any>): CostEntry['tokens'] {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const models = modelUsage && typeof modelUsage === 'object' ? Object.values(modelUsage).filter((m) => m && typeof m === 'object') : [];
+  if (models.length) {
+    return models.reduce(
+      (t, m) => ({
+        input: t.input + n(m.inputTokens),
+        output: t.output + n(m.outputTokens),
+        cacheRead: t.cacheRead + n(m.cacheReadInputTokens),
+        cacheWrite: t.cacheWrite + n(m.cacheCreationInputTokens),
+      }),
+      { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    );
+  }
   if (!u) return undefined;
-  const n = (v: unknown) => (typeof v === 'number' ? v : 0);
   return { input: n(u.input_tokens), output: n(u.output_tokens), cacheRead: n(u.cache_read_input_tokens), cacheWrite: n(u.cache_creation_input_tokens) };
 }
 
@@ -171,7 +187,7 @@ export function runBrain(run: BrainRun): Promise<BrainResult> {
           text: ev.result ?? '',
           costUsd: ev.total_cost_usd,
           durationMs: ev.duration_ms,
-          tokens: tokensOf(ev.usage),
+          tokens: tokensOf(ev.usage, ev.modelUsage),
           model: Object.keys(ev.modelUsage ?? {}).join(', ') || undefined,
           error: ev.is_error ? String(ev.result ?? ev.subtype) : undefined,
         };

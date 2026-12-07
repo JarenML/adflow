@@ -133,7 +133,7 @@ export class Pipeline {
   constructor(private ev: PipelineEvents) {
     // Every Claude run made for an episode (steps, format fixes, clips, voices) lands in its costs.
     onBrainUsage((tag, res) => {
-      if (!tag || res.costUsd === undefined) return;
+      if (!tag || (!res.tokens && res.costUsd === undefined)) return;
       try {
         this.update(tag.episodeId, (x) =>
           x.costs.push({ at: now(), step: tag.step, provider: 'claude-cli', label: tag.label, usd: res.costUsd, tokens: res.tokens, model: res.model, durationMs: res.durationMs }),
@@ -773,7 +773,7 @@ export class Pipeline {
               return;
             }
             this.activity(id, 'publish', 'result', `Miniatura ${FORMAT_LABEL[format]} lista (${COVER_SIZE[format].w}×${COVER_SIZE[format].h})`);
-            this.update(id, (x) => x.costs.push({ at: now(), step: 'publish', provider: e.providers.image, label: `Miniatura ${FORMAT_LABEL[format]}` }));
+            this.update(id, (x) => x.costs.push({ at: now(), step: 'publish', provider: e.providers.image, label: `Miniatura ${FORMAT_LABEL[format]}`, tokens: res.tokens }));
           }),
         ),
       );
@@ -1067,7 +1067,8 @@ export class Pipeline {
           const res = await generateWithCodex({ cwd: e.dir, file: img.file, prompt: img.prompt, references: img.references, roblyReference: robly && mentionsRobly(img.prompt, img.description) ? robly : undefined, signal });
           this.setImageState(id, img.sceneId, res.ok ? { status: 'done' } : { status: 'error', error: res.error });
           this.activity(id, 'images', res.ok ? 'result' : 'error', res.ok ? `${img.sceneId} lista` : `${img.sceneId}: ${res.error}`);
-          if (res.ok) this.update(id, (x) => x.costs.push({ at: now(), step: 'images', provider: prov, label: `Imagen ${img.sceneId}` }));
+          // A failed image still used Codex: its tokens are recorded too.
+          if (res.ok || res.tokens) this.update(id, (x) => x.costs.push({ at: now(), step: 'images', provider: prov, label: `Imagen ${img.sceneId}${res.ok ? '' : ' (falló)'}`, tokens: res.tokens }));
         }),
       );
       waitFor.set(img.file, job);
@@ -1287,7 +1288,7 @@ export class Pipeline {
               await downloadClip(res.contentUrl, path.join(e.dir, c.file), signal);
               this.setClipState(id, c.sceneId, { status: 'done', flowUrl: res.flowUrl });
               this.update(id, (x) =>
-                x.costs.push({ at: now(), step: 'videos', provider: 'elevenlabs-mcp', label: `Clip ${c.sceneId}${res.credits ? ` · ${Math.round(res.credits)} créditos` : ''}` }),
+                x.costs.push({ at: now(), step: 'videos', provider: 'elevenlabs-mcp', label: `Clip ${c.sceneId}${res.credits ? ` · ${Math.round(res.credits)} créditos` : ''}`, credits: res.credits ? Math.round(res.credits) : undefined }),
               );
               this.activity(id, 'videos', 'result', `Clip ${c.sceneId} listo${res.credits ? ` (${Math.round(res.credits)} créditos)` : ''}`);
             } catch (err) {
@@ -1321,6 +1322,9 @@ export class Pipeline {
               onStatus: (s) => this.activity(id, 'videos', 'info', `${c.sceneId}: ${s}`),
             });
             this.setClipState(id, c.sceneId, { status: 'done' });
+            // The API does not return what a clip cost: AdFlow's estimate for the model and duration.
+            const est = Math.round(videoModel(cfg.model).creditsPerSecond * cfg.durationS);
+            this.update(id, (x) => x.costs.push({ at: now(), step: 'videos', provider: 'elevenlabs-video', label: `Clip ${c.sceneId} · ≈ ${est} créditos`, credits: est, estimated: true }));
             this.activity(id, 'videos', 'result', `Clip ${c.sceneId} listo`);
           } catch (err) {
             failed.push(c.sceneId);
@@ -1646,7 +1650,7 @@ export class Pipeline {
         const after = await elevenUsedCredits(key).catch(() => null);
         const real = before !== null && after !== null ? after - before : null;
         log(`Música lista: ${path.basename(file)}${real !== null ? ` · ElevenLabs registra ${real} créditos` : ''}`, 'result');
-        this.update(id, (x) => x.costs.push({ at: now(), step: 'render', provider: MUSIC_ELEVENLABS, label: `Música · ${real ?? credits} créditos`, credits: real ?? credits }));
+        this.update(id, (x) => x.costs.push({ at: now(), step: 'render', provider: MUSIC_ELEVENLABS, label: `Música · ${real ?? credits} créditos`, credits: real ?? credits, estimated: real === null }));
       });
       if (problem) return problem;
       toProject();
@@ -1844,7 +1848,7 @@ export class Pipeline {
         'result',
         `HeyGen: ${lines.length - failed} de ${lines.length} frases${spent !== null ? ` · créditos premium ${r.creditsBefore} → ${r.creditsAfter} (gastó ${spent})` : ''}.`,
       );
-      this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'heygen-voice', label: `Voz del narrador (HeyGen)${spent !== null ? ` · ${spent} créditos premium` : ''}` }));
+      this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'heygen-voice', label: `Voz del narrador (HeyGen)${spent !== null ? ` · ${spent} créditos premium` : ''}`, credits: spent ?? undefined }));
     });
     if (limitReached) {
       this.setStatus(id, 'voice', 'error', { error: `Se llegó al límite de ${limit} crédito(s) premium de HeyGen. Aumenta el límite para generar las frases restantes.` });
@@ -1907,7 +1911,7 @@ export class Pipeline {
       const after = key && before !== null ? await elevenUsedCredits(key).catch(() => null) : null;
       const real = before !== null && after !== null ? after - before : null;
       this.activity(id, 'voice', 'result', `Consumido en esta ejecución: ≈ ${spent.toLocaleString('es-PE')} créditos${real !== null ? ` (ElevenLabs registra ${real.toLocaleString('es-PE')})` : ''} de un límite de ${limit.toLocaleString('es-PE')}.`);
-      this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'elevenlabs', label: `Voz del narrador · ${real ?? spent} créditos` }));
+      this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'elevenlabs', label: `Voz del narrador · ${real ?? spent} créditos`, credits: real ?? spent, estimated: real === null }));
     }
     const missing = this.narration(id).filter(needsTake).length;
     if (stoppedAt) {
