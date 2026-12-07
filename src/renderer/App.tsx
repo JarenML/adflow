@@ -110,8 +110,8 @@ export default function App() {
         {route.view === 'episode' ? (
           <EpisodeView key={`${route.id}@${route.step ?? ''}`} id={route.id} initialStep={route.step} onBack={() => setRoute({ view: 'jobs' })} />
         ) : (
-          <div className="h-full overflow-y-auto">
-            <div className="drag h-10" />
+          <div className={route.view === 'library' ? 'flex h-full flex-col overflow-hidden' : 'h-full overflow-y-auto'}>
+            <div className="drag h-10 shrink-0" />
             {route.view === 'create' && <CreateView key={route.pick ?? ''} initialPick={route.pick} onOpen={open} onLibrary={() => setRoute({ view: 'library' })} onSettings={() => setRoute({ view: 'settings' })} />}
             {route.view === 'jobs' && <Dashboard onOpen={(id) => open(id)} onCreate={() => setRoute({ view: 'create' })} />}
             {route.view === 'library' && <LibraryView onOpen={(id) => open(id)} onCreate={(pick) => setRoute({ view: 'create', pick })} />}
