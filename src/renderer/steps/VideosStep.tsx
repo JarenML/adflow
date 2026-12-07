@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Eye, ImageIcon, Loader2, MessageSquare, RotateCcw, Upload, Volume2, VolumeX, Wand2 } from 'lucide-react';
-import type { ClipItem, EpisodeState, ProviderInfo, Settings, VideoClipConfig } from '@shared/types';
+import type { ClipItem, EpisodeState, ProviderInfo, VideoClipConfig } from '@shared/types';
 import { api, useLive } from '../lib/api';
 import type { ChatTarget } from '../components/BrainPanel';
 import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
@@ -24,7 +24,6 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
   const sceneOf = (sceneId: string): Scene | undefined => scriptData?.script?.escenas.find((x) => x.id === sceneId);
   const [viewing, setViewing] = useState<string>();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [settings, setSettings] = useState<Settings>();
   const saved = {
     ...DEFAULT_CFG,
     provider: episode.providers.video,
@@ -38,11 +37,10 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
   const st = episode.steps.videos.status;
   const list = clips ?? [];
   const prov = providers.find((p) => p.id === cfg.provider);
-  const canGenerate = !!prov?.implemented && prov.billing !== 'manual' && (prov.billing !== 'credits' || !!settings?.allowPaidProviders);
+  const canGenerate = !!prov?.implemented && prov.billing !== 'manual';
 
   useEffect(() => {
     api.providers().then((p) => setProviders(p.filter((x) => x.capability === 'video')));
-    api.getSettings().then(setSettings);
   }, []);
   const model = videoModel(cfg.model);
   const perClip = clipCredits(model.id);
@@ -63,12 +61,12 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
     <Card className="p-5">
       <SectionTitle
         title="1 · Modelo de los clips"
-        hint={prov?.billing === 'credits' && !settings?.allowPaidProviders ? 'Este proveedor consume créditos. Habilítalo en Ajustes → Proveedores para generar desde aquí.' : 'No se generará nada hasta que pulses Generar.'}
+        hint="No se generará nada hasta que pulses Generar."
         right={
           prov && (
             <div className="flex gap-1">
               {planTag(prov)}
-              {billingTag(prov, !!settings?.allowPaidProviders)}
+              {billingTag(prov)}
             </div>
           )
         }

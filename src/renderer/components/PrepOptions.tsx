@@ -12,13 +12,13 @@ export const CAPS: { id: Capability; label: string; icon: typeof Brain; hint: st
   { id: 'music', label: 'Música', icon: Music, hint: 'Pista sincronizada con la línea de tiempo' },
 ];
 
-export function billingTag(p: ProviderInfo, allowPaid: boolean) {
+export function billingTag(p: ProviderInfo) {
   if (p.billing === 'subscription') return <Tag tone="brand">Suscripción</Tag>;
   if (p.billing === 'free') return <Tag tone="ok">Gratis</Tag>;
   if (p.billing === 'manual') return <Tag>Manual</Tag>;
   return (
-    <Tag tone={p.implemented && allowPaid ? 'warn' : 'default'}>
-      {(!p.implemented || !allowPaid) && <Lock className="size-3" />} Créditos
+    <Tag tone={p.implemented ? 'warn' : 'default'}>
+      {!p.implemented && <Lock className="size-3" />} Créditos
     </Tag>
   );
 }
@@ -58,7 +58,6 @@ export function PrepOptions({
   settings?: Settings;
 }) {
   const accounts = settings?.claude.accounts ?? [];
-  const allowPaid = !!settings?.allowPaidProviders;
   return (
     <>
       <Card className="p-5">
@@ -95,7 +94,7 @@ export function PrepOptions({
                       options={opts.map((p) => ({
                         value: p.id,
                         label: providerLabel(p),
-                        disabled: !p.implemented || (p.billing === 'credits' && !allowPaid),
+                        disabled: !p.implemented,
                       }))}
                     />
                   )}
@@ -103,7 +102,7 @@ export function PrepOptions({
                 </div>
                 <div className="col-start-2 row-start-1 flex justify-end gap-1 @2xl:col-start-auto @2xl:row-start-auto @2xl:w-36">
                   {current && planTag(current)}
-                  {current && billingTag(current, allowPaid)}
+                  {current && billingTag(current)}
                 </div>
               </div>
             );

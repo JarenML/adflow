@@ -260,12 +260,6 @@ export function SettingsView() {
               <SectionTitle
                 title="Proveedores por defecto"
                 hint="Se aplican a los episodios nuevos. Puedes cambiarlos en la Preparación de cada episodio."
-                right={
-                  <label className="no-drag flex items-center gap-2 text-[12.5px] text-mute">
-                    <input type="checkbox" className="size-4 accent-[#7c5cff]" checked={s.allowPaidProviders} onChange={(e) => save({ ...s, allowPaidProviders: e.target.checked })} />
-                    Permitir proveedores que consumen créditos
-                  </label>
-                }
               />
               <div className="space-y-2">
                 {(Object.keys(CAP_LABEL) as Capability[]).map((cap) => (
@@ -399,7 +393,7 @@ export function SettingsView() {
                         <div className="flex gap-1">
                           <Tag>{CAP_LABEL[p.capability]}</Tag>
                           {planTag(p)}
-                          {billingTag(p, s.allowPaidProviders)}
+                          {billingTag(p)}
                         </div>
                       </div>
                       <p className="mt-1 text-[11.5px] text-faint">{p.description}</p>
