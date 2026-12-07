@@ -83,8 +83,14 @@ export interface CostEntry {
   label: string;
   /** USD equivalent reported by Claude Code (covered by the subscription), or provider credits. */
   usd?: number;
+  /** Provider credits (ElevenLabs, HeyGen premium…), as the provider reported them unless `estimated`. */
   credits?: number;
-  /** Claude Code runs: tokens, model and time, as Claude Code reports them. */
+  /** The credits are AdFlow's estimate (the provider gave no reading). */
+  estimated?: boolean;
+  /**
+   * Tokens of a Claude Code or Codex run, as each CLI reports them: input = new input tokens, cacheRead =
+   * input served from the prompt cache, cacheWrite = input written to it, output = output (reasoning included).
+   */
   tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   model?: string;
   durationMs?: number;

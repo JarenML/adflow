@@ -1,63 +1,25 @@
-// How much of Claude an episode used, and the account's usage limits.
-// Costs are the USD equivalent Claude Code reports (covered by the subscription, not charged);
-// the % of the 5-hour limit is an estimate learned from AdFlow's own runs (see main/brain/claudeLimits.ts).
-import { useState } from 'react';
-import { Gauge, RefreshCw } from 'lucide-react';
+// What an episode used per step and provider (tokens for Claude and Codex, credits for ElevenLabs and
+// HeyGen; no money: the subscriptions are not billed per call), and the accounts' usage limits.
+import { useState, type ReactNode } from 'react';
+import { Clapperboard, Gauge, ImageIcon, Info, Mic, RefreshCw, Sparkles } from 'lucide-react';
 import type { ClaudeUsage, CodexUsage, LimitWindow } from '@shared/api';
-import type { CostEntry, EpisodeState, StepId } from '@shared/types';
-import { STEPS } from '@shared/types';
+import type { EpisodeState } from '@shared/types';
+import { episodeUsage, freshTokens, type UsageProvider, type UsageRow } from '@shared/usage';
 import { api } from '../lib/api';
-import { cx } from './ui';
+import { cx, Modal } from './ui';
 
-export interface ClaudeTotals {
-  runs: number;
-  usd: number;
-  tokens: number | null;
-  durationMs: number | null;
-}
-
-const isClaude = (c: CostEntry) => c.provider === 'claude-cli' && typeof c.usd === 'number';
-
-function totals(entries: CostEntry[]): ClaudeTotals {
-  const withTokens = entries.filter((c) => c.tokens);
-  const withTime = entries.filter((c) => c.durationMs);
-  return {
-    runs: entries.length,
-    usd: entries.reduce((a, c) => a + (c.usd ?? 0), 0),
-    tokens: withTokens.length ? withTokens.reduce((a, c) => a + c.tokens!.input + c.tokens!.output + c.tokens!.cacheRead + c.tokens!.cacheWrite, 0) : null,
-    durationMs: withTime.length ? withTime.reduce((a, c) => a + (c.durationMs ?? 0), 0) : null,
-  };
-}
-
-export function episodeClaude(e: EpisodeState): { total: ClaudeTotals; bySteps: { step: StepId; label: string; t: ClaudeTotals }[] } {
-  const claude = e.costs.filter(isClaude);
-  return {
-    total: totals(claude),
-    bySteps: STEPS.map((s) => ({ step: s.id, label: s.label, t: totals(claude.filter((c) => c.step === s.id)) })).filter((r) => r.t.runs > 0),
-  };
-}
-
-const usd = (n: number) => `USD ${n.toFixed(2)}`;
-const pct = (n: number) => (n < 1 ? '< 1 %' : `${Math.round(n)} %`);
-const tokens = (n: number | null) => (n === null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n));
-const minutes = (ms: number | null) => (ms === null ? '—' : ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
+const num = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e4 ? `${Math.round(n / 1e3)} k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} k` : String(Math.round(n)));
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const day = (ms: number) => new Date(ms).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
 
-/** «≈ 18 % del límite de 5 h», once AdFlow has learned the conversion for this account. */
-export function estimatePct(usdAmount: number, u?: ClaudeUsage): number | null {
-  return u?.pctPerUsd ? usdAmount * u.pctPerUsd : null;
-}
-
-/** One line for an episode card: «Claude ≈ 18 % de 5 h · USD 10.39». */
-export function ClaudeCardLine({ episode, usage }: { episode: EpisodeState; usage?: ClaudeUsage }) {
-  const { total } = episodeClaude(episode);
-  if (!total.runs) return null;
-  const est = estimatePct(total.usd, usage);
+/** One line for an episode card: «Claude 1.2 M · Codex 85 k tokens». */
+export function ClaudeCardLine({ episode }: { episode: EpisodeState }) {
+  const { totals } = episodeUsage(episode);
+  const parts = totals.filter((r) => r.t.tokens).map((r) => `${r.name} ${num(freshTokens(r.t.tokens))}`);
+  if (!parts.length) return null;
   return (
-    <span className="text-[11px] text-faint" title="Uso de Claude en este episodio (equivalente en USD; incluido en tu suscripción)">
-      Claude {est !== null && <>≈ {pct(est)} de 5 h · </>}
-      {usd(total.usd)}
+    <span className="text-[11px] text-faint" title="Tokens nuevos usados en este episodio (entrada + salida, sin lecturas de caché)">
+      {parts.join(' · ')} tokens
     </span>
   );
 }
@@ -164,61 +126,214 @@ export function CodexBars({ usage, refreshing, error, onRefresh }: { usage?: Cod
   );
 }
 
-/** Header chip of an episode with the Claude usage per step. */
-export function EpisodeClaudeUsage({ episode, usage }: { episode: EpisodeState; usage?: ClaudeUsage }) {
-  const [open, setOpen] = useState(false);
-  const { total, bySteps } = episodeClaude(episode);
-  if (!total.runs) return null;
-  const est = estimatePct(total.usd, usage);
+/** How each provider is shown: its color, icon and the unit it counts in. */
+const LOOK: Record<UsageProvider, { color: string; icon: ReactNode; unit: 'tokens' | 'credits'; creditName?: string }> = {
+  claude: { color: '#d97757', icon: <Sparkles className="size-4" />, unit: 'tokens' },
+  codex: { color: '#34d399', icon: <ImageIcon className="size-4" />, unit: 'tokens' },
+  elevenlabs: { color: '#a48bff', icon: <Clapperboard className="size-4" />, unit: 'credits', creditName: 'créditos' },
+  heygen: { color: '#22d3ee', icon: <Mic className="size-4" />, unit: 'credits', creditName: 'créditos premium' },
+  other: { color: '#8b91a1', icon: <Gauge className="size-4" />, unit: 'credits', creditName: 'créditos' },
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What one use is, in words: «3 sesiones», «5 imágenes», «1 clip». */
+function uses(p: UsageProvider, step: string | undefined, n: number): string {
+  if (p === 'claude') return plural(n, 'sesión', 'sesiones');
+  if (p === 'codex') return step === 'publish' ? plural(n, 'miniatura', 'miniaturas') : plural(n, 'imagen', 'imágenes');
+  if (step === 'videos') return plural(n, 'clip', 'clips');
+  if (step === 'render') return plural(n, 'pista de música', 'pistas de música');
+  if (step === 'voice') return plural(n, 'generación de voz', 'generaciones de voz');
+  return plural(n, 'uso', 'usos');
+}
+
+/** A provider's uses over the episode, by kind: «5 imágenes · 2 miniaturas», «1 clip». */
+function usesOverall(p: UsageProvider, bySteps: { step: string; rows: UsageRow[] }[]): string {
+  const kinds = new Map<string, { step: string; n: number }>();
+  for (const st of bySteps) {
+    const r = st.rows.find((x) => x.provider === p);
+    if (!r) continue;
+    const kind = uses(p, st.step, 2); // the plural names the kind
+    const k = kinds.get(kind);
+    if (k) k.n += r.t.calls;
+    else kinds.set(kind, { step: st.step, n: r.t.calls });
+  }
+  return [...kinds.values()].map((k) => uses(p, k.step, k.n)).join(' · ');
+}
+
+/** The main figure of a row: new tokens, or credits. Null when nothing was recorded. */
+const amount = (r: UsageRow) => (LOOK[r.provider].unit === 'tokens' ? (r.t.tokens ? freshTokens(r.t.tokens) : null) : r.t.credits);
+
+function Figure({ r, big }: { r: UsageRow; big?: boolean }) {
+  const look = LOOK[r.provider];
+  const v = amount(r);
+  if (v === null)
+    return (
+      <span className={cx('text-faint', big ? 'block text-[15px]' : 'text-[12.5px]')} title="Estas ejecuciones se hicieron antes de que AdFlow registrara tokens">
+        Sin registro
+        <span className={cx('text-[11px]', big ? 'block' : 'ml-1')}>{big ? 'Ejecuciones de una versión anterior' : '· versión anterior'}</span>
+      </span>
+    );
   return (
-    <div className="no-drag relative">
+    <span className={cx(big ? 'block' : 'whitespace-nowrap')}>
+      <span className={cx('font-semibold tabular-nums text-ink', big ? 'block text-[26px] leading-tight' : 'text-[14px]')}>
+        {look.unit === 'credits' && r.t.estimated ? '≈ ' : ''}
+        {look.unit === 'tokens' ? num(v) : Math.round(v).toLocaleString('es-PE')}
+      </span>
+      <span className={cx('text-mute', big ? 'block text-[12px]' : 'ml-1 text-[11.5px]')}>{look.unit === 'tokens' ? 'tokens nuevos' : look.creditName}</span>
+    </span>
+  );
+}
+
+function Chip({ label, value, tone }: { label: string; value: string; tone?: 'warn' }) {
+  return (
+    <span
+      className={cx(
+        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] tabular-nums',
+        tone === 'warn' ? 'border-warn/30 bg-warn/10 text-warn' : 'border-line-2 bg-white/[0.03] text-mute',
+      )}
+    >
+      {label && <span className={tone === 'warn' ? '' : 'text-faint'}>{label}</span>}
+      {value}
+    </span>
+  );
+}
+
+/** The breakdown under a figure, as small chips: input, output, cache, records missing, estimates. */
+function Detail({ r, align = 'start' }: { r: UsageRow; align?: 'start' | 'end' }) {
+  const tk = r.t.tokens;
+  const missing = LOOK[r.provider].unit === 'tokens' && tk && r.t.withTokens < r.t.calls ? r.t.calls - r.t.withTokens : 0;
+  if (!tk && !r.t.estimated) return null;
+  return (
+    <div className={cx('mt-1.5 flex flex-wrap gap-1', align === 'end' && 'justify-end')}>
+      {tk && <Chip label="Entrada" value={num(tk.input + tk.cacheWrite)} />}
+      {tk && <Chip label="Salida" value={num(tk.output)} />}
+      {tk && tk.cacheRead > 0 && <Chip label="Caché" value={num(tk.cacheRead)} />}
+      {missing > 0 && <Chip label="" value={`${missing} de ${r.t.calls} sin registro`} tone="warn" />}
+      {r.t.estimated && <Chip label="" value="estimado por AdFlow" tone="warn" />}
+    </div>
+  );
+}
+
+function ProviderDot({ p }: { p: UsageProvider }) {
+  return (
+    <span className="grid size-7 shrink-0 place-items-center rounded-lg" style={{ color: LOOK[p].color, background: `${LOOK[p].color}1f` }}>
+      {LOOK[p].icon}
+    </span>
+  );
+}
+
+/** Header button of an episode; opens what it used, per provider and per step. */
+export function EpisodeClaudeUsage({ episode }: { episode: EpisodeState }) {
+  const [open, setOpen] = useState(false);
+  const { bySteps, totals } = episodeUsage(episode);
+  if (!totals.length) return null;
+  const fresh = totals.reduce((a, r) => a + freshTokens(r.t.tokens), 0);
+  const missing = totals.some((r) => LOOK[r.provider].unit === 'tokens' && r.t.withTokens < r.t.calls);
+  const totalOf = (p: UsageProvider) => {
+    const r = totals.find((x) => x.provider === p);
+    return r ? amount(r) : null;
+  };
+
+  return (
+    <>
       <button
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] text-mute transition-colors hover:border-line-2 hover:text-ink"
-        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="no-drag flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] text-mute transition-colors hover:border-line-2 hover:text-ink"
+        title="Ver el uso de este episodio"
       >
         <Gauge className="size-3.5" />
-        Claude {est !== null ? `≈ ${pct(est)} de 5 h` : usd(total.usd)}
+        {fresh > 0 ? `${num(fresh)} tokens` : 'Uso del episodio'}
       </button>
       {open && (
-        <>
-          <button className="fixed inset-0 z-20 cursor-default" aria-label="Cerrar" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full z-30 mt-2 w-[480px] rounded-xl border border-line-2 bg-panel p-4 shadow-2xl">
-            <p className="text-[13px] font-semibold text-ink">Uso de Claude en este episodio</p>
-            <table className="mt-3 w-full text-[12px]">
-              <thead>
-                <tr className="text-left text-[11px] text-faint">
-                  <th className="pb-1.5 font-medium">Paso</th>
-                  <th className="pb-1.5 text-right font-medium">Sesiones</th>
-                  <th className="pb-1.5 text-right font-medium">Tokens</th>
-                  <th className="pb-1.5 text-right font-medium">Tiempo</th>
-                  <th className="pb-1.5 text-right font-medium">USD equiv.</th>
-                  {usage?.pctPerUsd && <th className="pb-1.5 text-right font-medium">≈ 5 h</th>}
-                </tr>
-              </thead>
-              <tbody className="font-mono text-ink">
-                {[...bySteps, { step: 'total', label: 'Total', t: total }].map((r) => (
-                  <tr key={r.step} className={cx('border-t border-line', r.step === 'total' && 'font-semibold')}>
-                    <td className="py-1.5 font-sans">{r.label}</td>
-                    <td className="py-1.5 text-right">{r.t.runs}</td>
-                    <td className="py-1.5 text-right">{tokens(r.t.tokens)}</td>
-                    <td className="py-1.5 text-right">{minutes(r.t.durationMs)}</td>
-                    <td className="py-1.5 text-right">{r.t.usd.toFixed(2)}</td>
-                    {usage?.pctPerUsd && <td className="py-1.5 text-right">{pct(r.t.usd * usage.pctPerUsd)}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-3 text-[11px] leading-relaxed text-mute">
-              USD equivalentes: lo que costaría por la API. Con tu suscripción no se cobra; sirve para comparar.{' '}
-              {usage?.pctPerUsd
-                ? `El % del límite de 5 h es una estimación basada en ${usage.samples} sesiones de esta cuenta.`
-                : 'El % del límite de 5 h estará disponible tras algunas sesiones.'}{' '}
-              Tokens y tiempo registrados desde la versión 0.1.4.
-            </p>
+        <Modal
+          title="Uso del episodio"
+          subtitle="Cuánto usó cada paso, en la unidad que cuenta cada proveedor: tokens en Claude y Codex, créditos en ElevenLabs y HeyGen."
+          icon={<Gauge className="size-4" />}
+          onClose={() => setOpen(false)}
+          maxWidth={900}
+        >
+          {/* 1. One card per provider: the whole episode at a glance. */}
+          <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(totals.length, 4)}, minmax(0, 1fr))` }}>
+            {totals.map((r) => (
+              <div key={r.provider} className="rounded-xl border border-line bg-panel-2 p-3.5">
+                <div className="flex items-center gap-2">
+                  <ProviderDot p={r.provider} />
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-ink">{r.name}</p>
+                    <p className="text-[11px] text-faint">{usesOverall(r.provider, bySteps)}</p>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <Figure r={r} big />
+                  <Detail r={r} />
+                </div>
+              </div>
+            ))}
           </div>
-        </>
+
+          {/* 2. Every step, with the share of each provider's total it took. */}
+          <h4 className="mt-6 text-[13px] font-semibold text-ink">Por paso</h4>
+          <p className="mt-0.5 text-[12px] text-mute">La barra muestra qué parte del total de cada proveedor se fue en ese paso.</p>
+          <div className="mt-3 space-y-2.5">
+            {bySteps.map((s) => (
+              <div key={s.step} className="rounded-xl border border-line px-4 py-3">
+                <p className="text-[13px] font-semibold text-ink">{s.label}</p>
+                <div className="mt-2 space-y-2.5">
+                  {s.rows.map((r) => {
+                    const v = amount(r);
+                    const all = totalOf(r.provider);
+                    const share = v !== null && all ? Math.round((v / all) * 100) : null;
+                    return (
+                      <div key={r.provider} className="grid items-center gap-3" style={{ gridTemplateColumns: '150px minmax(0, 1fr) 250px' }}>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <ProviderDot p={r.provider} />
+                          <div className="min-w-0">
+                            <p className="truncate text-[12.5px] text-ink">{r.name}</p>
+                            <p className="truncate text-[11px] text-faint">{uses(r.provider, s.step, r.t.calls)}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-line">
+                            {share !== null && <div className="h-full rounded-full" style={{ width: `${Math.max(2, share)}%`, background: LOOK[r.provider].color }} />}
+                          </div>
+                          <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-mute">{share !== null ? `${share} %` : '—'}</span>
+                        </div>
+                        <div className="min-w-0 text-right">
+                          <Figure r={r} />
+                          <Detail r={r} align="end" />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 3. How to read it. */}
+          <div className="mt-6 grid gap-3 rounded-xl bg-panel-2 p-4 text-[12px] leading-relaxed text-mute sm:grid-cols-3">
+            <div>
+              <p className="font-semibold text-ink">Tokens nuevos</p>
+              <p>Lo que Claude o Codex leyeron y escribieron por primera vez (entrada + salida, razonamiento incluido). Es lo que más pesa en tu límite de uso.</p>
+            </div>
+            <div>
+              <p className="font-semibold text-ink">Reutilizados de caché</p>
+              <p>Texto que ya habían leído antes en la misma sesión (instrucciones, guion). Se cuentan aparte porque pesan mucho menos en el límite.</p>
+            </div>
+            <div>
+              <p className="font-semibold text-ink">Créditos</p>
+              <p>Los que descuentan ElevenLabs y HeyGen (créditos premium) de tu plan. «≈» marca una estimación de AdFlow cuando el proveedor no informó el gasto.</p>
+            </div>
+          </div>
+          {missing && (
+            <p className="mt-3 flex items-start gap-1.5 text-[11.5px] text-faint">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              Algunas ejecuciones se hicieron antes de que AdFlow registrara tokens («sin registro»): el uso real de este episodio es mayor que el que se ve.
+            </p>
+          )}
+        </Modal>
       )}
-    </div>
+    </>
   );
 }
