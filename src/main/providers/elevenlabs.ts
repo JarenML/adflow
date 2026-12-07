@@ -61,6 +61,14 @@ export async function elevenMusic(key: string, plan: unknown, outFile: string, s
  * Credits the account has used this period (character_count of the subscription), or null when the
  * key may not read it. Read before and after a run to log what it really spent.
  */
+/** The plan's credits: used and total this period, and when they reset (free to read). */
+export async function elevenSubscription(key: string): Promise<{ tier?: string; used: number; limit: number; resetsAt?: number }> {
+  const res = await fetch(`${API}/v1/user/subscription`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(res.status === 401 ? 'La clave de API no es válida.' : `ElevenLabs respondió ${res.status}.`);
+  const s = (await res.json()) as { tier?: string; character_count?: number; character_limit?: number; next_character_count_reset_unix?: number };
+  return { tier: s.tier, used: s.character_count ?? 0, limit: s.character_limit ?? 0, resetsAt: s.next_character_count_reset_unix ? s.next_character_count_reset_unix * 1000 : undefined };
+}
+
 export async function elevenUsedCredits(key: string): Promise<number | null> {
   try {
     const res = await fetch(`${API}/v1/user/subscription`, { headers: { 'xi-api-key': key }, signal: AbortSignal.timeout(15_000) });

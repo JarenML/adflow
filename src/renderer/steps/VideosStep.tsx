@@ -221,7 +221,8 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
           title={`2 · Clips del guion (${n})`}
           hint={canGenerate ? 'Escenas que el guion eligió como clip.' : 'Escenas que el guion eligió como clip. Genéralas con tu herramienta usando el prompt de cada una y súbelas aquí.'}
         />
-        <div className="flex flex-wrap gap-3">
+        {/* Fewer clips, bigger cards; auto-fill keeps empty tracks so a lone clip doesn't stretch. */}
+        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${n <= 2 ? 240 : n <= 4 ? 210 : n <= 8 ? 180 : 160}px), 1fr))` }}>
           {items.map((c) => (
             <ClipCard
               key={c.sceneId}
@@ -285,7 +286,7 @@ function ClipCard({
 }) {
   const working = c.status === 'working';
   return (
-    <div className="group w-[150px] shrink-0 overflow-hidden rounded-xl border border-line bg-panel-2/40">
+    <div className="group min-w-0 overflow-hidden rounded-xl border border-line bg-panel-2/40">
       <div className="relative aspect-[9/16] w-full bg-[#0a0c11]">
         {c.url && !working ? (
           <video src={c.url} poster={c.imageUrl} className="absolute inset-0 size-full object-cover" controls loop />
@@ -308,7 +309,7 @@ function ClipCard({
           <span title={c.audio ? 'Con diálogo' : 'Sin audio'} className="rounded-md bg-black/60 p-1 text-white/80">
             {c.audio ? <Volume2 className="size-3" /> : <VolumeX className="size-3" />}
           </span>
-          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{c.durationS} s</span>
+          <span className="whitespace-nowrap rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{c.durationS} s</span>
           <span className="ml-auto">
             {c.status === 'done' && <Tag tone="ok">Listo</Tag>}
             {c.status === 'error' && <Tag tone="bad">Error</Tag>}

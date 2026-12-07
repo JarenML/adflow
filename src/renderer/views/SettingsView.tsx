@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, FileText, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
 import { CODEX_EFFORTS, CODEX_MODELS, MAX_RENDERS } from '@shared/types';
 import type { Capability, CodexEffort, CodexModel, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
 
@@ -9,9 +9,10 @@ const CODEX_EFFORT_LABEL: Record<CodexEffort, string> = { medium: 'Medio', high:
 import type { CodexUsage } from '@shared/api';
 import { api, useClaudeUsage, useCodexUsage } from '../lib/api';
 import { CodexBars, LimitBars } from '../components/ClaudeUsage';
-import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
+import { Button, Card, cx, Field, inputCls, Modal, SectionTitle, Select, Tag } from '../components/ui';
 import { billingTag, planTag, providerLabel } from '../steps/PrepStep';
 import { AboutTab } from './AboutTab';
+import { looksLikeMarkdown, Markdown } from '../components/Markdown';
 
 type Tab = 'playbook' | 'providers' | 'queue' | 'diagnostics' | 'about';
 const TABS: Tab[] = ['playbook', 'providers', 'queue', 'diagnostics', 'about'];
@@ -49,7 +50,8 @@ export function SettingsView() {
   const [secrets, setSecrets] = useState<Record<string, boolean>>({});
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [diag, setDiag] = useState<DiagnosticItem[]>();
-  const [sections, setSections] = useState<{ id: string; title: string; found: boolean }[]>([]);
+  const [sections, setSections] = useState<{ id: string; title: string; found: boolean; text?: string }[]>([]);
+  const [openSection, setOpenSection] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [cfgOrigin, setCfgOrigin] = useState<{ origin: string; error?: string }>();
   const [teamUrl, setTeamUrl] = useState('');
@@ -103,11 +105,11 @@ export function SettingsView() {
   ];
 
   return (
-    <div className="flex h-[calc(100%-2.5rem)] flex-col">
-      <div className="drag mx-auto w-full max-w-[1000px] shrink-0 px-8 pt-3">
-      <div className="flex items-end justify-between gap-6 border-b border-line">
+    <div className="@container flex h-[calc(100%-2.5rem)] flex-col">
+      <div className="drag shrink-0 px-4 pt-3 @min-[64rem]:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 border-b border-line">
         <h1 className="shrink-0 pb-2.5 text-2xl font-semibold tracking-tight">Ajustes</h1>
-      <nav className="flex min-w-0 gap-0.5">
+      <nav className="flex min-w-0 flex-wrap gap-0.5">
         {tabs.map(([id, label, Icon]) => (
           <button
             key={id}
@@ -138,14 +140,14 @@ export function SettingsView() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[1000px] space-y-5 px-8 pb-8 pt-6">
+      <div className="space-y-5 px-4 pb-8 pt-6 @min-[64rem]:px-8">
         {tab === 'playbook' && (
-          <>
-            <Card className="p-5">
+          <div className="grid gap-5 @min-[84rem]:grid-cols-2">
+            <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
               <SectionTitle title="Conexión con «Producción de redes»" hint="Sincroniza los episodios y el playbook con el panel de administración, y reporta el avance de cada episodio." />
               <div className="rounded-xl border border-line bg-panel-2/30 p-4">
                 <p className="text-[12px] text-faint">Genera tu token en el panel de administración, en Producción de redes → Conectar AdFlow. Se almacena cifrado en esta computadora.</p>
-                <div className="mt-3 grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+                <div className="mt-3 grid items-end gap-3 @min-[42rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                   <Field label="Dirección del panel de administración">
                     <input className={inputCls} placeholder="https://robles.ai" value={teamUrl} onChange={(e) => setTeamUrl(e.target.value)} />
                   </Field>
@@ -206,8 +208,8 @@ export function SettingsView() {
             </Card>
             <Card className="p-5">
               <SectionTitle title="Almacenamiento de episodios" hint="Cada episodio se guarda en una carpeta con su guion, imágenes, clips y audio. Puedes ubicarla en otro disco si necesitas más espacio." />
-              <div className="flex items-center gap-2">
-                <input className={cx(inputCls, 'font-mono text-[12px]')} value={storage} readOnly />
+              <div className="flex flex-wrap items-center gap-2">
+                <input className={cx(inputCls, 'min-w-0 flex-[1_1_12rem] font-mono text-[12px]')} value={storage} readOnly />
                 <Button icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(storage)}>
                   Abrir
                 </Button>
@@ -228,7 +230,7 @@ export function SettingsView() {
               </div>
               <p className="mt-2 text-[11.5px] text-faint">El cambio solo afecta a los episodios nuevos. El guion aprobado también se guarda en el panel de administración.</p>
             </Card>
-            <Card className="p-5">
+            <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
               <SectionTitle
                 title="Secciones del prompt maestro"
                 hint="Cada paso recibe solo las secciones que necesita, además de las reglas generales."
@@ -241,22 +243,38 @@ export function SettingsView() {
                 }
               />
               {cfgOrigin?.error && <p className="mb-3 text-[11.5px] text-bad">{cfgOrigin.error}</p>}
-              <div className="grid grid-cols-3 gap-1.5">
+              <p className="mb-3 text-[12px] text-faint">
+                {sections.filter((x) => x.found).length} de {sections.length} secciones encontradas. Haz clic en una para leer su contenido.
+              </p>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
                 {sections.map((sec) => (
-                  <div key={sec.id} className="flex items-center gap-2 rounded-lg border border-line bg-panel-2/30 px-2.5 py-1.5 text-[12px]">
-                    {sec.found ? <CheckCircle2 className="size-3.5 text-ok" /> : <CircleAlert className="size-3.5 text-bad" />}
-                    <span className="font-mono text-mute">§{sec.id}</span>
-                    <span className="truncate text-faint">{sec.title || (sec.found ? '' : 'no encontrada')}</span>
-                  </div>
+                  <button
+                    key={sec.id}
+                    type="button"
+                    disabled={!sec.found}
+                    onClick={() => setOpenSection(sec.id)}
+                    className={cx(
+                      'no-drag group flex min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors',
+                      sec.found ? 'border-line bg-panel-2/30 hover:border-brand/40 hover:bg-panel-2/70' : 'cursor-not-allowed border-bad/30 bg-bad/5',
+                    )}
+                  >
+                    {sec.found ? <CheckCircle2 className="size-4 shrink-0 text-ok" /> : <CircleAlert className="size-4 shrink-0 text-bad" />}
+                    <span className="shrink-0 whitespace-nowrap rounded-md bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">{sectionId(sec.id)}</span>
+                    <span className={cx('min-w-0 flex-1 truncate text-[12.5px]', sec.found ? 'text-ink' : 'text-bad')} title={sectionTitle(sec.title)}>
+                      {sec.found ? sectionTitle(sec.title) || 'Sin título' : 'No encontrada en el prompt maestro'}
+                    </span>
+                    {sec.found && <ChevronRight className="size-4 shrink-0 text-faint transition-colors group-hover:text-ink" />}
+                  </button>
                 ))}
               </div>
+              {openSection && <SectionsModal sections={sections.filter((x) => x.found)} current={openSection} onPick={setOpenSection} onClose={() => setOpenSection(null)} />}
             </Card>
-          </>
+          </div>
         )}
 
         {tab === 'providers' && (
-          <>
-            <Card className="p-5">
+          <div className="grid items-start gap-5 @min-[84rem]:grid-cols-2">
+            <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
               <SectionTitle
                 title="Proveedores por defecto"
                 hint="Se aplican a los episodios nuevos. Puedes cambiarlos en la Preparación de cada episodio."
@@ -391,10 +409,10 @@ export function SettingsView() {
                 <ChevronDown className={cx('size-4 shrink-0 text-mute transition-transform', showAvailable && 'rotate-180')} />
               </button>
               {showAvailable && (
-                <div className="mt-4 grid grid-cols-2 gap-2">
+                <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] gap-2">
                   {providers.map((p) => (
                     <div key={p.id} className="rounded-xl border border-line bg-panel-2/30 px-3.5 py-3">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[13px] font-semibold">{p.name}</p>
                         <div className="flex gap-1">
                           <Tag>{CAP_LABEL[p.capability]}</Tag>
@@ -420,7 +438,7 @@ export function SettingsView() {
               </div>
             </Card>
             {showAccounts && <AccountsModal s={s} save={save} onClose={() => setShowAccounts(false)} />}
-          </>
+          </div>
         )}
 
         {tab === 'queue' && (
@@ -438,7 +456,7 @@ export function SettingsView() {
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 gap-4 @min-[48rem]:grid-cols-5">
               <Field label="Guion" hint="1 por episodio">
                 <Select value="1" onChange={() => {}} options={[{ value: '1', label: '1' }]} disabled />
               </Field>
@@ -489,7 +507,7 @@ export function SettingsView() {
                 </Button>
               }
             />
-            <div className="space-y-2">
+            <div className="grid items-start gap-2 @min-[84rem]:grid-cols-2">
               {!diag && [0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-14 rounded-xl" />)}
               {diag?.map((d) => (
                 <DiagnosticRow key={d.id} d={d} onInstalled={() => api.diagnostics().then(setDiag)} />
@@ -498,7 +516,11 @@ export function SettingsView() {
           </Card>
         )}
 
-        {tab === 'about' && <AboutTab settings={s} save={save} />}
+        {tab === 'about' && (
+          <div className="grid items-start gap-5 @min-[84rem]:grid-cols-2">
+            <AboutTab settings={s} save={save} />
+          </div>
+        )}
       </div>
       </div>
     </div>
@@ -547,7 +569,7 @@ function DiagnosticRow({ d, onInstalled }: { d: DiagnosticItem; onInstalled: () 
         )}
       </div>
       {state.output && !state.busy && (
-        <div className={cx('selectable mt-2 whitespace-pre-wrap rounded-lg px-3 py-2 font-mono text-[11px]', state.ok ? 'bg-ok/5 text-ok' : 'bg-bad/5 text-bad')}>
+        <div className={cx('selectable mt-2 whitespace-pre-wrap wrap-anywhere rounded-lg px-3 py-2 font-mono text-[11px]', state.ok ? 'bg-ok/5 text-ok' : 'bg-bad/5 text-bad')}>
           {state.ok ? 'Instalado. ' : 'No se pudo instalar. '}
           {state.output}
           {state.ok && ['node', 'python', 'ffmpeg'].includes(d.id) && '\nSi sigue apareciendo como faltante, cierra y abre AdFlow para que lo encuentre.'}
@@ -558,6 +580,54 @@ function DiagnosticRow({ d, onInstalled }: { d: DiagnosticItem; onInstalled: () 
 }
 
 /** Adding, renaming and removing Claude accounts: rarely touched, so it lives behind "Gestionar". */
+/** «paso1» → «Paso 1», «intro» → «Intro», «1-B» stays: the § of the master prompt reads as a stray symbol. */
+function sectionId(id: string): string {
+  const paso = /^paso(\d+)$/i.exec(id);
+  if (paso) return `Paso ${paso[1]}`;
+  return id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+/** Titles written (mostly) in capitals read better in sentence case. */
+function sectionTitle(t: string): string {
+  const letters = t.replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü]/g, '');
+  const upper = letters.replace(/[^A-ZÁÉÍÓÚÑÜ]/g, '').length;
+  if (!letters || upper / letters.length < 0.7) return t;
+  const lower = t.toLocaleLowerCase('es');
+  return lower.charAt(0).toLocaleUpperCase('es') + lower.slice(1);
+}
+
+/** Reads one section of the master prompt, with the others listed on the side to jump between them. */
+function SectionsModal({ sections, current, onPick, onClose }: { sections: { id: string; title: string; text?: string }[]; current: string; onPick: (id: string) => void; onClose: () => void }) {
+  const sec = sections.find((x) => x.id === current) ?? sections[0];
+  return (
+    <Modal title={`${sectionId(sec.id)} · ${sectionTitle(sec.title)}`} subtitle="Contenido de la sección tal como lo recibe Claude" icon={<FileText className="size-4" />} onClose={onClose}>
+      <div className="grid gap-4 @container md:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav className="max-h-[60vh] space-y-0.5 overflow-y-auto pr-1">
+          {sections.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              onClick={() => onPick(x.id)}
+              className={cx('no-drag flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px]', x.id === sec.id ? 'bg-brand/15 text-ink' : 'text-mute hover:bg-panel-2 hover:text-ink')}
+            >
+              <span className="w-12 shrink-0 text-[11px] text-faint">{sectionId(x.id)}</span>
+              <span className="truncate">{sectionTitle(x.title)}</span>
+            </button>
+          ))}
+        </nav>
+        {/* Markdown is formatted; plain text stays as written. */}
+        <div className="selectable max-h-[60vh] min-w-0 overflow-y-auto rounded-xl border border-line bg-[#0a0c11] p-4">
+          {sec.text && looksLikeMarkdown(sec.text) ? (
+            <Markdown text={sec.text} />
+          ) : (
+            <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-relaxed text-mute">{sec.text || 'Esta sección está vacía.'}</pre>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function AccountsModal({ s, save, onClose }: { s: Settings; save: (next: Settings) => Promise<void>; onClose: () => void }) {
   const setAccounts = (accounts: Settings['claude']['accounts']) => save({ ...s, claude: { ...s.claude, accounts } });
   useEffect(() => {

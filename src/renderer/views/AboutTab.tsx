@@ -78,7 +78,7 @@ export function AboutTab({ settings, save }: { settings: Settings; save: (s: Set
         </div>
 
         <div className="mt-5 rounded-xl border border-line bg-panel-2/30 p-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {line.tone === 'ok' && <CheckCircle2 className="size-5 shrink-0 text-ok" />}
             {line.tone === 'bad' && <CircleAlert className="size-5 shrink-0 text-bad" />}
             {line.tone === 'brand' && <Download className="size-5 shrink-0 text-brand-2" />}
@@ -146,7 +146,7 @@ export function AboutTab({ settings, save }: { settings: Settings; save: (s: Set
 
       <Card className="p-5">
         <SectionTitle title="Información del sistema" />
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3">
           {(
             [
               ['Electron', info.electron],

@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { Check, Clapperboard, FileText, Film, ImageIcon, Lock, Mic, Send, Settings2, TriangleAlert } from 'lucide-react';
 import type { EpisodeState, StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
-import { cx, STATUS_LABEL } from './ui';
+import { cx, STATUS_LABEL, Tooltip } from './ui';
 
 export const STEP_ICONS: Record<StepId, typeof FileText> = {
   prep: Settings2,
@@ -97,6 +97,80 @@ export function Timeline({ episode, selected, onSelect }: { episode: EpisodeStat
         })}
       </div>
     </div>
+  );
+}
+
+const STATUS_TEXT: Record<EpisodeState['steps'][StepId]['status'], string> = {
+  approved: 'text-ok',
+  working: 'text-brand-2',
+  review: 'text-warn',
+  error: 'text-bad',
+  ready: 'text-mute',
+  locked: 'text-faint',
+};
+
+/** One row for the step header: icon and short name per step; status and position in the tooltip. */
+export function CompactTimeline({ episode, selected, onSelect }: { episode: EpisodeState; selected: StepId; onSelect: (s: StepId) => void }) {
+  return (
+    <nav className="grid grid-cols-7" aria-label="Pasos del episodio">
+      {STEPS.map((s, i) => {
+        const st = episode.steps[s.id];
+        const Icon = st.status === 'approved' ? Check : st.status === 'locked' ? Lock : st.status === 'error' ? TriangleAlert : STEP_ICONS[s.id];
+        const isSel = selected === s.id;
+        return (
+          <div key={s.id} className="relative flex min-w-0 justify-center">
+            {/* Equal columns, so every connector has the same length whatever the label. */}
+            {i > 0 && <div className={cx('absolute right-[calc(50%+22px)] left-[calc(-50%+22px)] top-[17px] h-[2px] rounded-full', episode.steps[STEPS[i - 1].id].status === 'approved' ? 'brand-gradient' : 'bg-line')} />}
+            <Tooltip className="min-w-0 max-w-full"
+              width={220}
+              content={
+                <span className="block whitespace-nowrap">
+                  <span className="text-faint">Paso {i + 1} de {STEPS.length}{isSel && ' · aquí estás'}</span>
+                  <span className="block text-[12.5px] font-semibold text-ink">{s.label}</span>
+                  <span className={STATUS_TEXT[st.status]}>{STATUS_LABEL[st.status]}</span>
+                </span>
+              }
+            >
+            <button
+              type="button"
+              aria-label={`${s.label}: ${STATUS_LABEL[st.status]}`}
+              aria-current={isSel ? 'step' : undefined}
+              onClick={() => st.status !== 'locked' && onSelect(s.id)}
+              className={cx('no-drag group flex min-w-0 max-w-full flex-col items-center gap-1', st.status === 'locked' ? 'cursor-not-allowed' : 'cursor-pointer')}
+            >
+              <span className="relative grid size-9 place-items-center">
+              {st.status === 'working' && (
+                <span className="spin-slow absolute inset-0 rounded-full" style={{ background: 'conic-gradient(from 0deg, transparent 0 55%, #22d3ee 75%, #7c5cff 100%)' }} />
+              )}
+              {st.status === 'review' && (
+                <motion.span
+                  className="absolute inset-0 rounded-full border border-warn/60"
+                  animate={{ scale: [1, 1.3], opacity: [0.7, 0] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
+                />
+              )}
+              <span
+                className={cx(
+                  'relative z-10 grid size-8 place-items-center rounded-full border transition-all duration-300',
+                  st.status === 'approved' && 'border-ok/40 bg-[#0f1f1a] text-ok',
+                  st.status === 'working' && 'size-[30px] border-transparent bg-panel text-brand-2',
+                  st.status === 'review' && 'border-warn/50 bg-[#1f1a0e] text-warn',
+                  st.status === 'ready' && 'border-line-2 bg-panel-2 text-ink',
+                  st.status === 'error' && 'border-bad/50 bg-[#211015] text-bad',
+                  st.status === 'locked' && 'border-line bg-panel text-faint',
+                  isSel && 'glow ring-2 ring-brand/70',
+                )}
+              >
+                <Icon className="size-[15px]" strokeWidth={1.9} />
+              </span>
+              </span>
+              <span className={cx('max-w-full truncate px-0.5 text-[11px] leading-tight', isSel ? 'font-semibold text-ink' : st.status === 'locked' ? 'text-faint' : 'text-mute group-hover:text-ink')}>{s.label}</span>
+            </button>
+            </Tooltip>
+          </div>
+        );
+      })}
+    </nav>
   );
 }
 

@@ -10,8 +10,8 @@ import { Button, cx, Empty, inputCls, Tag, TeamStatusPill } from '../components/
 import { WatchView } from './WatchView';
 
 type Tab = TeamStatus | 'todos';
-type Ownership = 'all' | 'mine' | 'not-mine';
 const TABS: Tab[] = ['todos', ...TEAM_STATUSES];
+const episodeList = 'space-y-3';
 
 /** Newest first: last change (or creation) when known; without dates, the newest in the source (higher id). */
 function byRecent(a: LibraryItem, b: LibraryItem): number {
@@ -63,7 +63,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   }, [reload]);
   const [tab, setTab] = useState<Tab>('todos');
   const [query, setQuery] = useState('');
-  const [ownership, setOwnership] = useState<Ownership>('all');
+  const [onlyMine, setOnlyMine] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -79,9 +79,9 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   const list = useMemo(() => items ?? [], [items]);
   const byOwnership = useMemo(() => {
-    if (!me || ownership === 'all') return list;
-    return list.filter((item) => (item.assignee === me) === (ownership === 'mine'));
-  }, [list, me, ownership]);
+    if (!me || !onlyMine) return list;
+    return list.filter((item) => item.assignee === me);
+  }, [list, me, onlyMine]);
   const counts = useMemo(
     () => Object.fromEntries(TABS.map((s) => [s, byOwnership.filter((i) => s === 'todos' || i.status === s).length])) as Record<Tab, number>,
     [byOwnership],
@@ -137,22 +137,22 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="mx-auto w-full max-w-[1180px] shrink-0 px-8 pt-8">
-        <div className="mb-6 flex items-end justify-between">
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      <header className="shrink-0 px-4 pt-5 @min-[64rem]:px-8 @min-[64rem]:pt-8">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Biblioteca de episodios</h1>
             <p className="mt-1 text-[13px] text-mute">Todos los episodios, organizados por estado.</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button icon={<RefreshCw className={cx('size-4', refreshing && 'animate-spin')} />} disabled={refreshing} onClick={() => void reload()}>
               Actualizar
             </Button>
-          {picked.length > 0 && (
-            <Button variant="primary" loading={busy} icon={<Layers className="size-4" />} onClick={batch}>
-              Generar {picked.length} guion{picked.length > 1 ? 'es' : ''} en lote
-            </Button>
-          )}
+            {picked.length > 0 && (
+              <Button variant="primary" loading={busy} icon={<Layers className="size-4" />} onClick={batch}>
+                Generar {picked.length} guion{picked.length > 1 ? 'es' : ''} en lote
+              </Button>
+            )}
           </div>
         </div>
 
@@ -165,27 +165,25 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
               </button>
             ))}
           </div>
-          <div className="relative min-w-60 flex-1">
+          <div className="relative min-w-0 flex-[1_1_15rem]">
             <Search className="absolute left-3 top-2.5 size-4 text-faint" />
             <input className={cx(inputCls, 'pl-9')} placeholder="Buscar por negocio, solución o título" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {me && (
-            <select
-              aria-label="Pertenencia"
-              className={cx(inputCls, 'w-auto')}
-              value={ownership}
-              onChange={(e) => setOwnership(e.target.value as Ownership)}
-            >
-              <option value="all">Cualquier asignación</option>
-              <option value="mine">Mis episodios</option>
-              <option value="not-mine">No asignados a mí</option>
-            </select>
+            <label className="no-drag inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap text-[12.5px] text-mute">
+              <input
+                type="checkbox"
+                className="size-4 accent-[#7c5cff]"
+                checked={onlyMine}
+                onChange={(e) => setOnlyMine(e.target.checked)}
+              />
+              Solo míos
+            </label>
           )}
         </div>
-
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1180px] px-8 pb-8">
+        <div className="px-4 pb-8 @min-[64rem]:px-8">
           {loadError && <div className="selectable mb-4 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">No se pudo cargar la fuente de episodios: {loadError}</div>}
           {error && <div className="selectable mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-[12.5px] text-bad">{error}</div>}
 
@@ -196,7 +194,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
           ) : !shown.length ? (
             <Empty icon={<CircleDashed className="size-5" />} title={tab === 'todos' ? 'Ningún episodio con estos filtros' : `Ningún episodio ${TEAM_STATUS_LABEL[tab].toLowerCase()}`} />
           ) : (
-            <div className="space-y-2">
+            <div className={episodeList}>
               {shown.map((i, idx) => {
                 const sel = picked.includes(i.id);
                 const selectable = i.status === 'pendiente' && !i.episodeId && !takenByOther(i);
@@ -222,7 +220,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
                     <div className="grid size-12 place-items-center rounded-xl bg-panel-2 font-mono text-[13px] font-semibold text-mute">{i.caseNumber ? `#${i.caseNumber}` : '—'}</div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-[14px] font-semibold">«{i.title}»</p>
+                        <p className="min-w-0 wrap-break-word text-[14px] font-semibold">«{i.title}»</p>
                         <TeamStatusPill progress={i.progress} status={i.status} extra={!i.progress && i.status === 'en_produccion' ? i.stepLabel : undefined} />
                         {i.assignee && <Tag>{i.assignee}</Tag>}
                         {i.publication && <Tag tone="ok">{[i.publication.network, i.publication.date].filter(Boolean).join(' · ')}</Tag>}
@@ -262,7 +260,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
 /** Placeholder rows with the shape of the real ones while the source answers, so the list doesn't pop in. */
 function LibrarySkeleton() {
   return (
-    <div className="space-y-2" aria-busy="true" aria-label="Cargando episodios">
+    <div className={episodeList} aria-busy="true" aria-label="Cargando episodios">
       {[0, 1, 2, 3].map((k) => (
         <div key={k} className="grid grid-cols-[28px_56px_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border border-line bg-panel px-4 py-3.5" style={{ opacity: 1 - k * 0.2 }}>
           <span className="shimmer size-4 rounded" />

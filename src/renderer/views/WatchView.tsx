@@ -20,7 +20,7 @@ export function WatchView({ item, mine = false, onBack, onRefresh }: { item: Lib
   };
 
   return (
-    <div className="mx-auto max-w-[1180px] px-8 py-8">
+    <div className="px-4 py-5 xl:px-8 xl:py-8">
       <div className="mb-5 flex items-center justify-between">
         <Button size="sm" variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={onBack}>
           Biblioteca
