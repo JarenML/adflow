@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, uploadedAs, versionsOf, type FinalVideoUploads } from '@shared/finalVideo';
-import { COVER_FORMATS, coversPending, type CoversView } from '@shared/covers';
+import { coversPending, type CoversView } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Modal, Tooltip } from '../components/ui';
 import { PostMockup, type PostMedia } from '../components/PostMockup';
@@ -936,8 +936,11 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
   // 2 · Every network has its text, and the panel has these texts.
   const textsReady = Boolean(copy) && (team ? sync.sent : true);
   // 3 · Both miniaturas, uploaded as they are now.
-  const local = covers?.local ?? [];
-  const coversReady = COVER_FORMATS.every((f) => local.some((c) => c.format === f)) && (team ? Boolean(episode.covers?.uploaded) && !coversPending(local, episode.covers) : true);
+  const made = (covers?.items ?? []).filter((i) => i.complete);
+  // With the panel: the post's cover is in it and every miniatura made is too. Without: one is made.
+  const coversReady = made.length > 0 && (team ? Boolean(episode.covers?.current) && coversPending(made).length === 0 : true);
+  // The post shows the panel's cover (the last one sent), or else the first one made.
+  const shown = made.find((i) => i.current) ?? made[0];
 
   const items = [
     { label: 'Video final 9:16 y 4:5', done: videoReady },
@@ -966,8 +969,8 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
         sync={sync}
         locked={videoReady ? null : 'Primero envía el video final al panel en 9:16 y 4:5 (paso 1).'}
         media={{
-          reel: { image: local.find((c) => c.format === '9x16')?.url, video: video?.url },
-          feed: { image: local.find((c) => c.format === '4x5')?.url, video: (feed ?? video)?.url },
+          reel: { image: shown?.files['9x16']?.url, video: video?.url },
+          feed: { image: shown?.files['4x5']?.url, video: (feed ?? video)?.url },
         }}
       />
 

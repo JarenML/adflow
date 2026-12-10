@@ -14,9 +14,56 @@ export const COVER_SHAPE: Record<VideoFormat, string> = {
 
 export const COVERS_DIR = 'miniaturas';
 export const COVERS_PLAN = `${COVERS_DIR}/miniaturas.json`;
-/** Codex's raw image and the final JPEG of each format. */
+/** Codex's raw image, and the JPEG of each format the panel has as its current cover (the last one sent). */
 export const coverRaw = (f: VideoFormat) => `${COVERS_DIR}/miniatura-${f}.png`;
 export const coverFile = (f: VideoFormat) => `${COVERS_DIR}/miniatura-${f}.jpg`;
+/** Codex's miniatura fitted to its size. */
+export const illustratedFile = (f: VideoFormat) => `${COVERS_DIR}/ilustrada/miniatura-${f}.jpg`;
+
+/**
+ * Two ways to make them: «ilustrada» (Claude writes a prompt, Codex draws a finished poster) and
+ * «minimalista» (composed by AdFlow from the episode's own images, 2 variations; see minimalCover.ts).
+ */
+export type CoverStyle = 'ilustrada' | 'minimalista';
+export const COVER_STYLES: CoverStyle[] = ['ilustrada', 'minimalista'];
+/**
+ * A miniatura: Codex's, or one of the 2 minimalist variations. Each is one design in both formats, and it
+ * is chosen and sent as a whole (never the 9:16 of one with the 4:5 of another).
+ */
+export type CoverVariant = 'ilustrada' | 'A' | 'B';
+export const COVER_VARIANTS: CoverVariant[] = ['ilustrada', 'A', 'B'];
+export const COVER_VARIANT_LABEL: Record<CoverVariant, string> = { ilustrada: 'Ilustrada', A: 'Minimalista A', B: 'Minimalista B' };
+export const variantStyle = (v: CoverVariant): CoverStyle => (v === 'ilustrada' ? 'ilustrada' : 'minimalista');
+
+/** One format of a miniatura on disk. */
+export interface CoverCandidate {
+  format: VideoFormat;
+  variant: CoverVariant;
+  file: string;
+  url: string;
+  /** Of the file's bytes: tells whether it changed since it was sent. */
+  hash: string;
+}
+
+/** A miniatura with its two formats and where it stands with the panel. */
+export interface CoverItem {
+  variant: CoverVariant;
+  files: Partial<Record<VideoFormat, CoverCandidate>>;
+  /** Both formats are on disk: only then can it be sent. */
+  complete: boolean;
+  hash: string;
+  sent?: CoverSent;
+  /** new: never sent; changed: made again after it was sent; sent: the panel has it as it is now. */
+  status: 'new' | 'changed' | 'sent';
+  /** The panel's current cover (the last one sent). */
+  current: boolean;
+}
+
+export interface CoverSent {
+  version: number;
+  at: string;
+  hash: string;
+}
 
 /** What Claude writes: the copy (shown in AdFlow for review) and one prompt per format. */
 export const coverPlanSchema = z.object({
@@ -36,6 +83,12 @@ export type CoverPlan = z.infer<typeof coverPlanSchema>;
 export interface CoverState {
   status: 'working' | 'review' | 'error';
   error?: string;
+  /** How they were last made (none: «ilustrada», the only way before). */
+  style?: CoverStyle;
+  /** Each miniatura sent to the panel: its cover version and what its images were. */
+  sent?: Partial<Record<CoverVariant, CoverSent>>;
+  /** The last one sent, which the panel uses as the post's cover. */
+  current?: CoverVariant;
   /** The cover version the panel recorded, and when (from the last upload). */
   uploaded?: { version: number; at: string };
 }
@@ -63,7 +116,11 @@ export interface RemoteCover {
 /** What Entrega shows next to the miniaturas: the plan, the local images and the panel's versions. */
 export interface CoversView {
   plan: CoverPlan | null;
+  /** What Claude chose for the minimalist ones (texts and pictures), or null. */
+  minimal: import('./minimalCover').MinimalPlan | null;
   local: LocalCover[];
+  /** Every miniatura on disk (both styles), with its two formats and its state with the panel. */
+  items: CoverItem[];
   /** false: not an episode of Producción de redes. */
   team: boolean;
   storage: boolean;
@@ -71,10 +128,32 @@ export interface CoversView {
   error?: string;
 }
 
-/** Pure: true when the local images changed after the last upload (or were never uploaded). */
-export function coversPending(local: LocalCover[], state: CoverState | undefined): boolean {
-  if (!local.length) return false;
-  if (!state?.uploaded) return true;
-  const at = Date.parse(state.uploaded.at);
-  return local.some((c) => c.mtimeMs > at);
+/** Both formats' images, as one fingerprint. */
+export const itemHash = (files: Partial<Record<VideoFormat, CoverCandidate>>) => COVER_FORMATS.map((f) => files[f]?.hash ?? '').join(':');
+
+/** Pure: the miniaturas on disk, each with its two formats and its state with the panel. */
+export function coverItems(candidates: CoverCandidate[], state: CoverState | undefined): CoverItem[] {
+  return COVER_VARIANTS.flatMap((variant) => {
+    const mine = candidates.filter((c) => c.variant === variant);
+    if (!mine.length) return [];
+    const files = Object.fromEntries(mine.map((c) => [c.format, c])) as CoverItem['files'];
+    const hash = itemHash(files);
+    const sent = state?.sent?.[variant];
+    return [
+      {
+        variant,
+        files,
+        complete: COVER_FORMATS.every((f) => files[f]),
+        hash,
+        sent,
+        status: !sent ? 'new' : sent.hash === hash ? 'sent' : 'changed',
+        current: state?.current === variant,
+      } satisfies CoverItem,
+    ];
+  });
+}
+
+/** Pure: the miniaturas that still have to go to the panel (never sent, or made again since). */
+export function coversPending(items: CoverItem[]): CoverItem[] {
+  return items.filter((i) => i.complete && i.status !== 'sent');
 }

@@ -430,10 +430,14 @@ export type PipelineAction =
   /** Sends the post text (built from anuncio.md) to the team's panel again. */
   | { step: 'publish'; type: 'sendCaption' }
   | { step: 'publish'; type: 'feedback'; message: string }
-  /** Entrega → Miniaturas: Claude writes the copy and prompts, Codex draws the 9:16 and the 4:5. */
-  | { step: 'publish'; type: 'covers' }
-  /** A change to the miniaturas (both, or only one format): Claude rewrites, Codex draws again. */
-  | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5' }
+  /**
+   * Entrega → Miniaturas. ilustrada (default): Claude writes the copy and prompts, Codex draws the 9:16
+   * and the 4:5. minimalista: Claude picks the texts and the episode's pictures, AdFlow composes 4
+   * variations per format.
+   */
+  | { step: 'publish'; type: 'covers'; style?: import('./covers').CoverStyle }
+  /** A change to the miniaturas (both, or only one format): Claude rewrites, they are made again. */
+  | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5'; style?: import('./covers').CoverStyle }
   /** Codex draws again with the same prompts. */
   | { step: 'publish'; type: 'coversRedraw'; format?: '9x16' | '4x5' }
   | { step: 'publish'; type: 'markPublished'; publication: Publication }

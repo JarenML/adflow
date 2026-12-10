@@ -33,7 +33,7 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
+import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
 import { rumbleList } from '@shared/rumble';
 import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
@@ -46,7 +46,9 @@ import { ensureTeamPlaybook } from './teamPlaybook';
 import { toTeamStatus } from '@shared/progress';
 import { adLinkData, adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
-import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverRaw, type CoverPlan, type LocalCover } from '@shared/covers';
+import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverItems, coverRaw, illustratedFile, type CoverCandidate, type CoverItem, type CoverPlan, type CoverState, type CoverStyle, type CoverVariant, type LocalCover } from '@shared/covers';
+import { MINIMAL_DIR, MINIMAL_LAYOUT, MINIMAL_PLAN, MINIMAL_VARIANTS, minimalCoverHtml, minimalFile, minimalPlanProblems, minimalPlanSchema, variantSpecs, type MinimalPicture, type MinimalPlan } from '@shared/minimalCover';
+import { htmlToJpeg } from './htmlStill';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
 import { provider, SECRET_LABELS } from './providers/registry';
 import { elevenClip, elevenMusic, elevenUsedCredits } from './providers/elevenlabs';
@@ -103,6 +105,40 @@ export function providerBlock(providerId: string, secrets: Record<string, string
 }
 
 /** URL the renderer can load for a local file (served by the adflow:// protocol). */
+/** A short fingerprint of a file's bytes. */
+export function fileHash(abs: string): string {
+  return createHash('sha1').update(fs.readFileSync(abs)).digest('hex').slice(0, 16);
+}
+
+/**
+ * Miniaturas from before each one was sent on its own: Codex's moves to its own file and, if it was
+ * already in the panel, it is recorded as sent (its version, as it is now). A choice per format of an
+ * earlier version («chosen») goes away: a miniatura is sent whole. True when something changed.
+ */
+function migrateCovers(e: EpisodeState, dir: string): boolean {
+  const c = e.covers as (CoverState & { chosen?: unknown }) | undefined;
+  if (!c || c.sent) return false;
+  const abs = (rel: string) => path.join(dir, rel);
+  const legacy = !c.style; // Codex's was the only one: the miniatura in use was it.
+  if (legacy)
+    for (const f of COVER_FORMATS)
+      if (fs.existsSync(abs(coverFile(f))) && !fs.existsSync(abs(illustratedFile(f)))) {
+        fs.mkdirSync(path.dirname(abs(illustratedFile(f))), { recursive: true });
+        fs.copyFileSync(abs(coverFile(f)), abs(illustratedFile(f)));
+      }
+  const files = COVER_FORMATS.map((f) => abs(illustratedFile(f)));
+  // Drawn again after the upload: not what the panel has.
+  const redrawn = legacy && c.uploaded && COVER_FORMATS.some((f) => fs.existsSync(abs(coverFile(f))) && fs.statSync(abs(coverFile(f))).mtimeMs > Date.parse(c.uploaded!.at));
+  const next: CoverState & { chosen?: unknown } = { ...c, style: c.style ?? 'ilustrada', sent: {} };
+  delete next.chosen;
+  if (c.uploaded && !redrawn && files.every((f) => fs.existsSync(f))) {
+    next.sent = { ilustrada: { version: c.uploaded.version, at: c.uploaded.at, hash: files.map(fileHash).join(':') } };
+    next.current = 'ilustrada';
+  }
+  e.covers = next;
+  return true;
+}
+
 export function fileUrl(abs: string): string {
   const v = fs.existsSync(abs) ? Math.round(fs.statSync(abs).mtimeMs) : 0;
   return `adflow://file/${encodeURIComponent(pathToFileURL(abs).href)}?v=${v}`;
@@ -158,6 +194,12 @@ export class Pipeline {
           changed = true;
         }
       }
+      // The same for the miniaturas, which are made outside the steps.
+      if (e.covers?.status === 'working') {
+        e.covers = { ...e.covers, status: 'error', error: 'La creación de las miniaturas se interrumpió porque AdFlow se cerró. Vuelve a crearlas.' };
+        changed = true;
+      }
+      if (migrateCovers(e, dir)) changed = true;
       if (changed) saveEpisode(e);
     }
   }
@@ -499,8 +541,9 @@ export class Pipeline {
         await this.fillAdLinks(id);
         return this.shareCaption(id);
       }
-      if (a.type === 'covers') return this.makeCovers(id, {});
-      if (a.type === 'coversFeedback') return this.makeCovers(id, { feedback: a.message, format: a.format });
+      if (a.type === 'covers') return a.style === 'minimalista' ? this.makeMinimalCovers(id, {}) : this.makeCovers(id, {});
+      if (a.type === 'coversFeedback')
+        return a.style === 'minimalista' ? this.makeMinimalCovers(id, { feedback: a.message, format: a.format }) : this.makeCovers(id, { feedback: a.message, format: a.format });
       if (a.type === 'coversRedraw') return this.makeCovers(id, { redraw: a.format ? [a.format] : COVER_FORMATS });
       if (a.type === 'markPublished') return void this.markPublished(id, a.publication);
       if (a.type === 'unpublish')
@@ -729,10 +772,7 @@ export class Pipeline {
    * dibujar» only runs Codex again with the same prompts. Entrega's own status is not touched.
    */
   private async makeCovers(id: string, opts: { feedback?: string; format?: VideoFormat; redraw?: VideoFormat[] }): Promise<void> {
-    const setCovers = (patch: { status: 'working' | 'review' | 'error'; error?: string }) =>
-      this.update(id, (x) => {
-        x.covers = { ...x.covers, ...patch, error: patch.error };
-      });
+    const setCovers = this.coversStatus(id, 'ilustrada');
     setCovers({ status: 'working' });
     try {
       if (!opts.redraw) {
@@ -761,7 +801,7 @@ export class Pipeline {
       await Promise.all(
         formats.map((format) =>
           this.queue.add(id, 'publish', 'image', `Miniatura ${FORMAT_LABEL[format]}`, async (signal) => {
-            const out = path.join(e.dir, coverFile(format));
+            const out = path.join(e.dir, illustratedFile(format));
             // The previous one is kept, like the scene images.
             if (fs.existsSync(out)) {
               const vdir = path.join(e.dir, COVERS_DIR, 'variantes');
@@ -789,10 +829,140 @@ export class Pipeline {
     this.ev.episode(this.get(id));
   }
 
-  /** The panel recorded these miniaturas as its current cover version. */
-  markCoversUploaded(id: string, version: number): EpisodeState {
+  private coversStatus(id: string, style: CoverStyle) {
+    return (patch: { status: 'working' | 'review' | 'error'; error?: string }) =>
+      this.update(id, (x) => {
+        x.covers = { ...x.covers, ...patch, style, error: patch.error };
+      });
+  }
+
+  /** What Claude chose for the minimalist miniaturas, or null. */
+  minimalPlan(id: string): MinimalPlan | null {
+    const r = minimalPlanSchema.safeParse(readJsonFile<unknown>(path.join(this.get(id).dir, MINIMAL_PLAN)));
+    return r.success ? r.data : null;
+  }
+
+  /** Every format of every miniatura on disk (Codex's and the 2 minimalist ones). */
+  coverCandidates(id: string): CoverCandidate[] {
+    const e = this.get(id);
+    const abs = (rel: string) => path.join(e.dir, rel);
+    return COVER_FORMATS.flatMap((format) => {
+      const files: [CoverVariant, string][] = [['ilustrada', illustratedFile(format)], ...MINIMAL_VARIANTS.map((v) => [v, minimalFile(format, v)] as [CoverVariant, string])];
+      return files
+        .filter(([, file]) => fs.existsSync(abs(file)))
+        .map(([variant, file]) => ({ format, variant, file, url: fileUrl(abs(file)), hash: fileHash(abs(file)) }));
+    });
+  }
+
+  /** The miniaturas with their two formats and their state with the panel. */
+  coverItems(id: string): CoverItem[] {
+    return coverItems(this.coverCandidates(id), this.get(id).covers);
+  }
+
+  /**
+   * Miniaturas minimalistas: Claude writes the texts and picks the episode's pictures
+   * (miniaturas/minimalista.json); AdFlow takes the pictures (a second of a clip, a crop), lays out the
+   * 4 variations of each format and renders them. Each format keeps the minimalist variation it used
+   * (A the first time). Entrega's own status is not touched.
+   */
+  private async makeMinimalCovers(id: string, opts: { feedback?: string; format?: VideoFormat }): Promise<void> {
+    const setCovers = this.coversStatus(id, 'minimalista');
+    setCovers({ status: 'working' });
+    const inEpisode = (rel: string) => (path.isAbsolute(rel) ? rel : path.join(this.get(id).dir, rel));
+    try {
+      let problem: string | null = null;
+      await this.brainStep(id, 'publish', P.minimalCoversPrompt({ brandFiles: this.coverBrandFiles(), feedback: opts.feedback, format: opts.format }), {
+        side: {
+          check: () => {
+            const json = readJsonFile<unknown>(path.join(this.get(id).dir, MINIMAL_PLAN));
+            if (json === null) return `No se encontró ${MINIMAL_PLAN} o no es JSON válido.`;
+            const r = minimalPlanSchema.safeParse(json);
+            if (!r.success) return r.error.issues.slice(0, 8).map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
+            const problems = minimalPlanProblems(r.data, (rel) => fs.existsSync(inEpisode(rel)));
+            return problems.length ? problems.join('\n') : null;
+          },
+          fix: (p) => `${MINIMAL_PLAN} no cumple lo que AdFlow necesita:\n${p}\nCorrígelo cambiando lo mínimo.`,
+          onDone: (p) => {
+            problem = p;
+          },
+        },
+      });
+      if (problem) throw new Error(problem);
+      const plan = this.minimalPlan(id);
+      if (!plan) throw new Error('Falta miniaturas/minimalista.json: Claude no eligió los textos ni las imágenes.');
+      const e = this.get(id);
+
+      // The pictures: an image as it is, or taken out of a clip or cut with ffmpeg.
+      const material = path.join(e.dir, MINIMAL_DIR, 'material');
+      const picture = async (p: MinimalPicture, name: string): Promise<string> => {
+        const src = inEpisode((p.imagen ?? p.video)!);
+        if (!p.video && !p.recorte) return src;
+        const out = path.join(material, `${name}.png`);
+        const r = await extractImage(src, out, { t: p.video ? p.t : undefined, crop: p.recorte });
+        if (!r.ok) throw new Error(`No se pudo tomar la imagen de ${name}: ${r.error}`);
+        return out;
+      };
+      const url = (abs: string) => `${pathToFileURL(abs).href}?v=${Math.round(fs.statSync(abs).mtimeMs)}`;
+      const people = await Promise.all(plan.personas.map((p, i) => picture(p, `persona-${i + 1}`)));
+      const screen = plan.pantalla ? await picture(plan.pantalla, 'pantalla') : null;
+
+      const formats = opts.format ? [opts.format] : COVER_FORMATS;
+      const failed: string[] = [];
+      const page = path.join(e.dir, '.adflow', 'miniatura-minimalista.html');
+      for (const format of formats) {
+        this.activity(id, 'publish', 'tool', `AdFlow compone las miniaturas minimalistas ${FORMAT_LABEL[format]}`);
+        const { W, H } = MINIMAL_LAYOUT[format];
+        let ok = true;
+        for (const spec of variantSpecs(plan)) {
+          const person = plan.personas[spec.persona];
+          const html = minimalCoverHtml({
+            format,
+            spec,
+            subtitle: plan.texto.subtitulo,
+            accent: plan.acento,
+            persona: { src: url(people[spec.persona]), cara: person.cara },
+            screen: screen ? url(screen) : null,
+            sticker: plan.sticker ? url(inEpisode(plan.sticker)) : null,
+            logo: plan.logo ? url(inEpisode(plan.logo)) : null,
+            brand: plan.marca,
+          });
+          const r = await htmlToJpeg(html, page, path.join(e.dir, minimalFile(format, spec.variant)), W, H);
+          if (!r.ok) {
+            ok = false;
+            failed.push(`${FORMAT_LABEL[format]} ${spec.variant}: ${r.error}`);
+          }
+        }
+        if (!ok) continue;
+        this.activity(id, 'publish', 'result', `Miniaturas minimalistas ${FORMAT_LABEL[format]} listas (2 variaciones)`);
+      }
+      setCovers(failed.length ? { status: 'error', error: failed.join(' · ') } : { status: 'review' });
+    } catch (err) {
+      setCovers({ status: 'error', error: String((err as Error).message ?? err) });
+    }
+    this.ev.episode(this.get(id));
+  }
+
+  /**
+   * The panel recorded this miniatura (both formats) as a new cover version, its current one. Its images
+   * are also kept as miniaturas/miniatura-<format>.jpg: the cover the post uses.
+   */
+  markCoversUploaded(id: string, variant: CoverVariant, version: number, hash: string): EpisodeState {
+    const e = this.get(id);
+    const item = this.coverItems(id).find((i) => i.variant === variant);
+    for (const format of COVER_FORMATS) {
+      const f = item?.files[format];
+      if (f) fs.copyFileSync(path.join(e.dir, f.file), path.join(e.dir, coverFile(format)));
+    }
+    const at = now();
     return this.update(id, (x) => {
-      x.covers = { status: x.covers?.status ?? 'review', error: undefined, uploaded: { version, at: now() } };
+      x.covers = {
+        ...x.covers,
+        status: x.covers?.status ?? 'review',
+        error: undefined,
+        uploaded: { version, at },
+        current: variant,
+        sent: { ...x.covers?.sent, [variant]: { version, at, hash } },
+      };
     });
   }
 
