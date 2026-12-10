@@ -844,7 +844,7 @@ export class Pipeline {
   recentActivity(id: string, limit = 200): ActivityEvent[] {
     const file = path.join(this.get(id).dir, '.adflow', 'activity.jsonl');
     if (!fs.existsSync(file)) return [];
-    return fs
+    const list = fs
       .readFileSync(file, 'utf8')
       .trim()
       .split('\n')
@@ -857,6 +857,15 @@ export class Pipeline {
         }
       })
       .filter((a): a is ActivityEvent => !!a);
+    // A question left open with nothing answering it now (AdFlow closed meanwhile): close it, so the
+    // chat does not wait for an answer that will never come.
+    const lastAsk = list.filter((a) => a.mode === 'ask').pop();
+    if (lastAsk && lastAsk.kind !== 'result' && lastAsk.kind !== 'error' && !this.asking.has(id)) {
+      const closed: ActivityEvent = { episodeId: id, step: lastAsk.step, at: now(), kind: 'error', text: 'La respuesta se interrumpió (AdFlow se cerró). Vuelve a preguntar.', mode: 'ask' };
+      fs.appendFileSync(file, `${JSON.stringify(closed)}\n`);
+      list.push(closed);
+    }
+    return list;
   }
 
   private setStatus(id: string, step: StepId, status: EpisodeState['steps'][StepId]['status'], extra: { error?: string; note?: string; outdated?: undefined; unrendered?: undefined } = {}) {
@@ -892,8 +901,8 @@ export class Pipeline {
     const controller = new AbortController();
     this.asking.set(id, controller);
     const say = (kind: ActivityEvent['kind'], text: string) => this.activity(id, step, kind, text, 'ask');
-    say('question', message.trim());
     try {
+      say('question', message.trim());
       const settings = loadSettings();
       const pb = activePlaybook(settings);
       const e = this.get(id);

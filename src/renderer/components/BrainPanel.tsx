@@ -69,9 +69,6 @@ const ASK_EXAMPLES = [
   '¿Qué gasta créditos y qué no?',
 ];
 
-/** A question whose answer never came (AdFlow closed meanwhile) stops showing as in progress. */
-const ASK_STALE_MS = 15 * 60_000;
-
 /** **bold** and `code` inside a line of Claude's answer. */
 function inline(line: string): ReactNode[] {
   return line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, i) =>
@@ -139,8 +136,8 @@ export function BrainPanel({
   const canChat = (step === 'script' || step === 'images' || step === 'videos' || step === 'render' || step === 'publish') && episode.steps[step].status !== 'locked';
   const hasOutput = !!episode.brain.sessions[step];
   const lastAsk = conversation[conversation.length - 1];
-  const asking =
-    sending || (!!lastAsk && lastAsk.kind !== 'result' && lastAsk.kind !== 'error' && Date.now() - Date.parse(lastAsk.at) < ASK_STALE_MS);
+  // A question left open by an AdFlow that closed comes back already closed from main (recentActivity).
+  const asking = sending || (!!lastAsk && lastAsk.kind !== 'result' && lastAsk.kind !== 'error');
 
   const editBlocked = !canChat || !hasOutput || working;
   const blocked = mode === 'ask' ? asking : editBlocked;
