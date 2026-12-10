@@ -51,9 +51,9 @@ export function stepContext(p: Playbook, step: StepId): { text: string; missing:
   return composeSections(sections, sectionsFor(loadConfig(p).config, step));
 }
 
-export function sectionStatus(p: Playbook): { id: string; title: string; found: boolean }[] {
+export function sectionStatus(p: Playbook): { id: string; title: string; found: boolean; text?: string }[] {
   const sections = sliceSections(read(p, p.masterPrompt));
   const cfg = loadConfig(p).config;
   const ids = [...new Set([...cfg.always, ...Object.values(cfg.sections).flat()])];
-  return ids.map((id) => ({ id, title: sections.get(id)?.title ?? '', found: sections.has(id) }));
+  return ids.map((id) => ({ id, title: sections.get(id)?.title ?? '', found: sections.has(id), text: sections.get(id)?.text }));
 }

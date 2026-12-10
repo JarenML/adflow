@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Eye, ImageIcon, Loader2, MessageSquare, RotateCcw, Upload, Volume2, VolumeX, Wand2 } from 'lucide-react';
-import type { ClipItem, EpisodeState, ProviderInfo, Settings, VideoClipConfig } from '@shared/types';
+import type { ClipItem, EpisodeState, ProviderInfo, VideoClipConfig } from '@shared/types';
 import { api, useLive } from '../lib/api';
 import type { ChatTarget } from '../components/BrainPanel';
 import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
@@ -24,7 +24,6 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
   const sceneOf = (sceneId: string): Scene | undefined => scriptData?.script?.escenas.find((x) => x.id === sceneId);
   const [viewing, setViewing] = useState<string>();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [settings, setSettings] = useState<Settings>();
   const saved = {
     ...DEFAULT_CFG,
     provider: episode.providers.video,
@@ -38,11 +37,10 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
   const st = episode.steps.videos.status;
   const list = clips ?? [];
   const prov = providers.find((p) => p.id === cfg.provider);
-  const canGenerate = !!prov?.implemented && prov.billing !== 'manual' && (prov.billing !== 'credits' || !!settings?.allowPaidProviders);
+  const canGenerate = !!prov?.implemented && prov.billing !== 'manual';
 
   useEffect(() => {
     api.providers().then((p) => setProviders(p.filter((x) => x.capability === 'video')));
-    api.getSettings().then(setSettings);
   }, []);
   const model = videoModel(cfg.model);
   const perClip = clipCredits(model.id);
@@ -63,17 +61,17 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
     <Card className="p-5">
       <SectionTitle
         title="1 · Modelo de los clips"
-        hint={prov?.billing === 'credits' && !settings?.allowPaidProviders ? 'Este proveedor consume créditos. Habilítalo en Ajustes → Proveedores para generar desde aquí.' : 'No se generará nada hasta que pulses Generar.'}
+        hint="No se generará nada hasta que pulses Generar."
         right={
           prov && (
             <div className="flex gap-1">
               {planTag(prov)}
-              {billingTag(prov, !!settings?.allowPaidProviders)}
+              {billingTag(prov)}
             </div>
           )
         }
       />
-      <div className="grid grid-cols-[1.7fr_1fr_0.8fr_1fr] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-4">
         <Field label="Generar con">
           <Select
             value={cfg.provider}
@@ -221,7 +219,8 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
           title={`2 · Clips del guion (${n})`}
           hint={canGenerate ? 'Escenas que el guion eligió como clip.' : 'Escenas que el guion eligió como clip. Genéralas con tu herramienta usando el prompt de cada una y súbelas aquí.'}
         />
-        <div className="flex flex-wrap gap-3">
+        {/* Fewer clips, bigger cards; auto-fill keeps empty tracks so a lone clip doesn't stretch. */}
+        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${n <= 2 ? 240 : n <= 4 ? 210 : n <= 8 ? 180 : 160}px), 1fr))` }}>
           {items.map((c) => (
             <ClipCard
               key={c.sceneId}
@@ -285,7 +284,7 @@ function ClipCard({
 }) {
   const working = c.status === 'working';
   return (
-    <div className="group w-[150px] shrink-0 overflow-hidden rounded-xl border border-line bg-panel-2/40">
+    <div className="group min-w-0 overflow-hidden rounded-xl border border-line bg-panel-2/40">
       <div className="relative aspect-[9/16] w-full bg-[#0a0c11]">
         {c.url && !working ? (
           <video src={c.url} poster={c.imageUrl} className="absolute inset-0 size-full object-cover" controls loop />
@@ -308,7 +307,7 @@ function ClipCard({
           <span title={c.audio ? 'Con diálogo' : 'Sin audio'} className="rounded-md bg-black/60 p-1 text-white/80">
             {c.audio ? <Volume2 className="size-3" /> : <VolumeX className="size-3" />}
           </span>
-          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{c.durationS} s</span>
+          <span className="whitespace-nowrap rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{c.durationS} s</span>
           <span className="ml-auto">
             {c.status === 'done' && <Tag tone="ok">Listo</Tag>}
             {c.status === 'error' && <Tag tone="bad">Error</Tag>}

@@ -12,13 +12,13 @@ export const CAPS: { id: Capability; label: string; icon: typeof Brain; hint: st
   { id: 'music', label: 'Música', icon: Music, hint: 'Pista sincronizada con la línea de tiempo' },
 ];
 
-export function billingTag(p: ProviderInfo, allowPaid: boolean) {
+export function billingTag(p: ProviderInfo) {
   if (p.billing === 'subscription') return <Tag tone="brand">Suscripción</Tag>;
   if (p.billing === 'free') return <Tag tone="ok">Gratis</Tag>;
   if (p.billing === 'manual') return <Tag>Manual</Tag>;
   return (
-    <Tag tone={p.implemented && allowPaid ? 'warn' : 'default'}>
-      {(!p.implemented || !allowPaid) && <Lock className="size-3" />} Créditos
+    <Tag tone={p.implemented ? 'warn' : 'default'}>
+      {!p.implemented && <Lock className="size-3" />} Créditos
     </Tag>
   );
 }
@@ -58,18 +58,18 @@ export function PrepOptions({
   settings?: Settings;
 }) {
   const accounts = settings?.claude.accounts ?? [];
-  const allowPaid = !!settings?.allowPaidProviders;
   return (
     <>
       <Card className="p-5">
-        <SectionTitle title="Conexiones" hint="Proveedor de cada parte del video. Se toman de los valores predeterminados de Ajustes; los que consumen créditos deben habilitarse allí." />
-        <div className="space-y-2.5">
+        <SectionTitle title="Conexiones" hint="Proveedor de cada parte del video. Se toman de los valores predeterminados de Ajustes → Proveedores." />
+        {/* Narrow: the selector drops under its name and tags instead of being squeezed between them. */}
+        <div className="@container space-y-2.5">
           {CAPS.map((cap) => {
             const opts = providers.filter((p) => p.capability === cap.id);
             const current = opts.find((p) => p.id === value.providers[cap.id]);
             const Icon = cap.icon;
             return (
-              <div key={cap.id} className="grid grid-cols-[220px_1fr_auto] items-center gap-4 rounded-xl border border-line bg-panel-2/40 px-4 py-3">
+              <div key={cap.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 @2xl:grid-cols-[220px_minmax(0,1fr)_auto] rounded-xl border border-line bg-panel-2/40 px-4 py-3">
                 <div className="flex items-center gap-3">
                   <div className="grid size-9 place-items-center rounded-lg bg-panel-2 text-mute">
                     <Icon className="size-[18px]" />
@@ -79,7 +79,7 @@ export function PrepOptions({
                     <p className="text-[11px] text-faint">{cap.hint}</p>
                   </div>
                 </div>
-                <div>
+                <div className="col-span-2 row-start-2 @2xl:col-span-1 @2xl:row-start-auto">
                   {cap.id === 'brain' ? (
                     // The brain is always Claude Code: what is chosen is the Claude account it runs with.
                     <Select
@@ -94,15 +94,15 @@ export function PrepOptions({
                       options={opts.map((p) => ({
                         value: p.id,
                         label: providerLabel(p),
-                        disabled: !p.implemented || (p.billing === 'credits' && !allowPaid),
+                        disabled: !p.implemented,
                       }))}
                     />
                   )}
                   {current && <p className="mt-1.5 text-[11px] text-faint">{current.costNote}</p>}
                 </div>
-                <div className="flex w-36 justify-end gap-1">
+                <div className="col-start-2 row-start-1 flex justify-end gap-1 @2xl:col-start-auto @2xl:row-start-auto @2xl:w-36">
                   {current && planTag(current)}
-                  {current && billingTag(current, allowPaid)}
+                  {current && billingTag(current)}
                 </div>
               </div>
             );

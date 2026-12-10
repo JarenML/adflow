@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, CircleAlert, Coins, Hash, Loader2, Mic, Pause, Play, RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react';
-import type { EpisodeState, ProviderInfo, Settings, VoiceOption } from '@shared/types';
+import { AudioLines, Check, ChevronDown, CircleAlert, Coins, Hash, Loader2, Mic, Pause, Play, RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react';
+import type { EpisodeState, ProviderInfo, VoiceOption } from '@shared/types';
 import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
 import { languageOptions, matchesVoice, voiceIdFromQuery, type GenderFilter } from '@shared/voiceFilter';
 import { api, useLive } from '../lib/api';
@@ -41,7 +41,6 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
 export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const [lines] = useLive(() => api.narration(episode.id), [episode.id], episode.id);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
-  const [settings, setSettings] = useState<Settings>();
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(true);
   const [voiceError, setVoiceError] = useState('');
@@ -54,12 +53,14 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const [previewing, setPreviewing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string>();
   const [playingAll, setPlayingAll] = useState<number | null>(null);
+  const [tab, setTab] = useState<'config' | 'results' | null>(null);
+  /** Lines the current run regenerates (null: all of them, also when the run was started elsewhere). */
+  const [runIds, setRunIds] = useState<string[] | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
   const providerId = episode.voice?.provider ?? episode.providers.voice;
   const prov = providers.find((p) => p.id === providerId);
-  /** Paid voices (ElevenLabs) work only when credits are allowed in Settings. */
-  const usable = !!prov?.implemented && (prov.billing !== 'credits' || !!settings?.allowPaidProviders);
+  const usable = !!prov?.implemented;
   const st = episode.steps.voice.status;
   const list = lines ?? [];
 
@@ -79,7 +80,14 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   // A line whose text changed in the script after its take counts as missing: its audio says something else.
   const missingLines = list.filter(needsTake);
   const changedLines = list.filter((l) => l.stale);
-  const generated = list.length - missingLines.length;
+  // While a run is going, a targeted line whose take is older than the run is waiting: its old audio is hidden.
+  const runSince = Date.parse(episode.steps.voice.updatedAt ?? '') || 0;
+  const isWaiting = (l: (typeof list)[number]) =>
+    st === 'working' && (!runIds || runIds.includes(l.id)) && !(l.takenAt && Date.parse(l.takenAt) >= runSince - 1000);
+  const waitingCount = list.filter(isWaiting).length;
+  const runTotal = st === 'working' ? (runIds ? runIds.length : list.length) : 0;
+  const playable = list.filter((l) => l.url && !isWaiting(l));
+  const generated = Math.max(0, list.length - missingLines.length - list.filter((l) => isWaiting(l) && !needsTake(l)).length);
   const planAll = planVoiceRun(list.map((l) => l.text), limit);
   const planMissing = planVoiceRun(missingLines.map((l) => l.text), limit);
   const hgPlan = planHeygenRun(list.map((l) => l.text), limit);
@@ -91,7 +99,6 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
 
   useEffect(() => {
     api.providers().then((p) => setProviders(p.filter((x) => x.capability === 'voice')));
-    api.getSettings().then(setSettings);
   }, []);
   const loadVoices = (refresh = false) => {
     if (!refresh) setVoices([]);
@@ -171,15 +178,30 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
     } else setVoiceError(r.error ?? 'No se pudo generar la muestra');
   };
 
-  // "Escuchar todo": plays every line in order.
+  // "Escuchar todo": plays every line in order; the button pauses and resumes it.
+  const allAudio = useRef<HTMLAudioElement | null>(null);
+  const [allPaused, setAllPaused] = useState(false);
   const playAll = (i = 0) => {
-    const withAudio = list.filter((l) => l.url);
-    if (i >= withAudio.length) return setPlayingAll(null);
+    const withAudio = playable;
+    if (i >= withAudio.length) {
+      allAudio.current = null;
+      return setPlayingAll(null);
+    }
     setPlayingAll(i);
     const a = new Audio(withAudio[i].url);
-    a.onended = () => playAll(i + 1);
+    allAudio.current = a;
+    a.onplay = () => setAllPaused(false);
+    a.onpause = () => !a.ended && setAllPaused(true); // also when another audio takes over
+    a.onended = () => allAudio.current === a && playAll(i + 1);
     void a.play();
   };
+  const toggleAll = () => {
+    const a = allAudio.current;
+    if (!a) return playAll();
+    if (a.paused) void a.play();
+    else a.pause();
+  };
+  useEffect(() => () => allAudio.current?.pause(), []);
 
   if (!list.length) {
     return <Empty icon={<Mic className="size-5" />} title="No hay frases del narrador" hint="Aprueba el guion para continuar; las frases se toman de la locución de cada escena." />;
@@ -210,21 +232,67 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const fitsCount = heygen ? hgPlan.fits : planAll.fits;
   const meterPct = !unlimited && (paid || heygen) ? Math.min(100, Math.round((need / Math.max(1, limit)) * 100)) : 0;
 
+  // Two tabs: set up the voice, then hear the takes. Opens on the results once there are any.
+  const view = tab ?? (generated > 0 || st === 'working' ? 'results' : 'config');
+  const generateAll = () => {
+    setRunIds(null);
+    void api.act(episode.id, { step: 'voice', type: 'generate' });
+    setTab('results');
+  };
+  const generateCost = paid ? `≈ ${fmt(planAll.total)} créditos` : heygen ? (hgPlan.fits < list.length ? `≈ ${hgPlan.fits} de ${list.length} frases` : `≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'} premium`) : '';
+
   return (
     <div className="space-y-5">
+      {/* Two parts of the step: pick the voice, then the narration it produced. */}
+      <div role="tablist" className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-panel/60 p-1.5">
+        {(
+          [
+            {
+              id: 'config',
+              icon: <Mic className="size-4" />,
+              label: 'Elegir voz',
+              detail: episode.voice ? episode.voice.voiceName : 'Ninguna elegida',
+              tone: episode.voice ? 'text-ok' : 'text-faint',
+            },
+            {
+              id: 'results',
+              icon: st === 'working' ? <Loader2 className="size-4 animate-spin" /> : <AudioLines className="size-4" />,
+              label: 'Narración',
+              detail: st === 'working' ? `Generando… ${runTotal - waitingCount} de ${runTotal}` : generated ? `${generated} de ${list.length} frases` : 'Sin generar',
+              tone: st === 'working' ? 'text-brand-2' : generated === list.length ? 'text-ok' : generated ? 'text-warn' : 'text-faint',
+            },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={view === t.id}
+            onClick={() => setTab(t.id)}
+            className={cx(
+              'no-drag flex min-w-0 items-center gap-3 rounded-xl px-4 py-2.5 text-left transition-colors',
+              view === t.id ? 'bg-panel-2 shadow-sm ring-1 ring-brand/40' : 'hover:bg-panel-2/50',
+            )}
+          >
+            <span className={cx('grid size-8 shrink-0 place-items-center rounded-lg', view === t.id ? 'bg-brand/15 text-brand-2' : 'bg-panel-2 text-mute')}>{t.icon}</span>
+            <span className="min-w-0">
+              <span className={cx('block text-[13.5px] font-semibold', view === t.id ? 'text-ink' : 'text-mute')}>{t.label}</span>
+              <span className={cx('block truncate text-[11.5px]', t.tone)}>{t.detail}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {view === 'config' && (
+        <>
       {/* ── 1. The voice ───────────────────────────────────────────────────────────────────── */}
       <Card className="p-5">
         <SectionTitle
           title="Voz del narrador"
-          hint={
-            prov?.implemented && !usable
-              ? 'ElevenLabs consume créditos. Habilítalo en Ajustes → Proveedores y agrega tu clave de API.'
-              : 'Usa la misma voz en toda la serie. Escucha las muestras gratuitas y selecciona una.'
-          }
-          right={prov && billingTag(prov, !!settings?.allowPaidProviders)}
+          hint="Usa la misma voz en toda la serie. Escucha las muestras gratuitas y selecciona una."
+          right={prov && billingTag(prov)}
         />
 
-        <div className="mb-4 grid grid-cols-[minmax(200px,260px)_1fr] gap-4">
+        <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">
           <Field label="Proveedor">
             <Select
               value={providerId}
@@ -299,7 +367,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
           </div>
         )}
 
-        <div className="grid max-h-[300px] grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2 overflow-y-auto pr-1">
+        <div className="grid max-h-[300px] grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-2 overflow-y-auto pr-1">
           {filtered.map((v) => {
             const selected = episode.voice?.voiceId === v.id;
             return (
@@ -381,7 +449,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                 : 'AdFlow verifica cada frase antes de enviarla y se detiene si superaría el límite. Un video completo usa ≈ 400–600 créditos (1 por carácter).'
             }
           />
-          <div className="grid grid-cols-[180px_1fr] items-center gap-5">
+          <div className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] items-center gap-5">
             <Field label="Por ejecución">
               <div className="relative">
                 <Coins className="absolute left-3 top-2.5 size-4 text-faint" />
@@ -434,7 +502,59 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
         </Card>
       )}
 
+      <Card className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+        <span className={cx('grid size-9 shrink-0 place-items-center rounded-xl', episode.voice ? 'bg-brand/15 text-brand-2' : 'bg-panel-2 text-faint')}>
+          <Wand2 className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold text-ink">{!episode.voice ? 'Falta elegir la voz' : generated ? 'Narración generada' : 'Todo listo para generar'}</p>
+          <p className="text-[12px] text-faint">
+            {!episode.voice
+              ? 'Elige una voz de la lista para generar la narración.'
+              : generated
+                ? `${generated} de ${list.length} frases con audio. Si cambiaste la voz, regenéralas todas.`
+                : `Se generarán ${list.length} frases con ${episode.voice.voiceName}.`}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={generated ? 'secondary' : 'primary'}
+            icon={generated ? <RefreshCw className="size-4" /> : <Wand2 className="size-4" />}
+            loading={st === 'working'}
+            disabled={!episode.voice || !usable}
+            title={!episode.voice ? 'Elige una voz primero' : ''}
+            onClick={generateAll}
+          >
+            {generated ? 'Regenerar todas' : 'Generar la narración'}
+            {generateCost && <span className={cx('rounded-md px-1.5 py-0.5 text-[11px]', generated ? 'bg-panel text-faint' : 'bg-white/15 text-white/90')}>{generateCost}</span>}
+          </Button>
+          {generated > 0 && (
+            <Button variant="primary" icon={<AudioLines className="size-4" />} onClick={() => setTab('results')}>
+              Ver la narración
+            </Button>
+          )}
+        </div>
+      </Card>
+        </>
+      )}
+
+      {view === 'results' && generated === 0 && st !== 'working' && (
+        <Card className="p-5">
+          <Empty
+            icon={<Mic className="size-5" />}
+            title="Todavía no hay voces generadas"
+            hint="Elige la voz y genera la narración; las frases aparecerán aquí."
+            action={
+              <Button size="sm" onClick={() => setTab('config')}>
+                Elegir voz
+              </Button>
+            }
+          />
+        </Card>
+      )}
+
       {/* ── 3. The narration ─────────────────────────────────────────────────────────────────── */}
+      {view === 'results' && (generated > 0 || st === 'working') && (
       <Card className="p-5">
         <SectionTitle
           title="Narración"
@@ -456,22 +576,24 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                   {changedLines.length} con el texto cambiado
                 </Tag>
               )}
-              <Button size="sm" icon={playingAll !== null ? <Pause className="size-3.5" /> : <Play className="size-3.5" />} disabled={!generated} onClick={() => playAll()}>
-                Escuchar todo
+              <Button size="sm" icon={playingAll !== null && !allPaused ? <Pause className="size-3.5" /> : <Play className="size-3.5" />} disabled={!generated} onClick={toggleAll}>
+                {playingAll === null ? 'Escuchar todo' : allPaused ? 'Reanudar' : 'Pausar'}
               </Button>
             </>
           }
         />
 
-        <div className="space-y-1.5">
+        {/* Narrow: the player goes under the text so the line keeps room to be read. */}
+        <div className="@container space-y-1.5">
           {list.map((l) => {
-            const playing = playingAll !== null && list.filter((x) => x.url)[playingAll]?.id === l.id;
+            const playing = playingAll !== null && playable[playingAll]?.id === l.id;
+            const waiting = isWaiting(l);
             return (
               <div
                 key={l.id}
                 className={cx(
-                  'grid grid-cols-[44px_minmax(0,1fr)_minmax(180px,240px)_auto] items-center gap-3 rounded-xl border px-3.5 py-2.5',
-                  playing ? 'border-brand/50 bg-brand/5' : l.stale ? 'border-warn/40 bg-warn/5' : 'border-line bg-panel-2/30',
+                  'grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 @2xl:grid-cols-[44px_minmax(0,1fr)_minmax(180px,240px)_auto] rounded-xl border px-3.5 py-2.5',
+                  playing ? 'border-brand/50 bg-brand/5' : waiting ? 'border-dashed border-line opacity-60' : l.stale ? 'border-warn/40 bg-warn/5' : 'border-line bg-panel-2/30',
                 )}
               >
                 <span className="font-mono text-[12px] font-semibold text-mute">{l.id}</span>
@@ -493,8 +615,19 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                     <p className="selectable mt-1 text-[11.5px] text-warn/90">El audio todavía dice: «{l.recordedText}»</p>
                   )}
                 </div>
-                {l.url ? <audio src={l.url} controls className="h-8 w-full" /> : <span className="justify-self-start"><Tag>Sin audio</Tag></span>}
+                {waiting ? (
+                  <span className="col-span-2 col-start-2 row-start-2 flex h-8 items-center gap-2 rounded-full border border-line bg-panel-2/40 px-3 text-[11.5px] text-faint @2xl:col-span-1 @2xl:col-start-auto @2xl:row-start-auto">
+                    <Loader2 className="size-3 animate-spin text-brand-2" /> En espera…
+                  </span>
+                ) : l.url ? (
+                  <audio src={l.url} controls className="col-span-2 col-start-2 row-start-2 h-8 w-full @2xl:col-span-1 @2xl:col-start-auto @2xl:row-start-auto" />
+                ) : (
+                  <span className="col-start-2 row-start-2 justify-self-start @2xl:col-start-auto @2xl:row-start-auto">
+                    <Tag>Sin audio</Tag>
+                  </span>
+                )}
                 <Button
+                  className="col-start-3 row-start-1 @2xl:col-start-auto @2xl:row-start-auto"
                   size="sm"
                   variant={l.stale ? 'primary' : 'ghost'}
                   icon={l.url ? <RefreshCw className="size-3.5" /> : <Wand2 className="size-3.5" />}
@@ -504,7 +637,10 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                       ? 'Elige una voz primero'
                       : `Genera solo ${l.id}${paid ? ` (≈ ${fmt(lineCredits(l.text))} créditos)` : heygen ? ` (${heygenLineCredits(l.text)} crédito premium)` : ''}`
                   }
-                  onClick={() => api.act(episode.id, { step: 'voice', type: 'generate', lineIds: [l.id] })}
+                  onClick={() => {
+                    setRunIds([l.id]);
+                    void api.act(episode.id, { step: 'voice', type: 'generate', lineIds: [l.id] });
+                  }}
                 >
                   {l.url ? 'Regenerar' : 'Generar'}
                 </Button>
@@ -521,27 +657,19 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
               icon={<Wand2 className="size-3.5" />}
               loading={st === 'working'}
               disabled={!episode.voice || !usable}
-              onClick={() => api.act(episode.id, { step: 'voice', type: 'generate', lineIds: missingLines.map((l) => l.id) })}
+              onClick={() => {
+                setRunIds(missingLines.map((l) => l.id));
+                void api.act(episode.id, { step: 'voice', type: 'generate', lineIds: missingLines.map((l) => l.id) });
+              }}
             >
               {changedLines.length ? 'Generar las que faltan o cambiaron' : 'Generar las que faltan'}
               {paid ? ` (≈ ${fmt(planMissing.total)})` : ''}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant={generated ? 'ghost' : 'primary'}
-            icon={<Wand2 className="size-3.5" />}
-            loading={st === 'working'}
-            disabled={!episode.voice || !usable}
-            title={!episode.voice ? 'Elige una voz primero' : ''}
-            onClick={() => api.act(episode.id, { step: 'voice', type: 'generate' })}
-          >
-            {generated ? 'Regenerar todas' : 'Generar la narración'}
-            {paid ? ` (≈ ${fmt(planAll.total)})` : heygen ? (hgPlan.fits < list.length ? ` (≈ ${hgPlan.fits} de ${list.length} frases)` : ` (≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'})`) : ''}
-          </Button>
           <ApproveButton episode={episode} step="voice" disabled={st === 'working' || generated < list.length} />
         </div>
       </Card>
+      )}
     </div>
   );
 }

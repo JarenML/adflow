@@ -338,7 +338,7 @@ function SceneCard({ s, i, active, playing, onSelect }: { s: Scene; i: number; a
       }}
       title={onSelect ? (active ? 'Escena elegida para el chat de Claude (clic para quitarla)' : 'Clic para pedirle a Claude un cambio en esta escena') : undefined}
       className={cx(
-        'relative grid grid-cols-[84px_1fr] gap-4 rounded-xl border bg-panel-2/40 p-4 transition-colors',
+        'relative grid grid-cols-[84px_minmax(0,1fr)] gap-4 rounded-xl border bg-panel-2/40 p-4 transition-colors',
         onSelect && 'cursor-pointer hover:border-line-2',
         active ? 'border-brand/60 glow' : 'border-line',
       )}

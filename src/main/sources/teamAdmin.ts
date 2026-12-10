@@ -30,6 +30,9 @@ interface RemoteEpisode {
   publication: { network: string; date: string; url: string | null; utmContent: string | null } | null;
   brief?: string;
   scriptText?: { guion: string; escenas: string | null; at: string; by: string | null } | null;
+  /** Sent by newer admins; older ones leave the library ordered by id. */
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 /** What GET /api/adflow/playbook returns (PlaybookManifest in robles.ai). */
@@ -399,6 +402,8 @@ export const teamAdminSource: EpisodeSource = {
       step: r.step ?? undefined,
       assignee: r.assigneeName ?? undefined,
       publication: r.publication ? { network: r.publication.network, date: r.publication.date, url: r.publication.url ?? undefined, utmContent: r.publication.utmContent ?? undefined } : undefined,
+      createdAt: r.createdAt ?? undefined,
+      updatedAt: r.updatedAt ?? undefined,
     }));
   },
 

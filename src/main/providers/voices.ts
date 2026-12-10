@@ -175,5 +175,5 @@ export async function synthesize(
     });
     return fs.existsSync(out) ? { ok: true, file: out } : { ok: false, file: out, error: res.stderr.trim() || 'Sin audio' };
   }
-  return { ok: false, file: outFile, error: 'Este proveedor consume créditos y no está habilitado en Ajustes.' };
+  return { ok: false, file: outFile, error: 'AdFlow no puede generar la voz con este proveedor por esta vía.' };
 }

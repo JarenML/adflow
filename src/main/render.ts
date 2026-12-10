@@ -335,6 +335,33 @@ export async function frameAt(video: string, seconds: number, out: string, signa
   return fs.existsSync(out);
 }
 
+/** An image as a PNG: a second of a video (t) or an image, cut to [x, y, width, height] if given. */
+export async function extractImage(
+  input: string,
+  out: string,
+  opts: { t?: number; crop?: [number, number, number, number] },
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; error?: string }> {
+  const runtime = remotionRuntime();
+  const crop = opts.crop?.map((n) => Math.round(n));
+  const args = [
+    '-y',
+    '-loglevel',
+    'error',
+    ...(opts.t !== undefined ? ['-ss', opts.t.toFixed(2)] : []),
+    '-i',
+    input,
+    ...(crop ? ['-vf', `crop=${crop[2]}:${crop[3]}:${crop[0]}:${crop[1]}`] : []),
+    '-frames:v',
+    '1',
+    out,
+  ];
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(out, { force: true });
+  const r = await (runtime ? runCli('npx', ['remotion', 'ffmpeg', ...args], { cwd: runtime, timeoutMs: 60_000, signal }) : runCli('ffmpeg', args, { timeoutMs: 60_000, signal }));
+  return fs.existsSync(out) ? { ok: true } : { ok: false, error: (r.stderr || r.stdout).trim().split('\n').pop()?.slice(0, 200) || 'ffmpeg falló' };
+}
+
 /** The 4:5 for the feeds lives in the same project as the composition «Feed» (playbook template). */
 export const hasFeedComposition = (project: string) => {
   const root = path.join(project, 'src', 'Root.tsx');

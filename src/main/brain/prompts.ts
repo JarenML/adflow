@@ -588,3 +588,74 @@ ${change}
 
 Al terminar, responde en una línea con el titular elegido.`;
 }
+
+/**
+ * Entrega → Miniaturas minimalistas: no image is drawn. Claude writes miniaturas/minimalista.json with the
+ * texts and the episode's own pictures (the person, the product screen) and AdFlow composes 4 variations
+ * per format from them (src/shared/minimalCover.ts).
+ */
+export function minimalCoversPrompt(opts: { brandFiles: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] }): string {
+  const brand = opts.brandFiles.length ? opts.brandFiles.map((f) => `  - ${f}`).join('\n') : '  (no hay archivos de marca en el playbook)';
+  const change = opts.feedback
+    ? `
+## Cambio pedido (manda sobre lo de arriba)
+Lee miniaturas/minimalista.json (ya existe) y cámbialo según esto${opts.format ? ` (AdFlow solo vuelve a componer la ${opts.format === '9x16' ? '9:16' : '4:5'})` : ''}:
+«${opts.feedback}»
+Cambia lo mínimo.`
+    : '';
+  return `Paso de entrega: las MINIATURAS MINIMALISTAS del video (portadas). Aquí no se dibuja nada con IA:
+AdFlow compone cada miniatura con el material del propio episodio. Tú eliges los textos y las imágenes.
+
+## Cómo queda (para que elijas bien)
+De arriba abajo, sobre fondo oscuro: el logo chico arriba a la izquierda; el título grande en blanco con
+su parte clave en el color de acento (máx. 3 líneas); la persona del video con la cara justo debajo del
+título (donde la foto no llega, la misma foto desenfocada y oscura); la pantalla del producto o la demo en
+un marco redondeado con brillo, con el personaje de la marca parado encima si lo hay; abajo el cierre en
+dos líneas (la 2.ª en el color de acento) y una línea gris. AdFlow hace 2 variaciones por formato (9:16 y
+4:5): A el gancho con el cierre y B el cierre como título con la llamada a la acción. Con dos imágenes de
+la persona, A usa la primera y B la segunda.
+
+Lee guion.md, escenas.json, anuncio.md (si existe) y el brief, y MIRA las imágenes del episodio (la carpeta
+de imágenes de escena y los clips que haya) antes de elegir.
+
+## Escribe miniaturas/minimalista.json (JSON válido, sin comentarios)
+{
+  "texto": {
+    "gancho": "la pregunta o el problema, 6–9 palabras, en palabras del cliente",
+    "destacado": "el trozo FINAL del gancho que va en color (copiado exacto del gancho)",
+    "cierre": "el resultado en dos partes: Primera frase. *Segunda frase en color.*",
+    "cta": ["Pruébalo gratis", "en <dónde>"],
+    "subtitulo": "línea gris corta: nombre de la demo o del producto · dónde probarlo"
+  },
+  "personas": [
+    { "imagen": "ruta/escena.png", "cara": { "x": 0.32, "y": 0.27, "ancho": 0.17 } }
+  ],
+  "pantalla": { "imagen": "ruta/escena-demo.png", "recorte": [x, y, ancho, alto] },
+  "logo": "ruta absoluta del logo o null",
+  "marca": "nombre de la marca (se escribe si no hay logo)",
+  "sticker": "ruta absoluta del personaje de la marca (PNG con fondo transparente) o null",
+  "acento": "#22D3EE"
+}
+
+## Reglas
+- personas (1 o 2): imágenes LIMPIAS de la persona, sin textos encima: imágenes de escena o clips crudos
+  ({ "video": "ruta.mp4", "t": segundo } en vez de "imagen"). NUNCA el video final editado: trae
+  subtítulos y rótulos que saldrían en la miniatura. Elige dónde la persona se vea
+  bien: ojos abiertos, boca cerrada, cara grande y clara.
+- cara: mira la imagen y da el centro (x, y) y el ancho de la cara como fracciones de la imagen (0 a 1).
+  Si no hay una cara clara, null: la imagen va a todo el ancho bajo el título.
+- pantalla: lo que dice de qué trata el video (la demo o el producto en acción). Una imagen de escena o un
+  cuadro de un clip ({ "video", "t" }); "recorte" [x, y, ancho, alto] en píxeles es opcional, para quedarte
+  solo con la pantalla. Sin nada que mostrar: null.
+- logo: tiene que leerse sobre fondo oscuro (letras claras). Si el único logo tiene letras oscuras, pon null
+  y escribe el nombre en "marca". sticker: solo si hay un PNG del personaje de la marca; null si ya aparece
+  en las imágenes de la persona.
+- acento: el color de acento de la marca si el playbook lo define; si no, #22D3EE.
+- Textos en español con tildes y ¿ ¡, cortos: el título no puede pasar de 3 líneas. Sin cifras de
+  resultados ni precios.
+- Rutas del episodio relativas a su carpeta; las de marca, absolutas. Archivos de marca disponibles:
+${brand}
+${change}
+
+Al terminar, responde en una línea con el gancho elegido.`;
+}

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+try { process.loadEnvFile(path.join(root, '.env')); } catch {} // ponytail: optional .env (ADFLOW_TEAM_URL, ADFLOW_TEAM_TOKEN)
 const electron = (await import('electron')).default;
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
