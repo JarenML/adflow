@@ -178,8 +178,8 @@ export interface AdflowApi {
   uploadFinalVideo(id: string): Promise<RemoteVideo[]>;
   /** Entrega → Miniaturas: Claude's plan, the images on disk and the cover versions in the panel. */
   coversView(id: string): Promise<CoversView>;
-  /** «Enviar al panel» de las miniaturas: both formats as one cover version; the panel uses it as the post's cover. */
-  uploadCovers(id: string): Promise<RemoteCover[]>;
+  /** «Enviar al panel» of one miniatura: its two formats as one cover version, which the panel makes its current cover. */
+  uploadCovers(id: string, variant: import('./covers').CoverVariant): Promise<RemoteCover[]>;
   /** «Marcar como entregado»: with the video (9:16 and 4:5), texts and covers in the panel, the episode is Terminado. */
   deliver(id: string): Promise<EpisodeState>;
   renderReport(id: string): Promise<RenderReport | null>;

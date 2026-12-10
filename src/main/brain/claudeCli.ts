@@ -18,6 +18,8 @@ export interface BrainRun {
   prompt: string;
   /** Appended to Claude Code's own system prompt (written to a file to avoid command-line limits). */
   system?: string;
+  /** File name for `system` inside .adflow/ (a question runs next to a step: each needs its own). */
+  systemFile?: string;
   sessionId?: string;
   model?: string;
   effort?: string;
@@ -144,7 +146,7 @@ export function runBrain(run: BrainRun): Promise<BrainResult> {
   }
   if (run.allowedTools?.length) args.push('--allowedTools', ...run.allowedTools);
   if (run.system) {
-    const sysFile = path.join(adflowDir, 'system-prompt.md');
+    const sysFile = path.join(adflowDir, run.systemFile ?? 'system-prompt.md');
     fs.writeFileSync(sysFile, run.system, 'utf8');
     args.push('--append-system-prompt-file', sysFile);
   }

@@ -168,7 +168,8 @@ export interface EpisodeState {
   current: StepId;
   steps: Record<StepId, StepState>;
   providers: Record<Capability, string>;
-  brain: { account: string; model: string; sessions: Partial<Record<StepId, string>> };
+  /** askSession: Claude's session for the questions mode of the chat (one per episode, any step). */
+  brain: { account: string; model: string; sessions: Partial<Record<StepId, string>>; askSession?: string };
   voice?: VoiceChoice;
   /** Max ElevenLabs credits one narrator run may spend (it stops before passing it). */
   voiceCreditLimit?: number;
@@ -291,8 +292,11 @@ export interface ActivityEvent {
   episodeId: string;
   step: StepId;
   at: string;
-  kind: 'start' | 'text' | 'tool' | 'result' | 'error' | 'info';
+  /** question: what the person asked in the questions mode of the chat. */
+  kind: 'start' | 'text' | 'tool' | 'result' | 'error' | 'info' | 'question';
   text: string;
+  /** 'ask': part of the questions mode (Claude only answers, it cannot change anything). */
+  mode?: 'ask';
 }
 
 export interface DiagnosticItem {
@@ -428,17 +432,25 @@ export type PipelineAction =
   /** Sends the post text (built from anuncio.md) to the team's panel again. */
   | { step: 'publish'; type: 'sendCaption' }
   | { step: 'publish'; type: 'feedback'; message: string }
-  /** Entrega → Miniaturas: Claude writes the copy and prompts, Codex draws the 9:16 and the 4:5. */
-  | { step: 'publish'; type: 'covers' }
-  /** A change to the miniaturas (both, or only one format): Claude rewrites, Codex draws again. */
-  | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5' }
+  /**
+   * Entrega → Miniaturas. ilustrada (default): Claude writes the copy and prompts, Codex draws the 9:16
+   * and the 4:5. minimalista: Claude picks the texts and the episode's pictures, AdFlow composes 4
+   * variations per format.
+   */
+  | { step: 'publish'; type: 'covers'; style?: import('./covers').CoverStyle }
+  /** A change to the miniaturas (both, or only one format): Claude rewrites, they are made again. */
+  | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5'; style?: import('./covers').CoverStyle }
   /** Codex draws again with the same prompts. */
   | { step: 'publish'; type: 'coversRedraw'; format?: '9x16' | '4x5' }
   | { step: 'publish'; type: 'markPublished'; publication: Publication }
   | { step: 'publish'; type: 'unpublish' }
   | { step: StepId; type: 'approve' }
   | { step: StepId; type: 'reopen' }
-  | { step: StepId; type: 'cancel' };
+  | { step: StepId; type: 'cancel' }
+  /** A question in the chat's questions mode: Claude answers with read-only tools and changes nothing. */
+  | { step: StepId; type: 'ask'; message: string }
+  /** Stops the question being answered. */
+  | { step: StepId; type: 'cancelAsk' };
 
 /** The last final render of an episode (.adflow/render.json). */
 export interface RenderReport {

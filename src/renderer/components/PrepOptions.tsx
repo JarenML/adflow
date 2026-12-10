@@ -61,7 +61,7 @@ export function PrepOptions({
   return (
     <>
       <Card className="p-5">
-        <SectionTitle title="Conexiones" hint="Proveedor de cada parte del video. Se toman de los valores predeterminados de Ajustes; los que consumen créditos deben habilitarse allí." />
+        <SectionTitle title="Conexiones" hint="Proveedor de cada parte del video. Se toman de los valores predeterminados de Ajustes → Proveedores." />
         {/* Narrow: the selector drops under its name and tags instead of being squeezed between them. */}
         <div className="@container space-y-2.5">
           {CAPS.map((cap) => {

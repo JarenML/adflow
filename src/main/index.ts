@@ -8,6 +8,7 @@ import type { AdflowApi } from '@shared/api';
 import { checkScript } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
+import { COVER_FORMATS, type CoverVariant } from '@shared/covers';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
 import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
@@ -212,7 +213,7 @@ function registerIpc() {
   });
   // Miniaturas: the plan, the local images and the cover versions the panel keeps.
   handle('coversView', async (id: string) => {
-    const base = { plan: pipeline.coverPlan(id), local: pipeline.covers(id) };
+    const base = { plan: pipeline.coverPlan(id), minimal: pipeline.minimalPlan(id), local: pipeline.covers(id), items: pipeline.coverItems(id) };
     const remote = teamEpisode(id);
     if (!remote) return { ...base, team: false, storage: false, remote: [] };
     try {
@@ -222,14 +223,16 @@ function registerIpc() {
       return { ...base, team: true, storage: false, remote: [], error: String((err as Error).message ?? err) };
     }
   });
-  handle('uploadCovers', async (id: string) => {
+  // One miniatura, both formats, as a new cover version: the panel makes it the current one.
+  handle('uploadCovers', async (id: string, variant: CoverVariant) => {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
-    const local = pipeline.covers(id);
-    if (!local.length) throw new Error('Aún no hay miniaturas: créalas primero.');
+    const item = pipeline.coverItems(id).find((i) => i.variant === variant);
+    if (!item) throw new Error('Esa miniatura no existe: créala primero.');
+    if (!item.complete) throw new Error('A esa miniatura le falta uno de los dos formatos: créala de nuevo.');
     const dir = pipeline.get(id).dir;
-    const covers = await uploadCovers(remote, local.map((c) => ({ path: path.join(dir, c.file), format: c.format })));
-    pipeline.markCoversUploaded(id, covers[0]?.version ?? 0);
+    const covers = await uploadCovers(remote, COVER_FORMATS.map((format) => ({ path: path.join(dir, item.files[format]!.file), format })));
+    pipeline.markCoversUploaded(id, variant, covers[0]?.version ?? 0, item.hash);
     return covers;
   });
   handle('renderReport', (id: string) => pipeline.renderReport(id));
