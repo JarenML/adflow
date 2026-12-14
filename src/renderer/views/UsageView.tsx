@@ -1,11 +1,12 @@
-// «Uso»: every provider AdFlow works with, whether it is connected and how much of its quota is left.
+// «Uso»: every provider AdFlow works with, whether it is connected and how much of its quota is used.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { AudioLines, Bot, Clapperboard, ImageIcon, KeyRound, Mic, RefreshCw, Users } from 'lucide-react';
+import { AudioLines, Bot, Clapperboard, ImageIcon, Mic, RefreshCw, Settings2, Users } from 'lucide-react';
 import type { LimitWindow, McpBalances, McpServer, ProviderUsageReport } from '@shared/api';
 import type { DiagnosticItem, EpisodeState } from '@shared/types';
 import { api, useClaudeUsage, useCodexUsage, useTeamIdentity } from '../lib/api';
 import { Button, Card, cx } from '../components/ui';
+import { elevenConnector, heygenInUse } from '../lib/mcp';
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const day = (ms: number) => new Date(ms).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -21,7 +22,7 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
   pending: { label: 'Comprobando…', cls: 'border-line-2 bg-panel-2 text-faint' },
 };
 
-/** A ring that fills with the used share; the centre says what is left. */
+/** A ring that fills with the used share (the fuller, the closer to the limit); the centre says how much is used. */
 function Gauge({ pct, label, sub, size = 108 }: { pct: number; label: string; sub?: string; size?: number }) {
   const r = 42;
   const c = 2 * Math.PI * r;
@@ -47,8 +48,8 @@ function Gauge({ pct, label, sub, size = 108 }: { pct: number; label: string; su
         </svg>
         <div className="absolute inset-0 grid place-items-center text-center">
           <div>
-            <p className="text-[19px] font-semibold tabular-nums leading-none text-ink">{Math.round(100 - p)}%</p>
-            <p className="mt-1 text-[10px] text-faint">restante</p>
+            <p className="text-[19px] font-semibold tabular-nums leading-none text-ink">{Math.round(p)}%</p>
+            <p className="mt-1 text-[10px] text-faint">usado</p>
           </div>
         </div>
       </div>
@@ -102,23 +103,42 @@ function ProviderCard({
 
 const Note = ({ children }: { children: ReactNode }) => <p className="text-center text-[12px] leading-relaxed text-faint">{children}</p>;
 
+// Validated as a set on the dark panel (dataviz validate_palette: lightness band, CVD and normal-vision
+// separation on every pair, 3:1 contrast). Each provider keeps its color wherever it shows.
 const PROVIDER_GROUPS = [
   { id: 'claude', label: 'Claude', color: '#7c5cff' },
-  { id: 'codex', label: 'Codex', color: '#22d3ee' },
-  { id: 'elevenlabs', label: 'ElevenLabs', color: '#f5b544' },
-  { id: 'heygen', label: 'HeyGen', color: '#3ecf8e' },
+  { id: 'codex', label: 'Codex', color: '#0b98b8' },
+  { id: 'elevenlabs', label: 'ElevenLabs', color: '#d28e05' },
+  { id: 'heygen', label: 'HeyGen', color: '#e24d8b' },
   { id: 'other', label: 'Otros', color: '#5b6477' },
 ] as const;
 const groupOf = (provider: string) => PROVIDER_GROUPS.find((g) => g.id !== 'other' && provider.startsWith(g.id))?.id ?? 'other';
 
+const weekday = (ms: number) => new Date(ms).toLocaleDateString('es-PE', { weekday: 'short' }).replace('.', '');
+const month = (ms: number) => new Date(ms).toLocaleDateString('es-PE', { month: 'short' }).replace('.', '');
+const longDay = (ms: number) => new Date(ms).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });
+const plural = (n: number) => `${n} tarea${n === 1 ? '' : 's'}`;
+
+/** Clean ticks from 0: steps of 1, 2 or 5 × 10ⁿ, about three of them. */
+function ticksFor(max: number): number[] {
+  const raw = Math.max(1, max) / 3;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? pow * 10;
+  const top = Math.max(step, Math.ceil(max / step) * step);
+  return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
+}
+
 /** What AdFlow itself ran, per day and provider: from every episode's cost log. */
 function ActivityChart({ episodes }: { episodes: EpisodeState[] }) {
   const DAYS = 14;
-  const { days, max, totals, claudeUsd } = useMemo(() => {
+  const PLOT_H = 168;
+  const [hover, setHover] = useState<number | null>(null);
+  const [asTable, setAsTable] = useState(false);
+  const { days, totals, total, claudeUsd, busiest } = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     start.setDate(start.getDate() - (DAYS - 1));
-    const days = Array.from({ length: DAYS }, (_, i) => ({ at: start.getTime() + i * 86_400_000, by: {} as Record<string, number> }));
+    const days = Array.from({ length: DAYS }, (_, i) => ({ at: start.getTime() + i * 86_400_000, by: {} as Record<string, number>, total: 0 }));
     const totals: Record<string, number> = {};
     let claudeUsd = 0;
     for (const e of episodes)
@@ -127,59 +147,185 @@ function ActivityChart({ episodes }: { episodes: EpisodeState[] }) {
         if (i < 0 || i >= DAYS) continue;
         const g = groupOf(c.provider);
         days[i].by[g] = (days[i].by[g] ?? 0) + 1;
+        days[i].total += 1;
         totals[g] = (totals[g] ?? 0) + 1;
         if (g === 'claude') claudeUsd += c.usd ?? 0;
       }
-    const max = Math.max(1, ...days.map((d) => Object.values(d.by).reduce((a, b) => a + b, 0)));
-    return { days, max, totals, claudeUsd };
+    const total = days.reduce((n, d) => n + d.total, 0);
+    const busiest = days.reduce((best, d, i) => (d.total > days[best].total ? i : best), 0);
+    return { days, totals, total, claudeUsd, busiest };
   }, [episodes]);
-  const any = Object.keys(totals).length > 0;
+  const groups = PROVIDER_GROUPS.filter((g) => totals[g.id]);
+  const ticks = ticksFor(days[busiest]?.total ?? 0);
+  const top = ticks[ticks.length - 1];
+  const shown = hover ?? null;
+
   return (
     <Card className="p-5">
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <p className="text-[14px] font-semibold text-ink">Actividad de AdFlow</p>
-          <p className="text-[11.5px] text-faint">Tareas enviadas a cada proveedor en los últimos {DAYS} días, en todos los episodios.</p>
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 max-w-2xl">
+          <p className="text-[14px] font-semibold text-ink">Tareas por día y proveedor</p>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-faint">
+            Últimos {DAYS} días, en todos los episodios. Una tarea es un trabajo que AdFlow le encarga a un proveedor: un paso de Claude, una imagen de Codex, una voz o un clip.
+          </p>
         </div>
-        {claudeUsd > 0 && <p className="text-[12px] text-mute">Claude: ≈ US$ {claudeUsd.toFixed(2)} equivalentes (cubiertos por la suscripción)</p>}
+        {total > 0 && (
+          <div className="text-right">
+            <p className="text-[26px] font-semibold leading-none text-ink">{total}</p>
+            <p className="mt-1 text-[11.5px] text-faint">tareas en {DAYS} días</p>
+          </div>
+        )}
       </div>
-      {any ? (
-        <>
-          <div className="flex h-40 items-end gap-1.5">
-            {days.map((d) => {
-              const total = Object.values(d.by).reduce((a, b) => a + b, 0);
-              return (
-                <div key={d.at} className="group relative flex h-full min-w-0 flex-1 flex-col justify-end" title={`${day(d.at)} · ${total} tarea${total === 1 ? '' : 's'}`}>
-                  <motion.div
-                    className="flex flex-col-reverse overflow-hidden rounded-md bg-panel-2/40"
-                    initial={{ height: 0 }}
-                    animate={{ height: `${(total / max) * 100}%` }}
-                    transition={{ duration: 0.6, ease: 'easeOut' }}
-                  >
-                    {PROVIDER_GROUPS.map((g) => (d.by[g.id] ? <div key={g.id} style={{ flexGrow: d.by[g.id], background: g.color }} className="min-h-[2px] opacity-85 group-hover:opacity-100" /> : null))}
-                  </motion.div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 flex gap-1.5">
-            {days.map((d, i) => (
-              <span key={d.at} className="min-w-0 flex-1 truncate text-center text-[10px] text-faint">
-                {i % 2 === 0 || i === DAYS - 1 ? new Date(d.at).getDate() : ''}
-              </span>
-            ))}
-          </div>
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3">
-            {PROVIDER_GROUPS.filter((g) => totals[g.id]).map((g) => (
-              <span key={g.id} className="flex items-center gap-2 text-[12px] text-mute">
-                <span className="size-2.5 rounded-sm" style={{ background: g.color }} />
-                {g.label} <span className="tabular-nums text-ink">{totals[g.id]}</span>
-              </span>
-            ))}
-          </div>
-        </>
-      ) : (
+
+      {total === 0 ? (
         <p className="py-10 text-center text-[12.5px] text-faint">Sin actividad en los últimos {DAYS} días.</p>
+      ) : (
+        <>
+          {/* Legend first: who each color is, and how many tasks each got. */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <ul className="flex flex-wrap gap-x-5 gap-y-2" aria-label="Proveedores">
+              {groups.map((g) => (
+                <li key={g.id} className="flex items-center gap-2 text-[12px] text-mute">
+                  <span className="size-2.5 rounded-[3px]" style={{ background: g.color }} aria-hidden="true" />
+                  {g.label}
+                  <span className="font-semibold tabular-nums text-ink">{totals[g.id]}</span>
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="no-drag text-[11.5px] text-faint underline-offset-2 hover:text-ink hover:underline" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
+              {asTable ? 'Ver como gráfico' : 'Ver como tabla'}
+            </button>
+          </div>
+
+          {asTable ? (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="border-b border-line text-left text-faint">
+                    <th className="py-1.5 pr-4 font-medium">Día</th>
+                    {groups.map((g) => (
+                      <th key={g.id} className="py-1.5 pr-4 text-right font-medium">{g.label}</th>
+                    ))}
+                    <th className="py-1.5 text-right font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...days].reverse().map((d) => (
+                    <tr key={d.at} className="border-b border-line/60 text-mute">
+                      <td className="py-1.5 pr-4 capitalize">{day(d.at)}</td>
+                      {groups.map((g) => (
+                        <td key={g.id} className="py-1.5 pr-4 text-right tabular-nums">{d.by[g.id] ?? '—'}</td>
+                      ))}
+                      <td className="py-1.5 text-right font-semibold tabular-nums text-ink">{d.total || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="mt-5 flex gap-3">
+              {/* Y axis: clean counts, aligned with the gridlines. */}
+              <div className="relative w-6 shrink-0 text-right text-[10.5px] tabular-nums text-faint" style={{ height: PLOT_H }} aria-hidden="true">
+                {ticks.map((t) => (
+                  <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: PLOT_H - (t / top) * PLOT_H }}>
+                    {t}
+                  </span>
+                ))}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="relative" style={{ height: PLOT_H }}>
+                  {ticks.map((t) => (
+                    <div key={t} className={cx('absolute inset-x-0 h-px', t === 0 ? 'bg-line-2' : 'bg-line')} style={{ top: PLOT_H - (t / top) * PLOT_H }} aria-hidden="true" />
+                  ))}
+                  <div className="absolute inset-0 flex">
+                    {days.map((d, i) => {
+                      const h = (d.total / top) * PLOT_H;
+                      const on = shown === i;
+                      return (
+                        <button
+                          key={d.at}
+                          type="button"
+                          className="no-drag group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end outline-none"
+                          onPointerEnter={() => setHover(i)}
+                          onPointerLeave={() => setHover((v) => (v === i ? null : v))}
+                          onFocus={() => setHover(i)}
+                          onBlur={() => setHover((v) => (v === i ? null : v))}
+                          aria-label={`${longDay(d.at)}: ${plural(d.total)}${groups.filter((g) => d.by[g.id]).map((g) => `, ${g.label} ${d.by[g.id]}`).join('')}`}
+                        >
+                          {/* Hover band: the whole day is the target, not only the painted bar. */}
+                          <span className={cx('absolute inset-x-0.5 inset-y-0 rounded-md transition-colors', on ? 'bg-white/[0.04]' : 'group-focus-visible:bg-white/[0.04]')} aria-hidden="true" />
+                          {i === busiest && d.total > 0 && (
+                            <span className="relative mb-1 text-[11px] font-semibold tabular-nums text-ink" aria-hidden="true">
+                              {d.total}
+                            </span>
+                          )}
+                          {d.total > 0 && (
+                            <span className="relative flex w-full max-w-[24px] flex-col-reverse gap-[2px] transition-[height] duration-500 ease-out" style={{ height: h }} aria-hidden="true">
+                              {groups.map((g, k) =>
+                                d.by[g.id] ? (
+                                  <span
+                                    key={g.id}
+                                    // Bottom to top; only the topmost segment gets the rounded data-end.
+                                    className={cx('min-h-[3px]', groups.slice(k + 1).every((x) => !d.by[x.id]) && 'rounded-t-[4px]')}
+                                    style={{ flexGrow: d.by[g.id], background: g.color, filter: shown !== null && !on ? 'saturate(0.55) brightness(0.8)' : undefined }}
+                                  />
+                                ) : null,
+                              )}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* One tooltip: the day, its total and every provider that day (values lead). */}
+                  {shown !== null && (
+                    <div
+                      className="pointer-events-none absolute z-10 w-max min-w-[150px] -translate-x-1/2 rounded-lg border border-line-2 bg-[#161a23] px-3 py-2 shadow-xl"
+                      style={{ left: `${((shown + 0.5) / DAYS) * 100}%`, bottom: Math.min(PLOT_H - 8, (days[shown].total / top) * PLOT_H + 12) }}
+                      role="tooltip"
+                    >
+                      <p className="text-[11px] capitalize text-faint">{longDay(days[shown].at)}</p>
+                      <p className="mt-0.5 text-[13px] font-semibold text-ink">{days[shown].total ? plural(days[shown].total) : 'Sin tareas'}</p>
+                      {days[shown].total > 0 && (
+                        <ul className="mt-1.5 space-y-1">
+                          {groups.filter((g) => days[shown].by[g.id]).map((g) => (
+                            <li key={g.id} className="flex items-center gap-2 text-[11.5px]">
+                              <span className="h-0.5 w-3 rounded-full" style={{ background: g.color }} aria-hidden="true" />
+                              <span className="font-semibold tabular-nums text-ink">{days[shown].by[g.id]}</span>
+                              <span className="text-mute">{g.label}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* X axis: the day number, its weekday, the month when it changes, and «Hoy». */}
+                <div className="mt-2 flex" aria-hidden="true">
+                  {days.map((d, i) => {
+                    const date = new Date(d.at);
+                    const today = i === DAYS - 1;
+                    const newMonth = i === 0 || date.getDate() === 1;
+                    return (
+                      <div key={d.at} className={cx('min-w-0 flex-1 text-center leading-tight', shown === i ? 'text-ink' : 'text-faint')}>
+                        <p className={cx('text-[11px] tabular-nums', today && 'font-semibold text-ink')}>{today ? 'Hoy' : date.getDate()}</p>
+                        <p className="truncate text-[10px]">{newMonth && !today ? `${weekday(d.at)} · ${month(d.at)}` : weekday(d.at)}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {claudeUsd > 0 && (
+            <p className="mt-4 border-t border-line pt-3 text-[11.5px] text-faint">
+              Claude: estas tareas equivalen a unos <span className="text-mute">US$ {claudeUsd.toFixed(2)}</span> de uso, incluidos en la suscripción (no se cobran aparte).
+            </p>
+          )}
+        </>
       )}
     </Card>
   );
@@ -195,30 +341,12 @@ function Kpi({ label, value, sub, tone: t }: { label: string; value: string; sub
   );
 }
 
-const MCP_LABEL: Record<McpServer['status'], string> = { connected: 'Conectado', auth: 'Requiere iniciar sesión', failed: 'No conecta', unknown: 'Estado desconocido' };
-const MCP_DOT: Record<McpServer['status'], string> = { connected: 'bg-ok', auth: 'bg-warn', failed: 'bg-bad', unknown: 'bg-line-2' };
-
-type Row = { label: string; state: Status; detail: string };
-function mcpRow(server: McpServer | undefined, all: McpServer[] | null | undefined, use: string): Row {
-  return {
-    label: 'MCP (Claude Code)',
-    state: all === undefined ? 'pending' : server?.status === 'connected' ? 'ok' : server ? 'error' : 'off',
-    detail: all === undefined ? 'Comprobando…' : server ? (server.status === 'connected' ? use : MCP_LABEL[server.status]) : 'No configurado',
-  };
-}
-
-/** How the provider is reached (API key, MCP) and whether each way works. */
-function Channels({ rows }: { rows: Row[] }) {
+/** Connecting a provider happens in Ajustes → Proveedores; Uso only links there. */
+function SettingsLink({ onClick }: { onClick: () => void }) {
   return (
-    <ul className="mb-4 space-y-1.5">
-      {rows.map((r) => (
-        <li key={r.label} className="flex items-center gap-2 rounded-lg bg-panel-2/40 px-2.5 py-1.5 text-[11.5px]">
-          <span className={cx('size-1.5 shrink-0 rounded-full', r.state === 'ok' ? 'bg-ok' : r.state === 'error' ? 'bg-warn' : r.state === 'pending' ? 'animate-pulse bg-faint' : 'bg-line-2')} />
-          <span className="text-mute">{r.label}</span>
-          <span className={cx('ml-auto truncate', r.state === 'ok' ? 'text-ink' : 'text-faint')}>{r.detail}</span>
-        </li>
-      ))}
-    </ul>
+    <Button size="sm" variant="ghost" icon={<Settings2 className="size-3.5" />} onClick={onClick}>
+      Conectar en Ajustes
+    </Button>
   );
 }
 
@@ -240,17 +368,12 @@ export function UsageView() {
   const [codexRefreshing, setCodexRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [mcp, setMcp] = useState<McpServer[] | null>();
-  const [mcpError, setMcpError] = useState('');
   const [mcpBal, setMcpBal] = useState<McpBalances | null>(null);
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState('');
   const loadMcp = () => {
     setMcp(undefined);
-    setMcpError('');
-    api.mcpServers().then(setMcp, (e: Error) => {
-      setMcp(null);
-      setMcpError(e.message);
-    });
+    api.mcpServers().then(setMcp, () => setMcp(null));
   };
   useEffect(() => {
     loadMcp();
@@ -284,9 +407,9 @@ export function UsageView() {
 
   const ok = (id: string) => diag?.find((d) => d.id === id)?.ok;
   // The MCP servers AdFlow calls: the ElevenLabs connector of the Claude account and the «heygen» server.
-  const elevenMcp = mcp?.find((m) => /^claude\.ai ElevenLabs$/i.test(m.name)) ?? mcp?.find((m) => /elevenlabs/i.test(m.name));
+  const elevenMcp = elevenConnector(mcp);
   // The HeyGen connector of the Claude account first; the local «heygen» server is the fallback.
-  const heygenMcp = mcp?.find((m) => /^claude\.ai HeyGen$/i.test(m.name) && m.status === 'connected') ?? mcp?.find((m) => /^heygen$/i.test(m.name)) ?? mcp?.find((m) => /^claude\.ai HeyGen$/i.test(m.name));
+  const heygenMcp = heygenInUse(mcp);
   const apiEleven = report?.elevenlabs;
   // The balance: from the API key when there is one, otherwise the last one read through MCP.
   const eleven = apiEleven?.limit ? { ...apiEleven, via: 'API' } : mcpBal?.elevenlabs?.limit ? { ...mcpBal.elevenlabs, via: 'MCP' } : undefined;
@@ -312,7 +435,7 @@ export function UsageView() {
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b border-line px-4 py-5 @min-[64rem]:px-8 @min-[64rem]:pt-8">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Uso</h1>
-          <p className="mt-1 text-[13px] text-mute">Los proveedores que usa AdFlow, por clave de API o por MCP de Claude Code: si están conectados y cuánto les queda. Consultarlos no consume uso, salvo «Leer saldo por MCP», que usa un poco de Claude.</p>
+          <p className="mt-1 text-[13px] text-mute">Cuánto de su límite llevan usado los proveedores de AdFlow y la actividad de los episodios. Las conexiones se configuran en Ajustes → Proveedores. Consultar no consume uso, salvo «Leer saldo por MCP», que usa un poco de Claude.</p>
         </div>
         <Button icon={<RefreshCw className={cx('size-4', loading && 'animate-spin')} />} disabled={loading} onClick={refreshAll}>
           Actualizar todo
@@ -326,22 +449,34 @@ export function UsageView() {
         <Kpi label="Claude · límite de 5 h" value={claude?.fiveHour ? `${Math.round(fiveH(claude.fiveHour))}%` : '—'} sub="usado" tone={claude?.fiveHour ? tone(fiveH(claude.fiveHour)) : undefined} />
         <Kpi label="Codex · límite de 5 h" value={codex?.fiveHour ? `${Math.round(fiveH(codex.fiveHour))}%` : '—'} sub="usado" tone={codex?.fiveHour ? tone(fiveH(codex.fiveHour)) : undefined} />
         <Kpi
-          label="ElevenLabs · créditos restantes"
-          value={eleven?.limit ? fmt(eleven.limit - (eleven.used ?? 0)) : '—'}
-          sub={eleven?.limit ? `de ${fmt(eleven.limit)} · vía ${eleven.via}` : 'Sin datos todavía'}
+          label="ElevenLabs · créditos del período"
+          value={eleven?.limit ? `${Math.round(elevenPct)}%` : '—'}
+          sub={eleven?.limit ? `usado · ${fmt(eleven.used ?? 0)} de ${fmt(eleven.limit)}` : 'Sin datos todavía'}
           tone={eleven?.limit ? tone(elevenPct) : undefined}
         />
       </div>
 
       <div className="mb-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-4">
-        <ProviderCard name="Claude Code" role={`Agente: guion, prompts, montaje${claude?.account ? ` · ${claude.account}` : ''}`} icon={<Bot className="size-5" />} status={statuses[0]}>
+        <ProviderCard
+          name="Claude Code"
+          role={`Agente: guion, prompts, montaje${claude?.account ? ` · ${claude.account}` : ''}`}
+          icon={<Bot className="size-5" />}
+          status={statuses[0]}
+          action={
+            statuses[0] === 'ok' && (
+              <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', claude?.refreshing && 'animate-spin')} />} disabled={claude?.refreshing} onClick={() => void api.refreshClaudeUsage()}>
+                {claude?.refreshing ? 'Consultando…' : 'Consultar ahora'}
+              </Button>
+            )
+          }
+        >
           {claude?.fiveHour || claude?.sevenDay ? (
             <div className="flex justify-around gap-3">
               {windowGauge(claude.fiveHour, 'Últimas 5 h', false)}
               {windowGauge(claude.sevenDay, 'Semana', true)}
             </div>
           ) : (
-            <Note>{statuses[0] === 'off' ? 'Instala Claude Code e inicia sesión.' : claude?.refreshing ? 'Consultando el uso…' : 'Sin datos de uso todavía. Pulsa «Actualizar todo».'}</Note>
+            <Note>{statuses[0] === 'off' ? 'No está instalado. Revísalo en Ajustes → Proveedores.' : claude?.refreshing ? 'Consultando el uso…' : 'Sin datos de uso todavía. Pulsa «Actualizar todo».'}</Note>
           )}
         </ProviderCard>
 
@@ -364,7 +499,7 @@ export function UsageView() {
               {windowGauge(codex.sevenDay, 'Semana', true)}
             </div>
           ) : (
-            <Note>{statuses[1] === 'off' ? 'Instala Codex CLI e inicia sesión.' : 'Sin datos de uso todavía.'}</Note>
+            <Note>{statuses[1] === 'off' ? 'No está instalado. Revísalo en Ajustes → Proveedores.' : 'Sin datos de uso todavía.'}</Note>
           )}
         </ProviderCard>
 
@@ -375,21 +510,11 @@ export function UsageView() {
           status={statuses[2]}
           action={
             <>
-              {!apiEleven?.connected && (
-                <Button size="sm" variant="ghost" icon={<KeyRound className="size-3.5" />} onClick={() => goSettings()}>
-                  Agregar clave
-                </Button>
-              )}
+              {statuses[2] !== 'ok' && statuses[2] !== 'pending' && <SettingsLink onClick={() => goSettings()} />}
               {elevenMcp?.status === 'connected' && <McpReadButton reading={reading} onClick={readBalances} />}
             </>
           }
         >
-          <Channels
-            rows={[
-              { label: 'Clave de API', state: !report ? 'pending' : apiEleven?.error ? 'error' : apiEleven?.connected ? 'ok' : 'off', detail: apiEleven?.error ?? (apiEleven?.connected ? 'Voz y música' : 'Sin clave') },
-              mcpRow(elevenMcp, mcp, 'Clips de video'),
-            ]}
-          />
           {eleven?.limit ? (
             <div className="flex items-center justify-around gap-4">
               <Gauge pct={elevenPct} label="Créditos del período" sub={eleven.resetsAt ? `Se renuevan el ${day(eleven.resetsAt)}` : `vía ${eleven.via}`} />
@@ -412,7 +537,11 @@ export function UsageView() {
             <Note>
               {elevenMcp?.status === 'connected'
                 ? 'Conectado por MCP. Pulsa «Leer saldo por MCP» para ver los créditos.'
-                : 'Sin datos de créditos: agrega la clave de API o conecta ElevenLabs en Claude Code.'}
+                : statuses[2] === 'pending'
+                  ? 'Comprobando la conexión…'
+                  : apiEleven?.error
+                  ? `La clave de API no funciona: ${apiEleven.error}`
+                  : 'Sin conexión. Conéctalo en Ajustes → Proveedores.'}
             </Note>
           )}
           {readError && <p className="mt-2 text-center text-[11.5px] text-warn">{readError}</p>}
@@ -423,9 +552,8 @@ export function UsageView() {
           role="Voz del narrador (a través de Claude Code)"
           icon={<Mic className="size-5" />}
           status={statuses[3]}
-          action={heygenMcp?.status === 'connected' ? <McpReadButton reading={reading} onClick={readBalances} /> : undefined}
+          action={heygenMcp?.status === 'connected' ? <McpReadButton reading={reading} onClick={readBalances} /> : statuses[3] !== 'pending' ? <SettingsLink onClick={() => goSettings()} /> : undefined}
         >
-          <Channels rows={[mcpRow(heygenMcp, mcp, 'Voz del narrador')]} />
           {heygen ? (
             <div className="text-center">
               <p className="text-[34px] font-semibold tabular-nums leading-none text-ink">{fmt(heygen.remaining)}</p>
@@ -435,12 +563,12 @@ export function UsageView() {
               </p>
             </div>
           ) : (
-            <Note>{heygenMcp?.status === 'connected' ? 'Pulsa «Leer saldo por MCP» para ver los créditos premium.' : 'Conecta el MCP de HeyGen en Claude Code para usar sus voces.'}</Note>
+            <Note>{heygenMcp?.status === 'connected' ? 'Pulsa «Leer saldo por MCP» para ver los créditos premium.' : mcp === undefined ? 'Comprobando la conexión…' : 'Sin conexión. Conéctalo en Ajustes → Proveedores.'}</Note>
           )}
         </ProviderCard>
 
         <ProviderCard name="Edge TTS" role="Voz gratuita para escuchar la narración del guion" icon={<Clapperboard className="size-5" />} status={statuses[4]} statusLabel={statuses[4] === 'ok' ? 'Instalado' : statuses[4] === 'off' ? 'No instalado' : undefined}>
-          <Note>{statuses[4] === 'ok' ? 'Gratis y sin límite de uso.' : 'Opcional. Instálalo desde Ajustes → Diagnóstico.'}</Note>
+          <Note>{statuses[4] === 'ok' ? 'Gratis y sin límite de uso.' : 'Opcional. Se instala desde Ajustes → Diagnóstico.'}</Note>
         </ProviderCard>
 
         <ProviderCard name="Panel del equipo" role="Episodios, entregas y playbook" icon={<Users className="size-5" />} status={statuses[5]} action={team === null ? <Button size="sm" variant="ghost" onClick={() => goSettings('playbook')}>Conectar en Ajustes</Button> : undefined}>
@@ -457,39 +585,6 @@ export function UsageView() {
           )}
         </ProviderCard>
       </div>
-
-      <Card className="mb-5 p-5">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <p className="text-[14px] font-semibold text-ink">Conexiones MCP de Claude Code</p>
-            <p className="text-[11.5px] text-faint">Integraciones que Claude puede usar en esta computadora. AdFlow usa ElevenLabs (clips) y HeyGen (voz).</p>
-          </div>
-          <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', mcp === undefined && 'animate-spin')} />} disabled={mcp === undefined} onClick={loadMcp}>
-            {mcp === undefined ? 'Comprobando… (tarda unos segundos)' : 'Comprobar'}
-          </Button>
-        </div>
-        {mcp ? (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-2">
-            {mcp.map((m) => {
-              const used = m === elevenMcp || m === heygenMcp;
-              return (
-                <li key={m.name} className={cx('flex items-center gap-2.5 rounded-xl border px-3 py-2', used ? 'border-brand/40 bg-brand/5' : 'border-line bg-panel-2/40')}>
-                  <span className={cx('size-2 shrink-0 rounded-full', MCP_DOT[m.status])} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] text-ink" title={m.target}>
-                      {m.name.replace(/^claude\.ai /, '')}
-                    </p>
-                    <p className="text-[11px] text-faint">{MCP_LABEL[m.status]}{m.name.startsWith('claude.ai ') ? ' · conector de la cuenta' : ''}</p>
-                  </div>
-                  {used && <span className="shrink-0 rounded-md bg-brand/15 px-1.5 py-0.5 text-[10.5px] text-brand-2">AdFlow</span>}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="py-4 text-center text-[12px] text-faint">{mcp === undefined ? 'Comprobando las conexiones de Claude Code…' : mcpError || 'Sin datos.'}</p>
-        )}
-      </Card>
 
       <ActivityChart episodes={episodes} />
       </div>

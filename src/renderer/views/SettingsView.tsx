@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, FileText, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, KeyRound, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
-import { CODEX_EFFORTS, CODEX_MODELS, MAX_RENDERS } from '@shared/types';
-import type { Capability, CodexEffort, CodexModel, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
-
-const CODEX_MODEL_LABEL: Record<CodexModel, string> = { 'gpt-6.2-sol': 'GPT 6.2 Sol' };
-const CODEX_EFFORT_LABEL: Record<CodexEffort, string> = { medium: 'Medio', high: 'Alto' };
-import type { CodexUsage } from '@shared/api';
-import { api, useClaudeUsage, useCodexUsage } from '../lib/api';
-import { CodexBars, LimitBars } from '../components/ClaudeUsage';
+import { BookOpen, CheckCircle2, ChevronRight, FileText, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
+import { MAX_RENDERS } from '@shared/types';
+import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
+import { api } from '../lib/api';
 import { Button, Card, cx, Field, inputCls, Modal, SectionTitle, Select, Tag } from '../components/ui';
-import { billingTag, planTag, providerLabel } from '../steps/PrepStep';
+import { ProviderConnections } from '../components/ProviderConnections';
+import { providerLabel } from '../steps/PrepStep';
 import { AboutTab } from './AboutTab';
 import { looksLikeMarkdown, Markdown } from '../components/Markdown';
 
@@ -41,14 +37,10 @@ export function SettingsView() {
     if (h === 'brain') return 'providers';
     return TABS.includes(h as Tab) ? (h as Tab) : 'playbook';
   });
-  const [showAvailable, setShowAvailable] = useState(false);
-  const [showBrain, setShowBrain] = useState(false);
-  const [showCodex, setShowCodex] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
   const [s, setS] = useState<Settings>();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [secrets, setSecrets] = useState<Record<string, boolean>>({});
-  const [labels, setLabels] = useState<Record<string, string>>({});
   const [diag, setDiag] = useState<DiagnosticItem[]>();
   const [sections, setSections] = useState<{ id: string; title: string; found: boolean; text?: string }[]>([]);
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -80,8 +72,16 @@ export function SettingsView() {
     });
     api.providers().then(setProviders);
     api.secretStatus().then(setSecrets);
-    api.secretLabels().then(setLabels);
     refreshPlaybook();
+  }, []);
+  // A link to settings:<tab> from inside Ajustes (e.g. «Instalar desde Diagnóstico») switches the tab.
+  useEffect(() => {
+    const onHash = () => {
+      const h = location.hash.match(/^#settings:(\w+)/)?.[1];
+      if (TABS.includes(h as Tab)) setTab(h as Tab);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => {
     if (tab === 'diagnostics' && !diag) api.diagnostics().then(setDiag);
@@ -273,16 +273,16 @@ export function SettingsView() {
         )}
 
         {tab === 'providers' && (
-          <div className="grid items-start gap-5 @min-[84rem]:grid-cols-2">
-            <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
+          <div className="space-y-5">
+            <Card className="min-w-0 p-5">
               <SectionTitle
-                title="Proveedores por defecto"
-                hint="Se aplican a los episodios nuevos. Puedes cambiarlos en la Preparación de cada episodio."
+                title="Quién hace cada paso"
+                hint="El proveedor de cada tarea en los episodios nuevos. Puedes cambiarlo en la Preparación de cada episodio. Cómo se conecta cada uno está en Conexiones, debajo."
               />
               <div className="space-y-2">
                 {(Object.keys(CAP_LABEL) as Capability[]).map((cap) => (
-                  <div key={cap} className="grid grid-cols-[140px_1fr] items-start gap-4">
-                    <div className="flex items-center gap-1.5 pt-2">
+                  <div key={cap} className="grid grid-cols-[140px_1fr] items-center gap-4">
+                    <div className="flex items-center gap-1.5">
                       <span className="group relative no-drag">
                         <Info className="size-3.5 cursor-help text-faint group-hover:text-ink" aria-label={`Para qué sirve: ${CAP_LABEL[cap]}`} tabIndex={0} />
                         <span
@@ -302,135 +302,16 @@ export function SettingsView() {
                       </span>
                       <span className="text-[13px] font-medium">{CAP_LABEL[cap]}</span>
                     </div>
-                    <div>
-                      <div className="flex items-stretch gap-2">
-                        <div className="min-w-0 flex-1">
-                          <Select
-                            value={s.defaults[cap]}
-                            onChange={(v) => save({ ...s, defaults: { ...s.defaults, [cap]: v } })}
-                            options={providers.filter((p) => p.capability === cap).map((p) => ({ value: p.id, label: providerLabel(p), disabled: !p.implemented }))}
-                          />
-                        </div>
-                        {cap === 'brain' && (
-                          <button
-                            className="no-drag grid w-10 shrink-0 place-items-center rounded-lg border border-line-2 bg-[#0a0c11] text-mute hover:text-ink"
-                            onClick={() => setShowBrain((x) => !x)}
-                            aria-expanded={showBrain}
-                            aria-label={showBrain ? 'Ocultar opciones del agente' : 'Mostrar opciones del agente'}
-                            title="Modelo, esfuerzo y cuenta"
-                          >
-                            <ChevronDown className={cx('size-4 transition-transform', showBrain && 'rotate-180')} />
-                          </button>
-                        )}
-                        {cap === 'image' && s.defaults.image === 'codex-cli' && (
-                          <button
-                            className="no-drag grid w-10 shrink-0 place-items-center rounded-lg border border-line-2 bg-[#0a0c11] text-mute hover:text-ink"
-                            onClick={() => setShowCodex((x) => !x)}
-                            aria-expanded={showCodex}
-                            aria-label={showCodex ? 'Ocultar opciones de Codex' : 'Mostrar opciones de Codex'}
-                            title="Modelo y esfuerzo de Codex"
-                          >
-                            <ChevronDown className={cx('size-4 transition-transform', showCodex && 'rotate-180')} />
-                          </button>
-                        )}
-                      </div>
-                      {cap === 'image' && s.defaults.image === 'codex-cli' && showCodex && (
-                        // Codex's agent only hands the prompt to its image tool and saves the file: the
-                        // effort changes how much quota it uses, not the drawing.
-                        <div className="mt-2 rounded-xl border border-line bg-panel-2/30 px-3 py-2.5">
-                          <div className="grid grid-cols-2 items-end gap-3">
-                            <Field label="Modelo">
-                              <Select
-                                value={s.codex.model}
-                                onChange={(v) => save({ ...s, codex: { ...s.codex, model: v as CodexModel } })}
-                                options={CODEX_MODELS.map((m) => ({ value: m, label: CODEX_MODEL_LABEL[m] }))}
-                              />
-                            </Field>
-                            <Field label="Esfuerzo">
-                              <Select
-                                value={s.codex.effort}
-                                onChange={(v) => save({ ...s, codex: { ...s.codex, effort: v as CodexEffort } })}
-                                options={CODEX_EFFORTS.map((e) => ({ value: e, label: CODEX_EFFORT_LABEL[e] }))}
-                              />
-                            </Field>
-                          </div>
-                          <p className="mt-2 text-[11px] leading-relaxed text-faint">
-                            Codex solo pasa el prompt a su herramienta de imágenes y guarda el archivo. Medio basta y gasta menos de tu límite de uso; Alto no cambia el dibujo.
-                          </p>
-                        </div>
-                      )}
-                      {cap === 'brain' && showBrain && (
-                        // The brain is Claude Code: its model, effort and account sit right under it.
-                        <div className="mt-2 grid grid-cols-[1fr_1fr_1.4fr] items-end gap-3 rounded-xl border border-line bg-panel-2/30 px-3 py-2.5">
-                          <Field label="Modelo">
-                            <Select value={s.claude.model} onChange={(v) => save({ ...s, claude: { ...s.claude, model: v } })} options={[{ value: 'opus', label: 'Opus' }, { value: 'sonnet', label: 'Sonnet' }]} />
-                          </Field>
-                          <Field label="Esfuerzo">
-                            <Select
-                              value={s.claude.effort}
-                              onChange={(v) => save({ ...s, claude: { ...s.claude, effort: v as Settings['claude']['effort'] } })}
-                              options={[{ value: 'low', label: 'Bajo' }, { value: 'medium', label: 'Medio' }, { value: 'high', label: 'Alto' }]}
-                            />
-                          </Field>
-                          <Field label="Cuenta">
-                            <div className="flex items-center gap-2">
-                              <div className="min-w-0 flex-1">
-                                <Select
-                                  value={s.claude.defaultAccount}
-                                  onChange={(v) => save({ ...s, claude: { ...s.claude, defaultAccount: v } })}
-                                  options={s.claude.accounts.map((a) => ({ value: a.id, label: a.label }))}
-                                />
-                              </div>
-                              <Button size="sm" variant="ghost" onClick={() => setShowAccounts(true)}>
-                                Gestionar
-                              </Button>
-                            </div>
-                          </Field>
-                        </div>
-                      )}
-                    </div>
+                    <Select
+                      value={s.defaults[cap]}
+                      onChange={(v) => save({ ...s, defaults: { ...s.defaults, [cap]: v } })}
+                      options={providers.filter((p) => p.capability === cap).map((p) => ({ value: p.id, label: providerLabel(p), disabled: !p.implemented }))}
+                    />
                   </div>
                 ))}
               </div>
-              <p className="mt-3 text-[11.5px] leading-relaxed text-faint">AdFlow usa Claude Code instalado en esta computadora con tu suscripción. Para mostrar tu uso, consulta a Anthropic con la sesión que Claude Code ya guardó; no la copia ni la envía a otro lugar.</p>
             </Card>
-            <Card className="p-5">
-              <button className="no-drag flex w-full items-center justify-between gap-3 text-left" onClick={() => setShowAvailable((x) => !x)} aria-expanded={showAvailable}>
-                <div>
-                  <p className="text-[14px] font-semibold">Proveedores disponibles</p>
-                  <p className="mt-0.5 text-[12px] text-faint">{providers.length} proveedores. Ningún proveedor consume créditos sin tu confirmación.</p>
-                </div>
-                <ChevronDown className={cx('size-4 shrink-0 text-mute transition-transform', showAvailable && 'rotate-180')} />
-              </button>
-              {showAvailable && (
-                <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] gap-2">
-                  {providers.map((p) => (
-                    <div key={p.id} className="rounded-xl border border-line bg-panel-2/30 px-3.5 py-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[13px] font-semibold">{p.name}</p>
-                        <div className="flex gap-1">
-                          <Tag>{CAP_LABEL[p.capability]}</Tag>
-                          {planTag(p)}
-                          {billingTag(p)}
-                        </div>
-                      </div>
-                      <p className="mt-1 text-[11.5px] text-faint">{p.description}</p>
-                      {!p.implemented && <p className="mt-1.5 text-[11px] text-mute">Próximamente</p>}
-                      {p.id === 'claude-cli' && <ClaudeUsageBox />}
-                      {p.id === 'codex-cli' && <CodexUsageBox />}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-            <Card className="p-5">
-              <SectionTitle title="Claves de API" hint="Se almacenan cifradas con el almacén de credenciales del sistema." />
-              <div className="space-y-2">
-                {Object.entries(labels).map(([k, label]) => (
-                  <SecretRow key={k} name={k} label={label} isSet={!!secrets[k]} onSaved={setSecrets} />
-                ))}
-              </div>
-            </Card>
+            <ProviderConnections s={s} save={save} secrets={secrets} setSecrets={setSecrets} onManageAccounts={() => setShowAccounts(true)} />
             {showAccounts && <AccountsModal s={s} save={save} onClose={() => setShowAccounts(false)} />}
           </div>
         )}
@@ -635,7 +516,7 @@ function AccountsModal({ s, save, onClose }: { s: Settings; save: (next: Setting
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <p className="text-[15px] font-semibold">Cuentas de Claude</p>
-            <p className="mt-0.5 text-[12px] text-faint">La cuenta por defecto se elige en Proveedores → Agente.</p>
+            <p className="mt-0.5 text-[12px] text-faint">La cuenta por defecto se elige en Proveedores → Conexiones → Claude.</p>
           </div>
           <button className="text-faint hover:text-ink" onClick={onClose} aria-label="Cerrar">
             <X className="size-4" />
@@ -677,95 +558,5 @@ function AccountsModal({ s, save, onClose }: { s: Settings; save: (next: Setting
       </div>
     </div>,
     document.body,
-  );
-}
-
-function SecretRow({ name, label, isSet, onSaved }: { name: string; label: string; isSet: boolean; onSaved: (s: Record<string, boolean>) => void }) {
-  const [value, setValue] = useState('');
-  return (
-    <div className="grid grid-cols-[200px_1fr_auto] items-center gap-3">
-      <span className="flex items-center gap-2 text-[13px]">
-        <KeyRound className="size-3.5 text-faint" />
-        {label}
-      </span>
-      <input className={inputCls} type="password" placeholder={isSet ? '•••••••• (guardada)' : 'Pegar clave'} value={value} onChange={(e) => setValue(e.target.value)} />
-      <div className="flex gap-1.5">
-        <Button size="sm" disabled={!value} onClick={async () => { onSaved(await api.setSecret(name, value)); setValue(''); }}>
-          Guardar
-        </Button>
-        {isSet && (
-          <Button size="sm" variant="ghost" onClick={async () => onSaved(await api.setSecret(name, ''))}>
-            Quitar
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Usage of the subscription agents, folded inside their cards in «Proveedores disponibles». */
-function UsageBox({ children }: { children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="mt-3 border-t border-line pt-2.5">
-      <button className="no-drag flex w-full items-center justify-between gap-2 text-left" onClick={() => setOpen((x) => !x)} aria-expanded={open}>
-        <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-mute">
-          <Gauge className="size-3.5" /> Uso de la suscripción
-        </span>
-        <ChevronDown className={cx('size-3.5 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
-      </button>
-      {/* Mounted only while open: the usage is read when it is looked at. */}
-      {open && <div className="mt-2.5">{children}</div>}
-    </div>
-  );
-}
-
-function ClaudeUsageView() {
-  const usage = useClaudeUsage();
-  return usage?.fiveHour || usage?.refreshing ? (
-    <LimitBars usage={usage} />
-  ) : (
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-[11px] text-faint">Todavía no se leyó el uso de esta cuenta.</p>
-      <button onClick={() => void api.refreshClaudeUsage()} className="no-drag flex shrink-0 items-center gap-1 text-[11px] text-mute hover:text-ink">
-        <RefreshCw className="size-3" /> Actualizar
-      </button>
-    </div>
-  );
-}
-
-function CodexUsageView() {
-  const logged = useCodexUsage();
-  const [live, setLive] = useState<CodexUsage>();
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string>();
-  const refresh = () => {
-    setRefreshing(true);
-    setError(undefined);
-    api
-      .refreshCodexUsage()
-      .then(setLive)
-      .catch((err) => setError(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')))
-      .finally(() => setRefreshing(false));
-  };
-  // Opening it asks Codex for the current usage once.
-  useEffect(refresh, []);
-  const usage = live && (!logged?.at || Date.parse(live.at ?? '') >= Date.parse(logged.at)) ? live : logged;
-  return <CodexBars usage={usage} refreshing={refreshing} error={error} onRefresh={refresh} />;
-}
-
-function ClaudeUsageBox() {
-  return (
-    <UsageBox>
-      <ClaudeUsageView />
-    </UsageBox>
-  );
-}
-
-function CodexUsageBox() {
-  return (
-    <UsageBox>
-      <CodexUsageView />
-    </UsageBox>
   );
 }
