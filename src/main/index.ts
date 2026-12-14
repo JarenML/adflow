@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import type { AdflowApi } from '@shared/api';
+import type { AdflowApi, NewEpisodeInput } from '@shared/api';
 import { checkScript } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { COVER_FORMATS, type CoverVariant } from '@shared/covers';
 import { loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -237,6 +237,13 @@ function registerIpc() {
   });
   handle('renderReport', (id: string) => pipeline.renderReport(id));
   handle('library', () => pipeline.library());
+  // «Nuevo episodio»: only Producción de redes has a panel where episodes are registered.
+  const needTeam = () => {
+    if (loadSettings().episodeSource !== 'produccion-redes') throw new Error('Los episodios nuevos se registran en Producción de redes: elígela como fuente en Ajustes.');
+  };
+  handle('newEpisodeBusinessTypes', () => (needTeam(), teamBusinessTypes()));
+  handle('suggestNewEpisode', (businessType: string, idea: string) => (needTeam(), suggestTeamEpisode(businessType, idea)));
+  handle('createSourceEpisode', (input: NewEpisodeInput) => (needTeam(), createTeamEpisode(input)));
   handle('sourceBrief', (id: string) => pipeline.sourceBrief(id));
   handle('episodes', () => pipeline.list());
   handle('episode', (id: string) => pipeline.get(id));

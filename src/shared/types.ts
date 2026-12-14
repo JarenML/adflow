@@ -191,6 +191,8 @@ export interface SourceEpisode {
   /** Stable id inside its source. */
   id: string;
   caseNumber?: number;
+  /** Its number inside its type of business (Ep. 01, 02…), when the source numbers them. */
+  number?: number;
   businessType: string;
   solution: string;
   title: string;

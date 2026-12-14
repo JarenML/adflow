@@ -139,6 +139,12 @@ export interface AdflowApi {
   storagePath(): Promise<string>;
 
   library(): Promise<LibraryItem[]>;
+  /** «Nuevo episodio» (Producción de redes): the CRM's types of business, as the panel's form lists them. */
+  newEpisodeBusinessTypes(): Promise<NewEpisodeBusinessType[]>;
+  /** «Proponer con IA»: the panel's AI proposes the episode. Nothing is saved. */
+  suggestNewEpisode(businessType: string, idea: string): Promise<NewEpisodeSuggestion>;
+  /** Registers the episode in the panel as Pendiente; returns its library id. */
+  createSourceEpisode(input: NewEpisodeInput): Promise<string>;
   /** The brief of an episode of the source (what Claude will read), before creating it. */
   sourceBrief(sourceEpisodeId: string): Promise<string>;
   episodes(): Promise<EpisodeState[]>;
@@ -252,6 +258,9 @@ export const API_METHODS = [
   'deliver',
   'renderReport',
   'library',
+  'newEpisodeBusinessTypes',
+  'suggestNewEpisode',
+  'createSourceEpisode',
   'sourceBrief',
   'episodes',
   'episode',
@@ -287,3 +296,23 @@ export const API_METHODS = [
   'mcpBalances',
   'refreshMcpBalances',
 ] as const;
+
+/** «Nuevo episodio»: what the panel's form sends and gets (robles.ai, server/socialRoutes.ts). */
+export interface NewEpisodeBusinessType {
+  id: number;
+  name: string;
+}
+export interface NewEpisodeSuggestion {
+  title: string;
+  summary: string;
+  before: string;
+  after: string;
+}
+export interface NewEpisodeInput {
+  /** A type of the CRM, or a free name (e.g. «Cualquier negocio»). */
+  businessTypeId?: number;
+  businessType?: string;
+  title: string;
+  summary: string;
+  details: { before: string; after: string };
+}
