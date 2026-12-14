@@ -2,7 +2,7 @@
 // master prompt for the step); these texts only add AdFlow's contract: which files to write and
 // in which format, so the app can show them.
 import type { EpisodeState, StepId } from '@shared/types';
-import { MAX_CLIP_S } from '@shared/schemas';
+import { MAX_CLIP_S, MAX_CLIPS } from '@shared/schemas';
 
 export function systemPrompt(opts: {
   episode: EpisodeState;
@@ -48,7 +48,7 @@ const SCENE_FORMAT = `Formato de escenas.json (el mismo de los episodios anterio
 {
   "serie": "…", "episodio": 1, "titulo": "…", "solucion": "Demo (ruta, s=…)",
   "formato": { "ancho": 720, "alto": 1280, "fps": 24, "escala_render": 1.5, "duracion_s": 47.5 },
-  "sello": "Recreación",
+  "sello": "el tipo de negocio del episodio (AdFlow lo pone en el sello de arriba a la izquierda)",
   "voz": { "nombre": "…", "voice_id": "…", "proveedor": "…", "cierre": "narrador" },
   "bloque_estilo_imagen": "bloque de estilo común en inglés para todas las imágenes",
   "bloque_personajes": { "Nombre": "descripción física y vestimenta fija en inglés" },
@@ -91,6 +91,10 @@ Qué escenas son clip de video lo decides aquí y es definitivo (AdFlow genera e
 real_clip solo para el gancho y las escenas donde un personaje habla («dialogo»); las demás escenas
 reales son real_imagen. No hay clips opcionales: si dudas, es real_imagen.
 
+Como máximo ${MAX_CLIPS} clips por episodio (el playbook pide 2–3; cada clip gasta créditos). Si hay más
+candidatos, quedan en este orden: 1) el gancho, 2) la línea del costo, 3) el gesto del espejo. Los
+diálogos que sobren los dice el narrador sobre una escena real_imagen (sin «dialogo» de personaje).
+
 Cada escena real_clip dura como máximo ${MAX_CLIP_S} s («fin» − «inicio» ≤ ${MAX_CLIP_S}): los clips se generan de
 ${MAX_CLIP_S} s. Escribe el gancho y los diálogos para que quepan: una frase de personaje que se dice
 cómodamente en ese tiempo (unas 8–10 palabras). Si un momento necesita más, pártelo en dos escenas
@@ -113,11 +117,11 @@ export function scriptFeedbackPrompt(message: string, scene?: { id: string; narr
 "${message}"
 ${target}
 Aplícalo en guion.md y escenas.json (mismo formato, tiempos recalculados). No cambies lo que no pidió.
-Las escenas real_clip siguen durando como máximo ${MAX_CLIP_S} s.`;
+Las escenas real_clip siguen durando como máximo ${MAX_CLIP_S} s, y siguen siendo como máximo ${MAX_CLIPS}.`;
 }
 
 export function scriptFixPrompt(errors: string): string {
-  return `escenas.json no cumple el formato que AdFlow necesita:\n${errors}\nCorrígelo cambiando lo mínimo. Si un clip dura de más, acorta su escena (y la frase, si no cabe) o pártela en dos, y recalcula los tiempos en escenas.json y guion.md.`;
+  return `escenas.json no cumple el formato que AdFlow necesita:\n${errors}\nCorrígelo cambiando lo mínimo. Si un clip dura de más, acorta su escena (y la frase, si no cabe) o pártela en dos, y recalcula los tiempos en escenas.json y guion.md. Si sobran clips, pasa las escenas que sobran a real_imagen y deja que el narrador diga su frase (cámbialo también en guion.md).`;
 }
 
 export function imagesPrompt(): string {

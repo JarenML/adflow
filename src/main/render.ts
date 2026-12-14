@@ -112,6 +112,35 @@ export interface PrepareResult {
   createdFrom?: string;
 }
 
+const STAMP = /(?:\/\*\*[^\r\n]*\*\/\r?\n)?export const Recreacion: React\.FC = \(\) => \(\r?\n[\s\S]*?\r?\n\);\r?\n/;
+
+/**
+ * The stamp at the top left of every scene but the last (`Recreacion` in common.tsx) shows the
+ * episode's business type (owner's decision, Dec 2026; it used to say «Recreación»), a bit bigger than
+ * before. Rewritten on every render, so projects copied from another episode get their own text too.
+ * Returns false when common.tsx has no stamp this can recognize (then it is left as it is).
+ */
+export function setStamp(project: string, text: string): boolean {
+  const file = path.join(project, 'src', 'common.tsx');
+  if (!fs.existsSync(file)) return false;
+  const code = fs.readFileSync(file, 'utf8');
+  if (!STAMP.test(code)) return false;
+  // Projects made before the 4:5 have no useSafeTop: there the stamp keeps its fixed place.
+  const top = /export const useSafeTop\b/.test(code) ? 'useSafeTop(172, 32)' : '172';
+  const stamp = [
+    "/** The stamp with the episode's business type: small, top left, y ≈ 180 at 720. Written by AdFlow on every render. */",
+    'export const Recreacion: React.FC = () => (',
+    `  <div style={{ position: 'absolute', left: 28, top: ${top}, padding: '7px 13px', borderRadius: 7, background: 'rgba(11,21,48,0.55)', color: 'rgba(255,255,255,0.85)', fontFamily: FONT, fontSize: 15, fontWeight: 600, letterSpacing: 1 }}>`,
+    `    {${JSON.stringify(text)}}`,
+    '  </div>',
+    ');',
+    '',
+  ].join('\n');
+  const next = code.replace(STAMP, () => stamp);
+  if (next !== code) fs.writeFileSync(file, next, 'utf8');
+  return true;
+}
+
 /** Creates (once) and updates the episode's Remotion project. Installs its packages the first time. */
 export async function prepareProject(
   pb: Playbook,
@@ -119,6 +148,7 @@ export async function prepareProject(
   serie: string,
   log: (text: string) => void,
   signal?: AbortSignal,
+  stamp?: string,
 ): Promise<PrepareResult> {
   const dest = remotionDir(episodeDir);
   let createdFrom: string | undefined;
@@ -177,6 +207,7 @@ export async function prepareProject(
   }
 
   syncMaterial(episodeDir, dest);
+  if (stamp?.trim() && !setStamp(dest, stamp.trim())) log('No se encontró el sello en common.tsx: el video conserva el que tenía.');
 
   await linkRuntime(dest, log, signal);
   return { dir: dest, createdFrom };

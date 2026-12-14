@@ -113,6 +113,20 @@ export function longClipProblems(script: Script): string[] {
     .map((s) => `${s.id}: es real_clip y dura ${sceneDuration(s).toFixed(2)} s; un clip dura como máximo ${MAX_CLIP_S} s.`);
 }
 
+/**
+ * Most AI video clips one episode may have: the playbook asks for 2–3 (master prompt, Paso 3), in this
+ * order: the hook, the `costo` line, the `espejo` gesture. Any other dialogue goes to the narrator.
+ */
+export const MAX_CLIPS = 3;
+
+/** More clip scenes than MAX_CLIPS, as a problem for the brain to fix (each extra clip spends credits). */
+export function tooManyClipsProblem(script: Script): string | null {
+  const clips = script.escenas.filter(isClipScene).map((s) => s.id);
+  return clips.length > MAX_CLIPS
+    ? `Hay ${clips.length} escenas real_clip (${clips.join(', ')}) y el máximo es ${MAX_CLIPS}. Deja como clip solo, en este orden: el gancho, la línea del costo y el gesto del espejo. Las demás pasan a real_imagen y su diálogo lo dice el narrador sobre la imagen.`
+    : null;
+}
+
 export type SceneKind = 'real' | '2d' | 'logo' | 'final' | 'other';
 
 /**

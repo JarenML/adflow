@@ -26,6 +26,7 @@ import {
   imagePromptsSchema,
   isClipScene,
   longClipProblems,
+  tooManyClipsProblem,
   sceneKind,
   sceneNarration,
   scriptSchema,
@@ -33,7 +34,7 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, videoRumble, writeMaterialList } from './render';
+import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, setStamp, videoRumble, writeMaterialList } from './render';
 import { rumbleList } from '@shared/rumble';
 import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
@@ -1199,8 +1200,9 @@ export class Pipeline {
     if (step === 'script') {
       const bad = check('escenas.json', scriptSchema);
       if (bad) return bad;
-      const long = longClipProblems(scriptSchema.parse(readJsonFile<unknown>(path.join(dir, 'escenas.json'))));
-      return long.length ? long.join('\n') : null;
+      const script = scriptSchema.parse(readJsonFile<unknown>(path.join(dir, 'escenas.json')));
+      const problems = [...longClipProblems(script), tooManyClipsProblem(script)].filter(Boolean);
+      return problems.length ? problems.join('\n') : null;
     }
     if (step === 'images') return check('prompts_imagenes.json', imagePromptsSchema);
     if (step === 'videos') return check('prompts_video.json', videoPromptsSchema);
@@ -1613,7 +1615,7 @@ export class Pipeline {
     let problem = '';
     await this.queue.add(id, 'render', 'render', 'Proyecto Remotion', async (signal) => {
       try {
-        const r = await prepareProject(pb, e.dir, e.serie, (t) => log(t), signal);
+        const r = await prepareProject(pb, e.dir, e.serie, (t) => log(t), signal, e.businessType);
         project = r.dir;
         material = await writeMaterialList(r.dir);
       } catch (err) {
@@ -1668,6 +1670,8 @@ export class Pipeline {
     const render = async () => {
       let res: Awaited<ReturnType<typeof renderVideo>> = { ok: false, file: '', error: 'No se ejecutó el render.' };
       await this.queue.add(id, 'render', 'render', 'Render del video', async (signal) => {
+        // Again here: Claude edits the code after the project is prepared.
+        if (e.businessType?.trim()) setStamp(project, e.businessType.trim());
         log('Renderiza el video (1080×1920)');
         res = await renderVideo(project, (pct) => log(`Render ${pct} %`, 'info'), signal, clampRenders(loadSettings().concurrency.render));
       });

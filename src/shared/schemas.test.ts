@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { longClipProblems, sceneDuration, sceneKind, sceneNarration, scriptSchema } from './schemas';
+import { longClipProblems, tooManyClipsProblem, sceneDuration, sceneKind, sceneNarration, scriptSchema } from './schemas';
 import { checkScript, playbookConfigSchema } from './playbookConfig';
 import preset from '../../presets/robles-ai.playbook.json';
 
@@ -45,5 +45,17 @@ describe('longClipProblems', () => {
     );
     expect(p).toHaveLength(1);
     expect(p[0]).toMatch(/^S02:/);
+  });
+});
+
+describe('tooManyClipsProblem', () => {
+  const script = (tipos: string[]) => scriptSchema.parse({ escenas: tipos.map((tipo, i) => ({ id: `S0${i + 1}`, tipo, inicio: i * 4, fin: i * 4 + 4 })) });
+  it('accepts up to 3 clips', () => {
+    expect(tooManyClipsProblem(script(['real_clip', 'real_clip', 'real_imagen', 'real_clip', '2d_demo']))).toBeNull();
+  });
+  it('flags a 4th clip, naming them all and the playbook order', () => {
+    const p = tooManyClipsProblem(script(['real_clip', 'real_clip', 'real_imagen', 'real_clip', 'real_clip']));
+    expect(p).toMatch(/4 escenas real_clip \(S01, S02, S04, S05\)/);
+    expect(p).toMatch(/gancho.*costo.*espejo/);
   });
 });
