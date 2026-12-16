@@ -269,8 +269,10 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Instagram y TikTok: el enlace del texto no se puede pulsar → NO pongas [ENLACE]; invita a ir al
   enlace del perfil («🔗 Pruébalo gratis: enlace en el perfil»).
 - LinkedIn y Facebook: un enlace en el texto les baja el alcance → NO pongas [ENLACE] en el post; el
-  post cierra con «👇 Enlace en el primer comentario» (o similar) y el enlace va en su sección «primer
-  comentario».
+  post cierra con la línea EXACTA «👇 Enlace en el primer comentario» (sola, sin nada más en esa línea)
+  y el enlace va en su sección «primer comentario». Si la red no deja comentar por su API, el panel
+  cambia esa línea por el comentario: por eso tiene que ser exacta.
+- Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
 - Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
   2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
 
@@ -303,7 +305,7 @@ Emojis: 1–2.)
 # Facebook
 (Conversacional, como si un dueño de negocio le contara algo a otro. 3–6 líneas, ideal 300–600
 caracteres. Gancho fuerte en la primera línea, la historia del video en 2–3 líneas y una pregunta
-real al final para que comenten. Cierra con «👇 Enlace en el primer comentario». 1–3 hashtags.
+real al final para que comenten. Cierra con la línea exacta «👇 Enlace en el primer comentario». 1–3 hashtags.
 Emojis: 1–3.)
 
 # Facebook · primer comentario
@@ -314,7 +316,7 @@ Emojis: 1–3.)
 Líneas 1–2 = gancho (≤ 210 caracteres) con una observación o tensión del sector, no un anuncio. Luego
 párrafos de 1–2 líneas con espacio entre ellos: el problema concreto en ese negocio, lo que cuesta,
 cómo se resuelve hoy con IA (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
-(máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y «👇 Enlace en el
+(máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y la línea exacta «👇 Enlace en el
 primer comentario». Al final, 3 hashtags profesionales. Emojis: 0–3, solo como viñetas.)
 
 # LinkedIn · primer comentario
