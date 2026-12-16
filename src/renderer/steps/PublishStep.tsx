@@ -147,7 +147,7 @@ function LinkRow({ network, url }: { network: Network; url: string }) {
 
 const LINK_HELP: Record<'bio' | 'comment', string> = {
   bio: 'En esta red el enlace del post no se puede pulsar: va en el enlace del perfil (bio), y el texto invita a ir allí.',
-  comment: 'Esta red reduce el alcance de los posts con enlace: el panel lo publica como primer comentario, justo después del post.',
+  comment: 'Esta red reduce el alcance de los posts con enlace: el panel lo publica como primer comentario, justo después del post. Si la red no le deja comentar, pone el enlace en el texto en lugar de «👇 Enlace en el primer comentario».',
 };
 
 /** Characters used against the network's limit. */
