@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adLinkData, adReference, linkSlug, parseBrief, scriptReference, variantFor } from './brief';
+import { adLinkData, adReference, demoFor, linkSlug, parseBrief, scriptReference, variantFor } from './brief';
 
 // The brief the admin builds since Nov 2026: only the essentials.
 const BRIEF = `## Clínicas dentales · Ep. 01 — Recepcionista IA por teléfono: «La llamada que nadie contestó»
@@ -47,16 +47,25 @@ describe('brief', () => {
   });
 
   it('builds the ad link data from the episode', () => {
-    expect(adLinkData(BRIEF, EP)).toEqual({ variant: 'chatbots', industry: 'clinicas-dentales', utmContent: 'la-llamada-que-nadie-contesto' });
-    expect(adReference(BRIEF, EP)).toContain('variante «chatbots»');
+    // The phone receptionist is not the web chatbot: it goes to its own demo.
+    expect(adLinkData(BRIEF, EP)).toEqual({ variant: null, demo: '/try-receptionist', industry: 'clinicas-dentales', utmContent: 'la-llamada-que-nadie-contesto' });
+    expect(adReference(BRIEF, EP)).toContain('robles.ai/try-receptionist');
+    expect(adLinkData(BRIEF, { ...EP, solution: 'Chatbot web' })).toMatchObject({ variant: 'chatbots', demo: null });
     expect(adLinkData(BRIEF, { ...EP, businessType: 'Cualquier negocio' }).industry).toBeNull();
-    // Solutions without a page of their own go to the general landing.
+    // Solutions without a landing go to their demo, or to the general landing when they have none.
     expect(variantFor('Transcripción y análisis')).toBeNull();
+    expect(demoFor('Transcripción y análisis')).toBe('/try-transcription');
+    expect(demoFor('Pronóstico de demanda')).toBe('/try-forecast');
+    expect(demoFor('Detección de objetos')).toBe('/try-object-detection');
+    expect(demoFor('Verificación de identidad con selfie')).toBe('/try-identity');
+    expect(demoFor('Reconocimiento de emociones')).toBe('/try-emotion');
+    expect(demoFor('Reporte Rápido IA')).toBeNull();
     expect(variantFor('Extracción de datos de facturas')).toBe('docs');
+    expect(variantFor('IA documental')).toBe('docs');
     expect(variantFor('Asistente de conocimiento (RAG)')).toBe('rag');
     // An older brief keeps its own link data, phrase and tags; its «s= —» means no variant.
     const oldEp = { title: 'Nadie escucha el audio de 3 minutos', businessType: 'Centros de estética y dermatología', solution: 'Voz con IA' };
-    expect(adLinkData(OLD, oldEp)).toEqual({ variant: null, industry: 'centros-de-estetica-y-dermatologia', utmContent: 'voz-de-tu-marca' });
+    expect(adLinkData(OLD, oldEp)).toEqual({ variant: null, demo: '/try-tts', industry: 'centros-de-estetica-y-dermatologia', utmContent: 'voz-de-tu-marca' });
     const old = adReference(OLD, oldEp);
     expect(old).toContain('Tu marca, con su propia voz');
     expect(old).not.toContain('Milagros');

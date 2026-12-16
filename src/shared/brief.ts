@@ -96,16 +96,41 @@ export function variantFor(solution: string | undefined): LandingVariant | null 
   const s = linkSlug(solution ?? '');
   if (!s) return null;
   if (/diagnostic|assessment|evaluacion/.test(s)) return 'assessment';
-  if (/extrac|factura|docextract|ocr|documentos-a-datos/.test(s)) return 'docs';
+  if (/extrac|factura|documental|docextract|ocr|documentos-a-datos/.test(s)) return 'docs';
   if (/rag|conocimiento|knowledge|preguntas|asistente-de-documentos/.test(s)) return 'rag';
   if (/agente|agent|automatiz|langchain|flujo/.test(s)) return 'agents';
-  if (/chatbot|whatsapp|recepcion|atencion|asistente-virtual|asistente-web/.test(s)) return 'chatbots';
+  // The phone receptionist is not the web chatbot: it has its own demo (demoFor).
+  if (/recepcion|telefon|llamada/.test(s)) return null;
+  if (/chatbot|whatsapp|atencion|asistente-virtual|asistente-web/.test(s)) return 'chatbots';
   return null;
+}
+
+/**
+ * The live demos with no landing of their own (robles.ai/try-…). A video about one of them invites
+ * people to try it, and the general landing does not show it: the link goes straight to the demo,
+ * whose «Lo quiero para mi negocio» button leads to buying it.
+ */
+const DEMO_PAGES: [RegExp, string][] = [
+  [/recepcion|telefon|llamada/, '/try-receptionist'],
+  [/voz|tts|narra/, '/try-tts'],
+  [/transcri|acta/, '/try-transcription'],
+  [/pronostic|demanda|forecast|stock/, '/try-forecast'],
+  [/objeto|object/, '/try-object-detection'],
+  [/identidad|selfie|identity/, '/try-identity'],
+  [/emocion|emotion|reaccion/, '/try-emotion'],
+];
+
+/** Pure: the demo page of a solution without a landing variant, or null (then the general landing). */
+export function demoFor(solution: string | undefined): string | null {
+  const s = linkSlug(solution ?? '');
+  return (s && DEMO_PAGES.find(([re]) => re.test(s))?.[1]) || null;
 }
 
 /** What the ad's link carries: the landing variant, the business type and the video. */
 export interface AdLinkData {
   variant: LandingVariant | null;
+  /** The demo page (/try-…) when there is no variant and the solution has a demo of its own. */
+  demo: string | null;
   industry: string | null;
   utmContent: string;
 }
@@ -115,8 +140,10 @@ export function adLinkData(raw: string, ep: EpisodeRef): AdLinkData {
   const p = parseBrief(raw);
   const given = p.variant ? unquote(p.variant).toLowerCase() : '';
   const variant = (LANDING_VARIANTS as readonly string[]).includes(given) ? (given as LandingVariant) : variantFor(ep.solution);
+  const briefDemo = /\/try-[a-z-]+/.exec(p.demo ?? '')?.[0] ?? null;
+  const demo = variant ? null : briefDemo ?? demoFor(ep.solution);
   const industry = p.slug ? unquote(p.slug) : ep.businessType && !ANY_BUSINESS.test(ep.businessType) ? linkSlug(ep.businessType) : '';
-  return { variant, industry: industry || null, utmContent: p.utmContent ? unquote(p.utmContent) : linkSlug(ep.title) };
+  return { variant, demo, industry: industry || null, utmContent: p.utmContent ? unquote(p.utmContent) : linkSlug(ep.title) };
 }
 
 /** What only Publicación needs: the data of the ad (its links are built by AdFlow: see adLink). */
@@ -127,7 +154,7 @@ export function adReference(raw: string, ep: EpisodeRef): string {
     ['Solución', ep.solution],
     ['Tipo de negocio', ep.businessType],
     ['Demo', p.demo],
-    ['Página de destino', link.variant ? `robles.ai/get-started, variante «${link.variant}»` : 'robles.ai/get-started (landing general)'],
+    ['Página de destino', link.variant ? `robles.ai/get-started, variante «${link.variant}»` : link.demo ? `robles.ai${link.demo} (la demo: invita a probarla)` : 'robles.ai/get-started (landing general)'],
     ['FRASE', p.phrase],
     ['PALABRAS_CLAVE', p.keywords],
     ['ETIQUETAS', p.tags],
