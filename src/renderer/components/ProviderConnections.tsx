@@ -252,6 +252,22 @@ export function ProviderConnections({
           </Way>
         </ProviderBox>
 
+        <ProviderBox
+          name="Groq"
+          role="Dictado por voz en el chat de Claude"
+          icon={<Mic className="size-5" />}
+          state={secrets.groq ? 'ok' : 'off'}
+          stateLabel={secrets.groq ? 'Clave guardada' : undefined}
+          order="Con la clave, el chat muestra un micrófono: lo que dices se transcribe con Whisper y queda escrito para revisarlo antes de enviarlo."
+        >
+          <Way way="api" state={secrets.groq ? 'ok' : 'off'} status={secrets.groq ? 'Guardada' : 'Sin clave'} use="Transcribe tu voz con Whisper (whisper-large-v3-turbo). Groq tiene un plan gratuito con límites por minuto y por día.">
+            <SecretRow name="groq" isSet={!!secrets.groq} onSaved={setSecrets} />
+            <Button size="sm" variant="ghost" className="mt-1.5" icon={<ExternalLink className="size-3.5" />} onClick={() => void api.openPath('https://console.groq.com/keys')}>
+              Crear una clave en console.groq.com
+            </Button>
+          </Way>
+        </ProviderBox>
+
         <ProviderBox name="Voces gratis" role="Para escuchar la narración del guion antes de gastar créditos" icon={<Volume2 className="size-5" />} state="ok" stateLabel="Disponible">
           <Way way="local" title="Edge TTS" state={cliState('edge')} status={!diag ? 'Comprobando…' : d('edge')?.ok ? 'Instalado' : 'No instalado'} use="Voces naturales, gratis y sin límite. Opcional: se instala con Python.">
             {diag && !d('edge')?.ok && (

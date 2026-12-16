@@ -122,6 +122,8 @@ export interface AdflowApi {
   setSecret(name: string, value: string): Promise<Record<string, boolean>>;
   secretStatus(): Promise<Record<string, boolean>>;
   secretLabels(): Promise<Record<string, string>>;
+  /** Dictado por voz del chat: Groq (Whisper) transcribes the recording with the key of Ajustes. */
+  transcribe(audio: Uint8Array, mimeType: string): Promise<string>;
   providers(): Promise<ProviderInfo[]>;
   estimate(providerId: string, units: number, model?: string): Promise<string>;
   diagnostics(): Promise<DiagnosticItem[]>;
@@ -235,6 +237,7 @@ export const API_METHODS = [
   'setSecret',
   'secretStatus',
   'secretLabels',
+  'transcribe',
   'providers',
   'estimate',
   'diagnostics',

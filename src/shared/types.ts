@@ -48,6 +48,12 @@ export interface StepState {
   /** Render final: changes Claude made to the project (asked in the chat) that the video does not have
    * yet, in the order asked. Cleared when a render finishes. */
   unrendered?: string[];
+  /**
+   * Render final: what changed in other steps after the last render (a new clip, a new image, a
+   * character's new line), in order. The next «Renderizar con los cambios» has Claude bring it into the
+   * project first. Cleared when a render finishes.
+   */
+  upstream?: string[];
 }
 
 /** A moment of the final video the person flagged for a change (Render final → chat). */
@@ -168,8 +174,11 @@ export interface EpisodeState {
   current: StepId;
   steps: Record<StepId, StepState>;
   providers: Record<Capability, string>;
-  /** askSession: Claude's session for the questions mode of the chat (one per episode, any step). */
-  brain: { account: string; model: string; sessions: Partial<Record<StepId, string>>; askSession?: string };
+  /**
+   * askSession: Claude's session for the chat (one per episode, any step), made under the chat rules of
+   * version askSessionV (another version starts a new one).
+   */
+  brain: { account: string; model: string; sessions: Partial<Record<StepId, string>>; askSession?: string; askSessionV?: number };
   voice?: VoiceChoice;
   /** Max ElevenLabs credits one narrator run may spend (it stops before passing it). */
   voiceCreditLimit?: number;
@@ -294,11 +303,23 @@ export interface ActivityEvent {
   episodeId: string;
   step: StepId;
   at: string;
-  /** question: what the person asked in the questions mode of the chat. */
-  kind: 'start' | 'text' | 'tool' | 'result' | 'error' | 'info' | 'question';
+  /**
+   * question: what the person wrote in the chat. proposal: a change Claude proposes from it, waiting
+   * for the person's «Sí, aplicar» (nothing is touched before).
+   */
+  kind: 'start' | 'text' | 'tool' | 'result' | 'error' | 'info' | 'question' | 'proposal';
   text: string;
-  /** 'ask': part of the questions mode (Claude only answers, it cannot change anything). */
+  /** 'ask': part of the chat's conversation (Claude answers with read-only tools). */
   mode?: 'ask';
+  /** On a proposal: what goes to the step if the person confirms it. */
+  change?: ChatChange;
+}
+
+/** A change agreed in the chat: the request for the step, and the scene or moment it is about. */
+export interface ChatChange {
+  message: string;
+  sceneId?: string;
+  mark?: VideoMark;
 }
 
 export interface DiagnosticItem {
@@ -380,6 +401,8 @@ export interface ClipItem {
   error?: string;
   /** The ElevenLabs flow where it was generated (MCP), to keep editing it there. */
   flowUrl?: string;
+  /** A talking clip whose line is cut (measured from its audio when it arrives). */
+  speechProblem?: string;
 }
 
 export interface NarrationLine {
@@ -449,8 +472,13 @@ export type PipelineAction =
   | { step: StepId; type: 'approve' }
   | { step: StepId; type: 'reopen' }
   | { step: StepId; type: 'cancel' }
-  /** A question in the chat's questions mode: Claude answers with read-only tools and changes nothing. */
-  | { step: StepId; type: 'ask'; message: string }
+  /**
+   * A message in the chat: Claude answers with read-only tools. When it asks for a change, Claude
+   * proposes it and waits for confirmChange; `target` is the scene or moment picked for it.
+   */
+  | { step: StepId; type: 'ask'; message: string; target?: { sceneId?: string; mark?: VideoMark } }
+  /** «Sí, aplicar» / «No» on the last change Claude proposed in the chat. */
+  | { step: StepId; type: 'confirmChange'; accept: boolean }
   /** Stops the question being answered. */
   | { step: StepId; type: 'cancelAsk' };
 

@@ -18,6 +18,7 @@ import { listVoices, voiceById, voiceSample } from './providers/voices';
 import { elevenSubscription } from './providers/elevenlabs';
 import { cachedMcpBalances, mcpServers, readMcpBalances } from './providers/mcpUsage';
 import { getSecrets, secretStatus, setSecret } from './secrets';
+import { GROQ_SECRET, transcribe } from './providers/groq';
 import { activePlaybook, episodesDir, getDataDir, initStore, loadSettings, saveSettings } from './store';
 import { syncTeamPlaybook, teamPlaybookStatus } from './teamPlaybook';
 import { checkForUpdates, downloadUpdate, restartToUpdate, setAutoUpdate, startAutoUpdates, updateState } from './updater';
@@ -144,6 +145,7 @@ function registerIpc() {
   });
   handle('secretStatus', () => secretStatus());
   handle('secretLabels', () => SECRET_LABELS);
+  handle('transcribe', (audio: Uint8Array, mimeType: string) => transcribe(getSecrets()[GROQ_SECRET] ?? '', audio, mimeType));
   handle('providers', () => PROVIDERS);
   handle('estimate', (id: string, units: number, model?: string) => estimate(id, units, model));
   handle('diagnostics', () => runDiagnostics(loadSettings()));

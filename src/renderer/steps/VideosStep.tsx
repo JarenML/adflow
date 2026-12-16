@@ -255,14 +255,13 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
               draft={drafts}
               onView={() => setViewing(c.sceneId)}
               canGenerate={canGenerate}
-              locked={busy || st === 'approved'}
-              onGenerate={() =>
-                api.act(episode.id, {
-                  step: 'videos',
-                  type: 'generate',
-                  sceneIds: [c.sceneId],
-                })
-              }
+              locked={busy}
+              onGenerate={() => {
+                // An approved step can still redo one clip (e.g. a line that came out cut): it asks first,
+                // since it spends credits and Videos goes back to review.
+                if (st === 'approved' && !confirm(`¿Regenerar el clip de ${c.sceneId}? Gasta créditos y Videos vuelve a revisión hasta que lo apruebes otra vez.`)) return;
+                void api.act(episode.id, { step: 'videos', type: 'generate', sceneIds: [c.sceneId] });
+              }}
               onImport={() =>
                 api.act(episode.id, {
                   step: 'videos',
@@ -314,7 +313,7 @@ function ClipCard({
     <div data-scene={c.sceneId} className="group w-[180px] shrink-0 snap-start overflow-hidden rounded-xl border border-line bg-panel-2/40">
       <div className="relative aspect-[9/16] w-full bg-[#0a0c11]">
         {c.url && !working ? (
-          <video src={c.url} poster={c.imageUrl} className="absolute inset-0 size-full object-cover" controls loop />
+          <video src={c.url} poster={c.imageUrl} className="absolute inset-0 size-full object-cover" controls />
         ) : c.imageUrl ? (
           <img src={c.imageUrl} className={cx('absolute inset-0 size-full object-cover', !working && 'opacity-60')} alt="" />
         ) : (
@@ -336,11 +335,14 @@ function ClipCard({
           </span>
           <span className="whitespace-nowrap rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{c.durationS} s</span>
           <span className="ml-auto">
-            {c.status === 'done' && <Tag tone="ok">Listo</Tag>}
+            {c.status === 'done' && (c.speechProblem ? <span className="pointer-events-auto" title={c.speechProblem}><Tag tone="warn">Posible corte</Tag></span> : <Tag tone="ok">Listo</Tag>)}
             {c.status === 'error' && <Tag tone="bad">Error</Tag>}
           </span>
           {!draft && <EyeButton onClick={onView} inline />}
         </div>
+        {c.speechProblem && !working && (
+          <p className="pointer-events-none absolute inset-x-2 bottom-12 rounded-lg bg-black/75 px-2.5 py-1.5 text-[11px] leading-snug text-warn">{c.speechProblem}</p>
+        )}
         {!draft && (
           // Actions over the frame on hover, in a column on the right: clear of the tags and the video controls.
           <div className="absolute right-2 top-1/2 flex -translate-y-1/2 flex-col gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">

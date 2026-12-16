@@ -114,6 +114,28 @@ export function longClipProblems(script: Script): string[] {
 }
 
 /**
+ * Most words of a character's line in a clip. The video model starts talking about 0.6 s in and says
+ * some 2.5 words a second, so a longer line is cut at the end of the 4 s clip (it happened: «Rocky
+ * tiene ci…», Dec 2026).
+ */
+export const MAX_DIALOGUE_WORDS = 6;
+
+const words = (t: string) => t.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/** Clip scenes whose line does not fit: too many words, or a scene shorter than the clip that says it. */
+export function dialogueProblems(script: Script): string[] {
+  const out: string[] = [];
+  for (const s of script.escenas) {
+    const text = (s as { dialogo?: { texto?: string } | null }).dialogo?.texto?.trim();
+    if (!isClipScene(s) || !text) continue;
+    const n = words(text);
+    if (n > MAX_DIALOGUE_WORDS) out.push(`${s.id}: la frase del personaje tiene ${n} palabras («${text}»); en un clip de ${MAX_CLIP_S} s caben ${MAX_DIALOGUE_WORDS} como máximo, o se corta.`);
+    if (sceneDuration(s) < MAX_CLIP_S - 0.05) out.push(`${s.id}: es un clip con diálogo y dura ${sceneDuration(s).toFixed(2)} s; debe durar ${MAX_CLIP_S} s (el clip completo), o la frase se corta en el video.`);
+  }
+  return out;
+}
+
+/**
  * Most AI video clips one episode may have: the playbook asks for 2–3 (master prompt, Paso 3), in this
  * order: the hook, the `costo` line, the `espejo` gesture. Any other dialogue goes to the narrator.
  */

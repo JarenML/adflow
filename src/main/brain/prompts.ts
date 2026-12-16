@@ -2,7 +2,7 @@
 // master prompt for the step); these texts only add AdFlow's contract: which files to write and
 // in which format, so the app can show them.
 import type { EpisodeState, StepId } from '@shared/types';
-import { MAX_CLIP_S, MAX_CLIPS } from '@shared/schemas';
+import { MAX_CLIP_S, MAX_CLIPS, MAX_DIALOGUE_WORDS } from '@shared/schemas';
 
 export function systemPrompt(opts: {
   episode: EpisodeState;
@@ -96,9 +96,11 @@ candidatos, quedan en este orden: 1) el gancho, 2) la línea del costo, 3) el ge
 diálogos que sobren los dice el narrador sobre una escena real_imagen (sin «dialogo» de personaje).
 
 Cada escena real_clip dura como máximo ${MAX_CLIP_S} s («fin» − «inicio» ≤ ${MAX_CLIP_S}): los clips se generan de
-${MAX_CLIP_S} s. Escribe el gancho y los diálogos para que quepan: una frase de personaje que se dice
-cómodamente en ese tiempo (unas 8–10 palabras). Si un momento necesita más, pártelo en dos escenas
-(un clip y una real_imagen, o dos clips) en lugar de alargar el clip.
+${MAX_CLIP_S} s. Escribe el gancho y los diálogos para que quepan: el modelo de video empieza a hablar
+casi un segundo tarde y habla despacio, así que una frase de personaje tiene como máximo
+${MAX_DIALOGUE_WORDS} palabras (p. ej. «¡Rocky ya tiene cita!»), y una escena real_clip con «dialogo» dura
+exactamente ${MAX_CLIP_S} s, el clip completo, para que la frase no se corte en el video. Si un momento
+necesita más, pártelo en dos escenas o deja que el narrador diga el resto.
 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
@@ -117,11 +119,11 @@ export function scriptFeedbackPrompt(message: string, scene?: { id: string; narr
 "${message}"
 ${target}
 Aplícalo en guion.md y escenas.json (mismo formato, tiempos recalculados). No cambies lo que no pidió.
-Las escenas real_clip siguen durando como máximo ${MAX_CLIP_S} s, y siguen siendo como máximo ${MAX_CLIPS}.`;
+Las escenas real_clip siguen durando como máximo ${MAX_CLIP_S} s (las que tienen diálogo, exactamente ${MAX_CLIP_S} s, con frases de ${MAX_DIALOGUE_WORDS} palabras como máximo), y siguen siendo como máximo ${MAX_CLIPS}.`;
 }
 
 export function scriptFixPrompt(errors: string): string {
-  return `escenas.json no cumple el formato que AdFlow necesita:\n${errors}\nCorrígelo cambiando lo mínimo. Si un clip dura de más, acorta su escena (y la frase, si no cabe) o pártela en dos, y recalcula los tiempos en escenas.json y guion.md. Si sobran clips, pasa las escenas que sobran a real_imagen y deja que el narrador diga su frase (cámbialo también en guion.md).`;
+  return `escenas.json no cumple el formato que AdFlow necesita:\n${errors}\nCorrígelo cambiando lo mínimo. Si un clip dura de más, acorta su escena (y la frase, si no cabe) o pártela en dos, y recalcula los tiempos en escenas.json y guion.md. Si una frase de personaje no cabe, acórtala a ${MAX_DIALOGUE_WORDS} palabras o pásale el resto al narrador, y deja su escena de ${MAX_CLIP_S} s. Si sobran clips, pasa las escenas que sobran a real_imagen y deja que el narrador diga su frase (cámbialo también en guion.md).`;
 }
 
 export function imagesPrompt(): string {
@@ -178,8 +180,8 @@ const CLIP_FORMAT = (example: ClipScene) => `{
 
 /** Every clip is generated at MAX_CLIP_S: the character's line has to fit, or Veo cuts it or rushes it. */
 const CLIP_TIMING = `Cada clip dura exactamente ${MAX_CLIP_S} s. Si la escena tiene diálogo, la frase entre comillas del prompt se
-tiene que poder decir con calma en unos ${MAX_CLIP_S - 0.5} s (unas 8–10 palabras como máximo): usa la del guion tal cual y
-no le agregues palabras. Describe una sola acción que quepa en ese tiempo.`;
+tiene que poder decir con calma antes de los ${MAX_CLIP_S - 0.5} s (${MAX_DIALOGUE_WORDS} palabras como máximo): usa la del guion tal cual,
+no le agregues palabras, y pide que la diga apenas empieza el clip. Describe una sola acción que quepa en ese tiempo.`;
 
 const clipLine = (s: ClipScene) => `- ${s.id} · ${s.image} · ${s.dialogue ? `con diálogo (audio true): «${s.dialogue}»` : 'sin diálogo (audio false)'}`;
 
@@ -662,4 +664,28 @@ ${brand}
 ${change}
 
 Al terminar, responde en una línea con el gancho elegido.`;
+}
+
+/**
+ * Render final, «Renderizar con los cambios» after other steps changed (a new clip, a new image, a
+ * character's new line): Claude brings that into the Remotion project before the render.
+ */
+export function renderUpstreamPrompt(changes: string[], music: RenderMusic = { kind: 'none' }): string {
+  const keep =
+    music.kind === 'none'
+      ? ''
+      : `\n\nMúsica de este episodio (si cambias duraciones, actualiza public/musica/tiempos.json${music.kind === 'claude' ? ' y ../musica/componer.py' : ''} para que siga calzando):
+${musicBlock(music)}`;
+  return `Desde el último render cambió material del episodio en otros pasos:
+${changes.map((c) => `- ${c}`).join('\n')}
+
+Ponlo en el proyecto antes de renderizar:
+1. Lee MATERIAL.md y escenas.json: ya tienen los archivos nuevos y dónde termina la voz de cada clip.
+2. Si un clip o una imagen cambió, que el proyecto use el archivo nuevo (cópialo a public/ si el proyecto
+   trabaja con copias).
+3. Si cambió la frase de un personaje, actualiza el texto en pantalla o subtítulo de esa escena para que
+   diga exactamente lo que dice escenas.json.
+4. Ajusta la duración de esas escenas para que la voz del clip no se corte (que la escena dure al menos
+   hasta donde termina la voz) y que lo que sigue no se monte encima.
+No cambies nada más: el resto del video ya está aprobado.${keep}`;
 }

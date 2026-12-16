@@ -246,6 +246,34 @@ async function clipSpeechEnd(project: string, file: string): Promise<number | nu
 }
 
 /**
+ * Paso Videos: where a clip's speech ends, measured as soon as the clip exists (before any Remotion project
+ * of the episode). It decodes with Remotion's ffmpeg from any Remotion install AdFlow already has (the
+ * episode's or a shared runtime) or, failing that, the ffmpeg on the PATH. undefined: could not measure.
+ */
+export async function clipSpeech(file: string, episodeDir: string): Promise<{ end: number | null; duration: number } | undefined> {
+  const rate = 8000;
+  const runtimes = path.join(getDataDir(), 'remotion');
+  const cwds = [path.join(episodeDir, 'remotion'), ...(fs.existsSync(runtimes) ? fs.readdirSync(runtimes).map((d) => path.join(runtimes, d)) : [])].filter((d) =>
+    fs.existsSync(path.join(d, 'node_modules', 'remotion')),
+  );
+  const decoder: [string, string[], string | undefined] = cwds.length ? ['npx', ['remotion', 'ffmpeg'], cwds[0]] : ['ffmpeg', [], undefined];
+  const tmp = path.join(os.tmpdir(), `adflow-clip-${process.pid}-${Date.now()}.wav`);
+  try {
+    const r = await runCli(decoder[0], [...decoder[1], '-y', '-loglevel', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-c:a', 'pcm_s16le', tmp], {
+      cwd: decoder[2],
+      timeoutMs: 60_000,
+    });
+    if (r.code !== 0 || !fs.existsSync(tmp)) return /does not contain any stream|matches no streams/i.test(`${r.stderr}${r.stdout}`) ? { end: null, duration: 0 } : undefined;
+    const samples = wavSamples(fs.readFileSync(tmp));
+    return samples ? { end: speechEnd(samples, rate), duration: samples.length / rate } : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/**
  * Where a rendered video rumbles (see shared/rumble.ts): seconds of the composition, [] when it is
  * clean, null when it could not be measured.
  */

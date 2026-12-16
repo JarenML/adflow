@@ -74,7 +74,7 @@ export function SceneModal({
         <div className="relative h-full shrink-0 bg-[#0a0c11]">
           <div className="relative aspect-[9/16] h-full">
             {videoUrl ? (
-              <video src={videoUrl} poster={imageUrl} className="absolute inset-0 size-full object-cover" controls loop autoPlay muted />
+              <video src={videoUrl} poster={imageUrl} className="absolute inset-0 size-full object-cover" controls autoPlay muted />
             ) : imageUrl ? (
               <img src={imageUrl} className="absolute inset-0 size-full object-cover" alt={sceneId} />
             ) : (

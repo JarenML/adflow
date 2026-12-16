@@ -6,6 +6,12 @@ import type { EpisodeState, StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { cx, STATUS_LABEL, Tooltip } from './ui';
 
+/** «Por actualizar»: a rendered step whose video lacks something the project now has. */
+function stepLabel(st: EpisodeState['steps'][StepId]): string {
+  if (st.status === 'review' && (st.upstream?.length || st.unrendered?.length || st.outdated)) return 'Por actualizar';
+  return STATUS_LABEL[st.status];
+}
+
 export const STEP_ICONS: Record<StepId, typeof FileText> = {
   prep: Settings2,
   script: FileText,
@@ -90,7 +96,7 @@ export function Timeline({ episode, selected, onSelect }: { episode: EpisodeStat
                   (st.status === 'locked' || st.status === 'ready') && 'text-faint',
                 )}
               >
-                {STATUS_LABEL[st.status]}
+                {stepLabel(st)}
               </span>
             </motion.button>
           );
@@ -127,13 +133,13 @@ export function CompactTimeline({ episode, selected, onSelect }: { episode: Epis
                 <span className="block whitespace-nowrap">
                   <span className="text-faint">Paso {i + 1} de {STEPS.length}{isSel && ' · aquí estás'}</span>
                   <span className="block text-[12.5px] font-semibold text-ink">{s.label}</span>
-                  <span className={STATUS_TEXT[st.status]}>{STATUS_LABEL[st.status]}</span>
+                  <span className={STATUS_TEXT[st.status]}>{stepLabel(st)}</span>
                 </span>
               }
             >
             <button
               type="button"
-              aria-label={`${s.label}: ${STATUS_LABEL[st.status]}`}
+              aria-label={`${s.label}: ${stepLabel(st)}`}
               aria-current={isSel ? 'step' : undefined}
               onClick={() => st.status !== 'locked' && onSelect(s.id)}
               className={cx('no-drag group flex min-w-0 max-w-full flex-col items-center gap-1', st.status === 'locked' ? 'cursor-not-allowed' : 'cursor-pointer')}

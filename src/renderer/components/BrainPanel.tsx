@@ -10,7 +10,9 @@ import {
   CircleCheck,
   FileEdit,
   Info,
+  Loader2,
   MessageCircleQuestion,
+  Mic,
   PanelRightClose,
   PencilLine,
   ShieldCheck,
@@ -20,6 +22,7 @@ import {
 import type { ActivityEvent, EpisodeState, StepId, VideoMark } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { api, useActivity } from '../lib/api';
+import { useDictation } from '../lib/dictation';
 import { cx } from './ui';
 
 const ICON: Record<ActivityEvent['kind'], typeof Info> = {
@@ -30,6 +33,7 @@ const ICON: Record<ActivityEvent['kind'], typeof Info> = {
   error: CircleAlert,
   info: Info,
   question: MessageCircleQuestion,
+  proposal: PencilLine,
 };
 
 export interface ChatTarget {
@@ -39,31 +43,8 @@ export interface ChatTarget {
   label: string;
 }
 
-export type ChatMode = 'edit' | 'ask';
-
-/** Each mode has its own color everywhere it shows: the switch, the box, the send button. */
-const MODE = {
-  edit: {
-    label: 'Pedir cambios',
-    icon: PencilLine,
-    note: 'Claude edita los archivos de este paso.',
-    on: 'bg-brand/15 text-[#c4b5ff] ring-1 ring-brand/50',
-    box: 'border-brand/40 focus-within:border-brand/70 focus-within:ring-2 focus-within:ring-brand/20',
-    send: 'brand-gradient text-white',
-  },
-  ask: {
-    label: 'Preguntar',
-    icon: MessageCircleQuestion,
-    note: 'Claude solo responde: no cambia nada del episodio.',
-    on: 'bg-brand-2/15 text-brand-2 ring-1 ring-brand-2/50',
-    box: 'border-brand-2/40 focus-within:border-brand-2/70 focus-within:ring-2 focus-within:ring-brand-2/20',
-    send: 'bg-brand-2 text-[#06222a]',
-  },
-} as const;
-
-const MODE_KEY = 'adflow.chatMode';
-
-const ASK_EXAMPLES = [
+/** Ideas for an empty chat: questions and changes go in the same box. */
+const EXAMPLES = [
   '¿Qué tengo que hacer en este paso?',
   '¿Cuál es la escena más larga y por qué?',
   '¿Qué gasta créditos y qué no?',
@@ -119,82 +100,74 @@ export function BrainPanel({
   onCollapse?: () => void;
 }) {
   const all = useActivity(episode.id);
-  const [mode, setModeState] = useState<ChatMode>(() => (localStorage.getItem(MODE_KEY) === 'ask' ? 'ask' : 'edit'));
-  const setMode = (m: ChatMode) => {
-    setModeState(m);
-    localStorage.setItem(MODE_KEY, m);
-  };
-  // The step's work, and the questions (one conversation per episode, whatever the step).
-  const activity = all.filter((a) => a.step === step && a.mode !== 'ask');
+  // One chat (owner's decision, Dec 2026): the conversation (every step) and this step's work, in order.
+  const shown = all.filter((a) => a.mode === 'ask' || a.step === step);
   const conversation = all.filter((a) => a.mode === 'ask');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Dictado: what is said is added to the message, to read and send as written.
+  const dictation = useDictation((text) => {
+    setMessage((m) => (m.trim() ? `${m.trimEnd()} ${text}` : text));
+    requestAnimationFrame(() => inputRef.current?.focus());
+  });
 
   const working = episode.steps[step].status === 'working';
-  const canChat = (step === 'script' || step === 'images' || step === 'videos' || step === 'render' || step === 'publish') && episode.steps[step].status !== 'locked';
-  const hasOutput = !!episode.brain.sessions[step];
   const lastAsk = conversation[conversation.length - 1];
-  // A question left open by an AdFlow that closed comes back already closed from main (recentActivity).
-  const asking = sending || (!!lastAsk && lastAsk.kind !== 'result' && lastAsk.kind !== 'error');
-
-  const editBlocked = !canChat || !hasOutput || working;
-  const blocked = mode === 'ask' ? asking : editBlocked;
-  const shown = mode === 'ask' ? conversation : activity;
-
-  // Picking a scene or a moment of the video is for asking a change: the chat goes to that mode.
-  useEffect(() => {
-    if (target) setMode('edit');
-  }, [target]);
+  // A message left open by an AdFlow that closed comes back already closed from main (recentActivity).
+  const asking = sending || (!!lastAsk && lastAsk.kind !== 'result' && lastAsk.kind !== 'error' && lastAsk.kind !== 'proposal' && lastAsk.kind !== 'info');
+  /** The change Claude proposed, waiting for «Sí, aplicar» or «No». */
+  const pending = lastAsk?.kind === 'proposal' && lastAsk.change ? lastAsk : undefined;
+  const pendingBusy = !!pending && episode.steps[pending.step].status === 'working';
+  const blocked = asking || confirming;
+  const busy = asking || working;
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
-  }, [shown.length, mode]);
+  }, [shown.length]);
+
+  useEffect(() => setConfirmError(''), [pending?.at]);
 
   const send = () => {
     const text = message.trim();
     if (!text || blocked) return;
-    if (mode === 'ask') {
-      setSending(true);
-      void api.act(episode.id, { step, type: 'ask', message: text }).finally(() => setSending(false));
-      setMessage('');
-      return;
-    }
-    const action =
-      step === 'script'
-        ? ({ step, type: 'feedback', message: text, sceneId: target?.sceneId } as const)
-        : step === 'render'
-          ? ({ step, type: 'feedback', message: text, mark: target?.mark } as const)
-          : step === 'publish'
-          ? ({ step, type: 'feedback', message: text } as const)
-          : step === 'images'
-          ? ({ step, type: 'feedback', message: text, sceneId: target?.sceneId } as const)
-          : ({ step: 'videos', type: 'feedback', message: text, sceneId: target?.sceneId } as const);
-    void api.act(episode.id, action);
+    setSending(true);
+    const t = target ? { sceneId: target.sceneId, mark: target.mark } : undefined;
+    void api.act(episode.id, { step, type: 'ask', message: text, target: t }).finally(() => setSending(false));
     setMessage('');
     onClearTarget();
   };
 
-  const stepLabel = STEPS.find((s) => s.id === step)?.label;
-  const M = MODE[mode];
-  const busy = mode === 'ask' ? asking : working;
+  const confirm = async (accept: boolean) => {
+    setConfirming(true);
+    setConfirmError('');
+    try {
+      await api.act(episode.id, { step, type: 'confirmChange', accept });
+    } catch (err) {
+      setConfirmError(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+    } finally {
+      setConfirming(false);
+    }
+  };
 
-  const editPlaceholder = !canChat
-    ? 'Los cambios por chat están en Guion, Imágenes, Videos, Render final y Entrega. Puedes usar «Preguntar».'
-    : !hasOutput
-      ? 'Genera este paso para pedir cambios.'
-      : step === 'publish'
-        ? 'Ej.: el texto más corto y que mencione la demo gratis…'
-        : step === 'render' && target?.mark
+  const stepLabel = STEPS.find((s) => s.id === step)?.label;
+
+  const placeholder = asking
+    ? 'Esperando la respuesta…'
+    : pending
+      ? 'Responde arriba si aplicas el cambio, o escribe otra cosa…'
+      : step === 'render' && target?.mark
         ? 'Ej.: en este momento el subtítulo tapa la cara, súbelo…'
         : step === 'render'
-        ? 'Ej.: los subtítulos más grandes y que el logo entre medio segundo antes…'
-        : step === 'script' && target
-        ? 'Ej.: que el narrador diga «…» en vez de lo que dice ahora…'
-        : step === 'script'
-        ? 'Ej.: el gancho es muy lento, que el contador aparezca desde el primer cuadro… (o elige una escena)'
-        : 'Ej.: en la S02 el personaje debe mirar a cámara…';
+          ? 'Pregunta o pide un cambio. Ej.: los subtítulos más grandes…'
+          : step === 'script' && target
+            ? 'Ej.: que el narrador diga «…» en vez de lo que dice ahora…'
+            : step === 'publish'
+              ? 'Pregunta o pide un cambio. Ej.: el texto más corto…'
+              : 'Pregunta o pide un cambio. Ej.: ¿por qué la escena 3 no tiene clip?';
 
   return (
     <div className="flex h-full flex-col">
@@ -206,14 +179,14 @@ export function BrainPanel({
           </div>
           <div>
             <p className="text-[13px] font-semibold">Claude</p>
-            <p className="text-[11px] text-faint">{busy ? (mode === 'ask' ? 'Pensando la respuesta…' : 'Trabajando…') : `Paso: ${stepLabel}`}</p>
+            <p className="text-[11px] text-faint">{asking ? 'Pensando la respuesta…' : working ? 'Trabajando…' : `Paso: ${stepLabel}`}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {busy && (
             <button
               className="no-drag flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-mute hover:bg-panel-2 hover:text-ink"
-              onClick={() => api.act(episode.id, mode === 'ask' ? { step, type: 'cancelAsk' } : { step, type: 'cancel' })}
+              onClick={() => api.act(episode.id, asking ? { step, type: 'cancelAsk' } : { step, type: 'cancel' })}
             >
               <Square className="size-3" /> Detener
             </button>
@@ -226,72 +199,64 @@ export function BrainPanel({
         </div>
       </div>
 
-      {/* The mode switch: always visible, each mode with its color. */}
-      <div className="border-b border-line px-3 py-2.5">
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-panel-2 p-1" role="tablist" aria-label="Modo del chat">
-          {(['edit', 'ask'] as const).map((m) => {
-            const Icon = MODE[m].icon;
-            const on = mode === m;
-            return (
-              <button
-                key={m}
-                role="tab"
-                aria-selected={on}
-                className={cx(
-                  'no-drag relative flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-medium transition-colors',
-                  on ? MODE[m].on : 'text-faint hover:text-ink',
-                )}
-                onClick={() => {
-                  setMode(m);
-                  inputRef.current?.focus();
-                }}
-              >
-                <Icon className="size-3.5" />
-                {MODE[m].label}
-                {m === 'ask' && !on && asking && <span className="size-1.5 animate-pulse rounded-full bg-brand-2" />}
-                {m === 'edit' && !on && working && <span className="size-1.5 animate-pulse rounded-full bg-brand" />}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-4 py-4">
-        {shown.length === 0 &&
-          (mode === 'ask' ? (
-            <div className="pt-6 text-center">
-              <MessageCircleQuestion className="mx-auto size-6 text-brand-2/70" />
-              <p className="mt-2 text-[12.5px] font-medium text-ink">Pregunta lo que quieras</p>
-              <p className="mt-1 text-[12px] leading-relaxed text-faint">
-                Sobre cómo funciona AdFlow o sobre este episodio.
-                <br />
-                Aquí Claude no cambia nada.
-              </p>
-              <div className="mt-4 space-y-1.5">
-                {ASK_EXAMPLES.map((q) => (
-                  <button
-                    key={q}
-                    className="no-drag block w-full rounded-lg border border-line px-3 py-2 text-left text-[12px] text-mute hover:border-brand-2/40 hover:text-ink"
-                    onClick={() => {
-                      setMessage(q);
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <p className="pt-8 text-center text-[12px] leading-relaxed text-faint">
-              Aquí aparecerá la actividad de Claude en este paso:
+        {shown.length === 0 && (
+          <div className="pt-6 text-center">
+            <MessageCircleQuestion className="mx-auto size-6 text-brand-2/70" />
+            <p className="mt-2 text-[12.5px] font-medium text-ink">Pregunta o pide un cambio</p>
+            <p className="mt-1 text-[12px] leading-relaxed text-faint">
+              Sobre cómo funciona AdFlow o sobre este episodio.
               <br />
-              archivos que lee, cambios y decisiones.
+              Antes de cambiar algo, Claude te pedirá confirmación.
             </p>
-          ))}
+            <div className="mt-4 space-y-1.5">
+              {EXAMPLES.map((q) => (
+                <button
+                  key={q}
+                  className="no-drag block w-full rounded-lg border border-line px-3 py-2 text-left text-[12px] text-mute hover:border-brand-2/40 hover:text-ink"
+                  onClick={() => {
+                    setMessage(q);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <AnimatePresence initial={false}>
           {shown.map((a, i) => {
-            if (mode === 'ask' && a.kind === 'result') return null;
+            if (a.mode === 'ask' && a.kind === 'result') return null;
+            if (a.kind === 'proposal') {
+              const open = a === pending;
+              return (
+                <motion.div key={`${a.at}-${i}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="rounded-xl border border-brand/40 bg-brand/[0.07] px-3 py-2.5">
+                  <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#c4b5ff]">
+                    <PencilLine className="size-3.5" /> {open ? '¿Aplicar este cambio?' : 'Cambio propuesto'}
+                  </p>
+                  <p className="selectable mt-1.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink">{a.text}</p>
+                  {open && (
+                    <>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        <button
+                          className="no-drag brand-gradient inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[12px] font-medium text-white disabled:opacity-40"
+                          disabled={confirming || pendingBusy}
+                          onClick={() => void confirm(true)}
+                        >
+                          <CircleCheck className="size-3.5" /> Sí, aplicar
+                        </button>
+                        <button className="no-drag inline-flex h-8 items-center rounded-lg px-3 text-[12px] text-mute hover:bg-panel-2 hover:text-ink disabled:opacity-40" disabled={confirming} onClick={() => void confirm(false)}>
+                          No
+                        </button>
+                      </div>
+                      {pendingBusy && <p className="mt-1.5 text-[11px] text-faint">Claude todavía trabaja en este paso: podrás aplicarlo cuando termine.</p>}
+                      {confirmError && <p className="mt-1.5 text-[11px] text-bad">{confirmError}</p>}
+                    </>
+                  )}
+                </motion.div>
+              );
+            }
             if (a.kind === 'question')
               return (
                 <motion.div key={`${a.at}-${i}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="flex justify-end pt-1">
@@ -309,9 +274,9 @@ export function BrainPanel({
                 transition={{ duration: 0.2 }}
                 className={cx(
                   'flex gap-2.5 rounded-lg px-2.5 leading-relaxed',
-                  mode === 'ask' && a.kind === 'tool' ? 'py-0.5 text-[11.5px]' : 'py-2 text-[12.5px]',
+                  a.mode === 'ask' && a.kind === 'tool' ? 'py-0.5 text-[11.5px]' : 'py-2 text-[12.5px]',
                   a.kind === 'text' && 'bg-panel-2 text-ink',
-                  a.kind === 'tool' && (mode === 'ask' ? 'text-faint' : 'text-mute'),
+                  a.kind === 'tool' && (a.mode === 'ask' ? 'text-faint' : 'text-mute'),
                   a.kind === 'info' && 'text-faint',
                   a.kind === 'start' && 'text-faint',
                   a.kind === 'result' && 'text-ok',
@@ -330,7 +295,7 @@ export function BrainPanel({
               {[0, 1, 2].map((d) => (
                 <motion.span
                   key={d}
-                  className={cx('size-1.5 rounded-full', mode === 'ask' ? 'bg-brand-2' : 'bg-brand')}
+                  className={cx('size-1.5 rounded-full', asking ? 'bg-brand-2' : 'bg-brand')}
                   animate={{ opacity: [0.2, 1, 0.2] }}
                   transition={{ duration: 1.2, repeat: Infinity, delay: d * 0.2 }}
                 />
@@ -341,7 +306,7 @@ export function BrainPanel({
       </div>
 
       <div className="border-t border-line p-3">
-        {mode === 'edit' && target && (
+        {target && (
           <div className="mb-2 flex items-center justify-between rounded-md bg-brand/10 px-2.5 py-1.5 text-[11px] text-[#b6a5ff]">
             <span>Sobre: {target.label}</span>
             <button className="no-drag text-mute hover:text-ink" onClick={onClearTarget}>
@@ -349,19 +314,43 @@ export function BrainPanel({
             </button>
           </div>
         )}
-        <div className={cx('mb-2 flex items-center gap-1.5 text-[11px]', mode === 'ask' ? 'text-brand-2' : 'text-[#c4b5ff]')}>
-          {mode === 'ask' ? <ShieldCheck className="size-3.5" /> : <PencilLine className="size-3.5" />}
-          <span>
-            <b className="font-semibold">{M.label}:</b> {M.note}
-          </span>
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] text-brand-2">
+          <ShieldCheck className="size-3.5" />
+          <span>Pregunta o pide cambios: antes de tocar algo, Claude te pide confirmación.</span>
         </div>
-        <div className={cx('relative rounded-lg border', M.box)}>
+        {dictation.state === 'recording' && (
+          <div className="mb-2 flex items-center justify-between rounded-md bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad" role="status">
+            <span className="flex items-center gap-1.5">
+              <span className="size-2 animate-pulse rounded-full bg-bad" />
+              Grabando {Math.floor(dictation.seconds / 60)}:{String(dictation.seconds % 60).padStart(2, '0')} · pulsa el micrófono para terminar
+            </span>
+            <button className="no-drag text-mute hover:text-ink" onClick={dictation.cancel}>
+              cancelar
+            </button>
+          </div>
+        )}
+        {dictation.error && (
+          <div className="mb-2 flex items-start justify-between gap-2 rounded-md bg-warn/10 px-2.5 py-1.5 text-[11px] text-warn" role="alert">
+            <span>
+              {dictation.error}
+              {/clave de Groq/.test(dictation.error) && (
+                <button className="no-drag ml-1 underline hover:text-ink" onClick={() => (window.location.hash = 'settings:providers')}>
+                  Ir a Ajustes
+                </button>
+              )}
+            </span>
+            <button className="no-drag shrink-0 text-mute hover:text-ink" onClick={dictation.clearError}>
+              cerrar
+            </button>
+          </div>
+        )}
+        <div className="relative rounded-lg border border-brand-2/40 focus-within:border-brand-2/70 focus-within:ring-2 focus-within:ring-brand-2/20">
           <textarea
             ref={inputRef}
-            className="no-drag block min-h-[76px] w-full resize-none rounded-lg bg-[#0a0c11] px-3 py-2 pr-11 text-[13px] text-ink outline-none placeholder:text-faint disabled:opacity-60"
-            placeholder={mode === 'ask' ? (asking ? 'Esperando la respuesta…' : 'Ej.: ¿por qué la escena 3 no tiene clip de video?') : editPlaceholder}
+            className="no-drag block min-h-[76px] w-full resize-none rounded-lg bg-[#0a0c11] px-3 py-2 pr-20 text-[13px] text-ink outline-none placeholder:text-faint disabled:opacity-60"
+            placeholder={placeholder}
             value={message}
-            disabled={blocked}
+            disabled={blocked || dictation.state === 'transcribing'}
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -371,13 +360,25 @@ export function BrainPanel({
             }}
           />
           <button
-            className={cx('no-drag absolute bottom-2.5 right-2.5 grid size-7 place-items-center rounded-md disabled:opacity-30', M.send)}
+            className={cx(
+              'no-drag absolute bottom-2.5 right-11 grid size-7 place-items-center rounded-md disabled:opacity-30',
+              dictation.state === 'recording' ? 'bg-bad text-white' : 'text-mute hover:bg-panel-2 hover:text-ink',
+            )}
+            disabled={dictation.state === 'transcribing' || (blocked && dictation.state === 'idle')}
+            onClick={dictation.toggle}
+            aria-label={dictation.state === 'recording' ? 'Terminar de grabar' : dictation.state === 'transcribing' ? 'Transcribiendo' : 'Dictar por voz'}
+            title={dictation.state === 'recording' ? 'Terminar y transcribir' : dictation.state === 'transcribing' ? 'Transcribiendo con Groq…' : 'Dictar por voz (Groq)'}
+          >
+            {dictation.state === 'transcribing' ? <Loader2 className="size-4 animate-spin" /> : dictation.state === 'recording' ? <Square className="size-3.5 fill-current" /> : <Mic className="size-4" />}
+          </button>
+          <button
+            className="no-drag absolute bottom-2.5 right-2.5 grid size-7 place-items-center rounded-md bg-brand-2 text-[#06222a] disabled:opacity-30"
             disabled={!message.trim() || blocked}
             onClick={send}
-            aria-label={mode === 'ask' ? 'Preguntar a Claude' : 'Pedir el cambio a Claude'}
-            title={mode === 'ask' ? 'Preguntar (no cambia nada)' : 'Pedir el cambio'}
+            aria-label="Enviar a Claude"
+            title="Enviar (Claude pide confirmación antes de cambiar algo)"
           >
-            {mode === 'ask' ? <MessageCircleQuestion className="size-4" /> : <ArrowUp className="size-4" />}
+            <ArrowUp className="size-4" />
           </button>
         </div>
       </div>

@@ -3,7 +3,7 @@
 // video's header with «Aprobar y seguir», changes the video does not have yet, the automatic checks,
 // the manual review (checkable) and the material used. Without a video, the material and the button
 // that builds and renders it.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   CheckCircle2,
   CircleAlert,
@@ -20,8 +20,6 @@ import {
   LocateFixed,
   Plus,
   RefreshCw,
-  Square,
-  SquareCheck,
   Video,
   Volume2,
   Wand2,
@@ -35,17 +33,6 @@ import { RenderProgress } from '../components/RenderProgress';
 import { Button, Card, cx, Tag, Tooltip } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { FormatSwitch } from '../components/FormatSwitch';
-
-// Checklist §6 of the playbook. Duration and size are measured; the rest is for the person to check.
-const CHECKLIST = [
-  'Acción real desde el primer fotograma y problema claro a los 3 s',
-  'Ningún tramo quieto de más de 0,4 s',
-  'Logo 2,50 s y escena final 6,36 s',
-  'Textos en zonas seguras y subtítulos sincronizados',
-  'Sin artefactos de IA en los tramos usados',
-  'Último cuadro limpio (miniatura)',
-  'Frases verificadas con la transcripción del video final',
-];
 
 /** Height of the player: as tall as the window allows, so the left column stays fully in view. */
 const PLAYER_H = 'clamp(240px, calc(100vh - 450px), 620px)';
@@ -162,73 +149,6 @@ function MaterialRow({ assets }: { assets: { label: string; icon: ReactNode; hav
   );
 }
 
-/**
- * The manual review of the playbook, checkable. The ticks belong to this render (a new render starts
- * them again) and are remembered on this computer. They never block «Aprobar y seguir».
- */
-function ManualReview({ storageKey, approved }: { storageKey: string; approved: boolean }) {
-  const read = (): number[] => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) return JSON.parse(raw) as number[];
-    } catch {
-      /* storage unavailable */
-    }
-    // An episode approved before this list could be ticked: it was reviewed then.
-    return approved ? CHECKLIST.map((_, i) => i) : [];
-  };
-  const [done, setDone] = useState<number[]>(read);
-  // Another render (or episode) has its own ticks.
-  useEffect(() => setDone(read()), [storageKey]);
-  const toggle = (i: number) => {
-    const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i];
-    setDone(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      /* storage unavailable: it just won't be remembered */
-    }
-  };
-  const all = done.length === CHECKLIST.length;
-  const pct = (done.length / CHECKLIST.length) * 100;
-
-  return (
-    <section>
-      <SectionHead
-        title="Revisión manual"
-        info="Lo que el control automático no puede medir. Míralo en el video y marca cada punto; las marcas son de este render y se guardan en este equipo. No bloquean la aprobación."
-        right={
-          <span className={cx('text-[12px] font-medium tabular-nums', all ? 'text-ok' : 'text-mute')}>
-            {done.length} de {CHECKLIST.length} revisados
-          </span>
-        }
-      />
-      <div className="mb-3 h-1 overflow-hidden rounded-full bg-panel-2" aria-hidden="true">
-        <div className={cx('h-full rounded-full transition-[width] duration-300', all ? 'bg-ok' : 'bg-brand')} style={{ width: `${pct}%` }} />
-      </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel-2/30">
-        {CHECKLIST.map((c, i) => {
-          const on = done.includes(i);
-          return (
-            <li key={c}>
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={on}
-                className={cx('no-drag flex w-full items-start gap-3 px-4 py-2.5 text-left text-[12.5px] leading-snug transition-colors hover:bg-white/[0.03]', on ? 'text-mute' : 'text-ink')}
-                onClick={() => toggle(i)}
-              >
-                {on ? <SquareCheck className="mt-px size-4 shrink-0 text-ok" aria-hidden="true" /> : <Square className="mt-px size-4 shrink-0 text-faint" aria-hidden="true" />}
-                <span>{c}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 export function RenderStep({ episode, target, onTarget }: { episode: EpisodeState; target?: ChatTarget; onTarget?: (t?: ChatTarget) => void }) {
   const [data] = useLive(
     async () => {
@@ -303,8 +223,9 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
   const missing = assets.filter((a) => a.have < a.total).map((a) => a.label.toLowerCase());
   // What the project has that the video does not: a new narrator voice and the changes asked in the chat.
   const pending = [
-    ...(episode.steps.render.outdated ? [{ voice: true, text: 'Voz del narrador nueva (cambió una frase del guion)' }] : []),
-    ...(episode.steps.render.unrendered ?? []).map((text) => ({ voice: false, text })),
+    ...(episode.steps.render.outdated ? [{ voice: true, upstream: false, text: 'Voz del narrador nueva (cambió una frase del guion)' }] : []),
+    ...(episode.steps.render.upstream ?? []).map((text) => ({ voice: false, upstream: true, text })),
+    ...(episode.steps.render.unrendered ?? []).map((text) => ({ voice: false, upstream: false, text })),
   ];
   const durationOk = report?.durationS != null && report.durationS >= 40 && report.durationS <= 50;
   const sizeOk = report ? report.sizeMB < 100 : false;
@@ -536,7 +457,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                 <ul className="mt-2.5 space-y-1.5 pl-6">
                   {pending.map((p, i) => (
                     <li key={i} className="flex items-start gap-2 text-[12px] leading-snug text-mute">
-                      {p.voice ? <Mic className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" /> : <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" />}
+                      {p.voice ? <Mic className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" /> : p.upstream ? <Video className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" /> : <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-faint" aria-hidden="true" />}
                       <span className="selectable min-w-0 break-words">{p.text}</span>
                     </li>
                   ))}
@@ -591,10 +512,6 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                 No se pudo crear el 4:5: {cropError.replace(/^No se pudo crear el 4:5: /, '')}
               </p>
             )}
-          </Card>
-
-          <Card className="p-5">
-            <ManualReview storageKey={`adflow.renderReview.${episode.id}.${report?.at ?? data.video.file}`} approved={st === 'approved'} />
           </Card>
 
           <Card className="@container p-5">
