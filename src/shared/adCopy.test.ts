@@ -54,13 +54,14 @@ describe('anuncio.md', () => {
 });
 
 describe('links and first comments', () => {
-  const data = { variant: null, industry: 'estudios-de-abogados', utmContent: 'lo-que-se-dijo-en-la-reunion' };
+  const data = { variant: null, demo: null, industry: 'estudios-de-abogados', utmContent: 'lo-que-se-dijo-en-la-reunion' };
 
   it('builds the robles.ai link of each network, with its own utm_source', () => {
     expect(adLink('linkedin', data)).toBe(
       'https://robles.ai/get-started?lang=es&i=estudios-de-abogados&utm_source=linkedin&utm_medium=social&utm_campaign=videos-redes&utm_content=lo-que-se-dijo-en-la-reunion',
     );
     expect(adLink('facebook', { ...data, variant: 'agents' })).toContain('?lang=es&s=agents&i=estudios-de-abogados&utm_source=facebook');
+    expect(adLink('tiktok', { ...data, demo: '/try-transcription' })).toMatch(/^https:\/\/robles\.ai\/try-transcription\?lang=es&i=estudios-de-abogados&utm_source=tiktok/);
   });
 
   it('puts the right link in place of [ENLACE] and of any landing link Claude wrote, and lists them', () => {
