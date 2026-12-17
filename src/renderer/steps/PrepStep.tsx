@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, FolderOpen } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, Settings } from '@shared/types';
+import type { FormatInfo } from '@shared/playbookConfig';
 import { api } from '../lib/api';
 import { Button, Card, cx, SectionTitle } from '../components/ui';
 import { PrepOptions, type PrepChoice } from '../components/PrepOptions';
@@ -15,11 +16,15 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [settings, setSettings] = useState<Settings>();
   const [starting, setStarting] = useState(false);
+  const [formats, setFormats] = useState<FormatInfo[]>([]);
   useEffect(() => {
     api.providers().then(setProviders);
     api.getSettings().then(setSettings);
+    api.playbookFormats().then(setFormats);
   }, []);
   const locked = episode.steps.prep.status === 'approved';
+  // A video picks among the video kinds (its options too); an episode is always an Episodio.
+  const videoFormats = formats.filter((f) => f.id !== 'episodio');
 
   const choice: PrepChoice = { providers: episode.providers, account: episode.brain.account, model: episode.brain.model };
   const change = (patch: Partial<PrepChoice>) =>
@@ -50,7 +55,7 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
         <div className="grid grid-cols-2 gap-4 text-[13px] @min-[48rem]:grid-cols-4">
           {[
             ['Caso', episode.caseNumber ? `#${episode.caseNumber}` : '—'],
-            ['Tipo de negocio', episode.businessType ?? '—'],
+            [episode.format ? 'Serie' : 'Tipo de negocio', episode.format ? `Video · ${episode.businessType}` : (episode.businessType ?? '—')],
             ['Solución', episode.solution ?? '—'],
             ['Carpeta', `${episode.serie}/${episode.slug}`],
           ].map(([k, v]) => (
@@ -61,6 +66,56 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
           ))}
         </div>
       </Card>
+
+      {episode.format && videoFormats.length > 0 && (
+        <Card className="p-5">
+          {(() => {
+            const f = videoFormats.find((x) => x.id === episode.format);
+            return (
+              <SectionTitle
+                title={`Video · ${f?.label ?? episode.format}`}
+                hint={locked ? 'Se eligió antes de escribir el guion.' : 'El tipo de video es su serie y no cambia aquí. Sus opciones deciden el guion, los pasos y la plantilla; después del guion ya no se cambian.'}
+              />
+            );
+          })()}
+          {videoFormats.find((x) => x.id === episode.format)?.options.length === 0 && <p className="text-[12.5px] text-mute">{videoFormats.find((x) => x.id === episode.format)?.description}</p>}
+          {videoFormats
+            .find((f) => f.id === episode.format)
+            ?.options.map((o) => {
+              const value = episode.formatOptions?.[o.id] ?? o.choices[0].id;
+              return (
+                <div key={o.id} className="mt-4">
+                  <p className="text-[12px] font-medium text-mute">{o.label}</p>
+                  <div className="mt-2 grid gap-2 @min-[48rem]:grid-cols-3">
+                    {o.choices.map((c) => (
+                      <label
+                        key={c.id}
+                        className={cx(
+                          'flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5',
+                          value === c.id ? 'border-brand/50 bg-brand/5' : 'border-line bg-panel-2/40',
+                          locked ? 'cursor-default opacity-70' : 'cursor-pointer',
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name={`option-${o.id}`}
+                          className="mt-0.5 size-3.5 accent-[#7c5cff]"
+                          checked={value === c.id}
+                          disabled={locked}
+                          onChange={() => void api.patchEpisode(episode.id, { formatOptions: { ...episode.formatOptions, [o.id]: c.id } })}
+                        />
+                        <span>
+                          <span className="block text-[12.5px] font-medium text-ink">{c.label}</span>
+                          {c.description && <span className="block text-[11.5px] text-mute">{c.description}</span>}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+        </Card>
+      )}
 
       <PrepOptions value={choice} onChange={(p) => void change(p)} providers={providers} settings={settings} />
 

@@ -76,16 +76,8 @@ esos ids. "inicio" y "fin" son segundos acumulados y la suma total cumple la dur
 de notas, nombres de quien habla ni diálogos de personajes, que van en "dialogo". El logo no lleva
 locución y la escena final deja "locucion" en null (su texto fijo lo pone la plantilla).`;
 
-export function scriptPrompt(title: string): string {
-  return `Paso 1 del playbook: guion y escenas del episodio «${title}».
-
-Escribe en la carpeta actual:
-1. guion.md — tabla segundo a segundo (tiempo, tipo real/2D, escena, locución, texto en pantalla), voces
-   exactas con sus etiquetas de emoción, mapa de transiciones (incluido el puente al logo y su motivo) y
-   plan de música y efectos.
-2. escenas.json — exactamente con el formato de abajo.
-
-Voz del cierre: la del narrador del video (la escena final la dice el mismo narrador, nunca la voz de la plantilla).
+/** The script rules of the playbook's own kind of video (Episodio): clips, dialogue, closing voice. */
+const EPISODE_SCRIPT_RULES = `Voz del cierre: la del narrador del video (la escena final la dice el mismo narrador, nunca la voz de la plantilla).
 
 Qué escenas son clip de video lo decides aquí y es definitivo (AdFlow genera exactamente esas): tipo
 real_clip solo para el gancho y las escenas donde un personaje habla («dialogo»); las demás escenas
@@ -100,7 +92,19 @@ ${MAX_CLIP_S} s. Escribe el gancho y los diálogos para que quepan: el modelo de
 casi un segundo tarde y habla despacio, así que una frase de personaje tiene como máximo
 ${MAX_DIALOGUE_WORDS} palabras (p. ej. «¡Rocky ya tiene cita!»), y una escena real_clip con «dialogo» dura
 exactamente ${MAX_CLIP_S} s, el clip completo, para que la frase no se corte en el video. Si un momento
-necesita más, pártelo en dos escenas o deja que el narrador diga el resto.
+necesita más, pártelo en dos escenas o deja que el narrador diga el resto.`;
+
+/** `formatRules`: the rules of the episode's format (Presentador…), in place of the Episodio ones. */
+export function scriptPrompt(title: string, formatRules?: string): string {
+  return `Paso 1 del playbook: guion y escenas del episodio «${title}».
+
+Escribe en la carpeta actual:
+1. guion.md — tabla segundo a segundo (tiempo, tipo real/2D, escena, locución, texto en pantalla), voces
+   exactas con sus etiquetas de emoción, mapa de transiciones (incluido el puente al logo y su motivo) y
+   plan de música y efectos.
+2. escenas.json — exactamente con el formato de abajo.
+
+${formatRules ?? EPISODE_SCRIPT_RULES}
 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
@@ -275,6 +279,8 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
 - Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
   2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
+- Siempre «AI», nunca «IA» («una recepcionista con AI», #AI), en el texto, los títulos y los hashtags.
+  Única excepción: los nombres exactos de las ofertas («Reporte Rápido IA», «Diagnóstico Detallado IA»).
 
 ## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
 - Pocos y precisos: el alcance hoy lo dan las palabras clave del texto; los hashtags clasifican.
@@ -315,7 +321,7 @@ Emojis: 1–3.)
 (Lo escribe una persona del equipo en primera persona, con criterio de negocio. 700–1.300 caracteres.
 Líneas 1–2 = gancho (≤ 210 caracteres) con una observación o tensión del sector, no un anuncio. Luego
 párrafos de 1–2 líneas con espacio entre ellos: el problema concreto en ese negocio, lo que cuesta,
-cómo se resuelve hoy con IA (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
+cómo se resuelve hoy con AI (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
 (máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y la línea exacta «👇 Enlace en el
 primer comentario». Al final, 3 hashtags profesionales. Emojis: 0–3, solo como viñetas.)
 
@@ -369,7 +375,24 @@ function musicBlock(m: RenderMusic): string {
   ${MUSIC_RULES}.`;
 }
 
-export function renderPrompt(material: string, music: RenderMusic = { kind: 'none' }, feed = true): string {
+/** `formatRules`: how a format (Presentador…) is assembled, in place of the Episodio montage. */
+export function renderPrompt(material: string, music: RenderMusic = { kind: 'none' }, feed = true, formatRules?: string): string {
+  if (formatRules) {
+    return `Ensamblar el video final en Remotion.
+
+Tu directorio de trabajo es el proyecto Remotion del episodio (ya instalado). La carpeta del episodio
+(escenas.json, guion.md) está un nivel arriba (..).
+
+${formatRules}
+${feed ? '- También la composición "Feed" (4:5) con la misma línea de tiempo: revisa que nada importante quede cortado.\n' : ''}${musicBlock(music)}
+- Nunca un golpe o «boom» grave con cola larga ni sacudidas o saltos de cámara.
+
+Puedes revisar tu trabajo con \`npx remotion still src/index.ts <composición> out/check.png --frame=N\`
+y \`npx tsc --noEmit\`. No ejecutes npm install ni el render completo: AdFlow lo hace después.
+Si falta material, arma lo que puedas y dilo en tu respuesta.
+
+${material}`;
+  }
   return `Pasos 8 y 9 del playbook: ensamblar el video final en Remotion.
 
 Tu directorio de trabajo es el proyecto Remotion del episodio (ya instalado). La carpeta del episodio
@@ -387,6 +410,9 @@ ${
 `
       : ''
   }- src/voz.tsx: registra las tomas de public/voz/ y en qué escena va cada una, con subtítulos.
+  Si hay public/voz/cierre.*, es el cierre que dice el narrador sobre la escena final: regístrala como
+  \`end: { take: 'cierre', … }\` y usa <EscenaFinal audio="" />, con el rate y el retraso que pide el
+  playbook para que cada palabra caiga en su tiempo de la animación.
 - src/audio.tsx: efectos de public/sfx/ y la música. Nunca un golpe o «boom» grave con cola larga
   (retumba como un «brrr» de fondo en el celular) ni sacudidas, temblores o saltos de cámara, en
   ninguna escena. Si una escena muestra un celular que vibra, usa un zumbido corto de celular, no un golpe.

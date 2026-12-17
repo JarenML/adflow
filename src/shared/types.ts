@@ -41,6 +41,8 @@ export interface ProviderInfo {
 export interface StepState {
   status: StepStatus;
   updatedAt?: string;
+  /** The episode's format does not use this step (approved from the start, «No aplica»). */
+  skipped?: boolean;
   note?: string;
   error?: string;
   /** Why an approved step went back to review because the script changed after it (cleared on approval). */
@@ -143,6 +145,10 @@ export interface EpisodeState {
    */
   delivered?: { version?: number; at: string };
   playbookId: string;
+  /** Kind of video (a format of the playbook: presentador…). Unset: the playbook's own kind, Episodio. Chosen in Preparación. */
+  format?: string;
+  /** The format's options this episode chose (who appears, the visual style…), by option id. */
+  formatOptions?: Record<string, string>;
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
   publication?: Publication;
@@ -215,6 +221,9 @@ export interface SourceEpisode {
   /** The step it is on, when the source knows it (an episode someone else is producing). */
   step?: StepId;
   assignee?: string;
+  /** Kind of video (a format of the playbook) and its options, when it was chosen at «Nuevo episodio». */
+  format?: string;
+  formatOptions?: Record<string, string>;
   publication?: Publication;
   notes?: string;
   /** When it was created / last changed, when the source says it (ISO). */

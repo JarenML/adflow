@@ -222,6 +222,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="min-w-0 wrap-break-word text-[14px] font-semibold">«{i.title}»</p>
                         <TeamStatusPill progress={i.progress} status={i.status} extra={!i.progress && i.status === 'en_produccion' ? i.stepLabel : undefined} />
+                        {i.format && <Tag tone="brand">Video · {i.businessType}</Tag>}
                         {i.assignee && <Tag>{i.assignee}</Tag>}
                         {i.publication && <Tag tone="ok">{[i.publication.network, i.publication.date].filter(Boolean).join(' · ')}</Tag>}
                       </div>

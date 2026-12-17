@@ -1,7 +1,7 @@
 // Crear: start a video right at step 1 of 7. Pick a pending episode of the source, check what Claude
 // will read about it, choose how it is produced, and go on to the script.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, Clapperboard, FileText, Library, Plus, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, Clapperboard, FileText, Film, Library, Plus, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
 import type { EpisodeState, LibraryItem, ProviderInfo, Settings, StepId } from '@shared/types';
 import { STEP_IDS } from '@shared/types';
 import { api } from '../lib/api';
@@ -40,7 +40,8 @@ export function CreateView({
   const [showBrief, setShowBrief] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
-  const [creatingNew, setCreatingNew] = useState(false);
+  /** «Nuevo episodio» (a business's case) or «Nuevo video» (Presentador, Reto, Informativo…). */
+  const [creatingNew, setCreatingNew] = useState<'episode' | 'video' | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -125,11 +126,6 @@ export function CreateView({
               <Button variant="ghost" icon={<RefreshCw className={cx('size-4', loading && 'animate-spin')} />} onClick={() => void reload()}>
                 Actualizar
               </Button>
-              {team && (
-                <Button icon={<Plus className="size-4" />} disabled={!items} onClick={() => setCreatingNew(true)}>
-                  Nuevo episodio
-                </Button>
-              )}
             </div>
           </div>
 
@@ -139,7 +135,7 @@ export function CreateView({
 
           <div className={cx('grid items-start gap-6', choice && '@min-[84rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')}>
             <Card className="min-w-0 p-5">
-              <SectionTitle title="Episodio" hint="Episodios de Robles.AI pendientes de producción." right={<Tag tone="brand">Paso 1 de 7 · Preparación</Tag>} />
+              <SectionTitle title="Episodio o video" hint="Episodios y videos de Robles.AI pendientes de producción." right={<Tag tone="brand">Paso 1 de 7 · Preparación</Tag>} />
 
               {loadError ? (
                 <div className="flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3">
@@ -160,8 +156,13 @@ export function CreateView({
                   action={
                     <div className="flex flex-wrap justify-center gap-2">
                       {team && (
-                        <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreatingNew(true)}>
+                        <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreatingNew('episode')}>
                           Nuevo episodio
+                        </Button>
+                      )}
+                      {team && (
+                        <Button variant="primary" icon={<Film className="size-4" />} onClick={() => setCreatingNew('video')}>
+                          Nuevo video
                         </Button>
                       )}
                       <Button icon={<Library className="size-4" />} onClick={onLibrary}>
@@ -176,8 +177,13 @@ export function CreateView({
                     value={picked}
                     onChange={setPicked}
                     options={[
-                      { value: '', label: items ? `Elige un episodio pendiente (${pending.length})` : 'Cargando episodios…', disabled: true },
-                      ...pending.map((i) => ({ value: i.id, label: `${i.businessType} · ${i.caseNumber ? `#${i.caseNumber} ` : ''}«${i.title}»${i.solution ? ` — ${i.solution}` : ''}` })),
+                      { value: '', label: items ? `Elige un episodio o video pendiente (${pending.length})` : 'Cargando episodios…', disabled: true },
+                      ...pending.map((i) => ({
+                        value: i.id,
+                        label: i.format
+                          ? `Video · ${i.businessType} ${String(i.number ?? '').padStart(2, '0')} · «${i.title}»`
+                          : `${i.businessType} · ${i.caseNumber ? `#${i.caseNumber} ` : ''}«${i.title}»${i.solution ? ` — ${i.solution}` : ''}`,
+                      })),
                     ]}
                   />
                   {item && (
@@ -186,7 +192,7 @@ export function CreateView({
                         <Clapperboard className="size-4 text-brand-2" />
                         <p className="text-[14px] font-semibold">«{item.title}»</p>
                         {item.caseNumber && <Tag>Caso #{item.caseNumber}</Tag>}
-                        <Tag tone="cyan">{item.businessType}</Tag>
+                        <Tag tone="cyan">{item.format ? `Video · ${item.businessType}` : item.businessType}</Tag>
                         {item.solution && <Tag tone="brand">{item.solution}</Tag>}
                       </div>
                       {item.summary && <p className="selectable mt-2 text-[13px] leading-relaxed text-mute">{item.summary}</p>}
@@ -206,6 +212,27 @@ export function CreateView({
                       )}
                     </div>
                   )}
+                  {/* Right under the list: a new episode or video is registered in the panel and comes back here, chosen. */}
+                  {team && (
+                    <div className="mt-4 grid grid-cols-1 gap-2 @min-[40rem]:grid-cols-2">
+                      {([
+                        ['episode', <Plus key="i" className="size-4" />, 'Nuevo episodio', 'El caso de un tipo de negocio'],
+                        ['video', <Film key="i" className="size-4" />, 'Nuevo video', 'Presentador, reto, informativo…'],
+                      ] as const).map(([k, icon, name, hint]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          disabled={!items}
+                          onClick={() => setCreatingNew(k)}
+                          className="no-drag flex flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-brand/40 bg-brand/[0.04] px-4 py-3 text-[13px] font-medium text-brand-2 transition-colors hover:border-brand/70 hover:bg-brand/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <span className="flex items-center gap-2">{icon}{name}</span>
+                          <span className="text-[11.5px] font-normal text-faint">{hint}</span>
+                        </button>
+                      ))}
+                      <p className="text-center text-[11.5px] text-faint @min-[40rem]:col-span-2">Se crean aquí y se sincronizan con Producción de redes.</p>
+                    </div>
+                  )}
                 </>
               )}
             </Card>
@@ -221,10 +248,11 @@ export function CreateView({
 
       {creatingNew && items && (
         <NewEpisodeModal
+          kind={creatingNew}
           episodes={items}
-          onClose={() => setCreatingNew(false)}
+          onClose={() => setCreatingNew(null)}
           onCreated={(id) => {
-            setCreatingNew(false);
+            setCreatingNew(null);
             // The new episode appears among the pending ones, already chosen.
             void reload().then(() => setPicked(id));
           }}

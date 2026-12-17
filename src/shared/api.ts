@@ -130,6 +130,8 @@ export interface AdflowApi {
   /** Installs a missing tool listed in Diagnóstico (by its item id; the command is fixed in the main process). */
   installTool(id: string): Promise<{ ok: boolean; output: string }>;
   playbookSections(): Promise<{ id: string; title: string; found: boolean; text?: string }[]>;
+  /** The kinds of video the playbook makes (Episodio, Presentador…), for Preparación. */
+  playbookFormats(): Promise<import('./playbookConfig').FormatInfo[]>;
   playbookConfigOrigin(): Promise<{ origin: 'playbook' | 'preset' | 'empty'; error?: string }>;
   episodeSources(): Promise<EpisodeSourceInfo[]>;
   /** Saves the admin address (and a new token, if given) and checks them; returns who the token belongs to. */
@@ -144,7 +146,8 @@ export interface AdflowApi {
   /** «Nuevo episodio» (Producción de redes): the CRM's types of business, as the panel's form lists them. */
   newEpisodeBusinessTypes(): Promise<NewEpisodeBusinessType[]>;
   /** «Proponer con IA»: the panel's AI proposes the episode. Nothing is saved. */
-  suggestNewEpisode(businessType: string, idea: string): Promise<NewEpisodeSuggestion>;
+  /** format: the kind of video to write it for, or «auto» for the panel's AI to recommend one (and its options). */
+  suggestNewEpisode(businessType: string, idea: string, format?: string): Promise<NewEpisodeSuggestion>;
   /** Registers the episode in the panel as Pendiente; returns its library id. */
   createSourceEpisode(input: NewEpisodeInput): Promise<string>;
   /** The brief of an episode of the source (what Claude will read), before creating it. */
@@ -152,7 +155,7 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
   activity(id: string): Promise<ActivityEvent[]>;
   queue(): Promise<QueueSnapshot>;
@@ -243,6 +246,7 @@ export const API_METHODS = [
   'diagnostics',
   'installTool',
   'playbookSections',
+  'playbookFormats',
   'playbookConfigOrigin',
   'episodeSources',
   'teamConnect',
@@ -310,6 +314,11 @@ export interface NewEpisodeSuggestion {
   summary: string;
   before: string;
   after: string;
+  /** The kind of video it was written for (the one asked, or the one the AI recommends) and its options. */
+  format?: string;
+  options?: Record<string, string>;
+  /** Why the AI recommends that kind of video (only when it chose it). */
+  why?: string;
 }
 export interface NewEpisodeInput {
   /** A type of the CRM, or a free name (e.g. «Cualquier negocio»). */
@@ -317,5 +326,6 @@ export interface NewEpisodeInput {
   businessType?: string;
   title: string;
   summary: string;
-  details: { before: string; after: string };
+  /** format/options: the kind of video (a format of the playbook) and its chosen options. */
+  details: { before: string; after: string; format?: string; options?: Record<string, string> };
 }

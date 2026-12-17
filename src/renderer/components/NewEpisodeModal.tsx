@@ -1,12 +1,18 @@
-// «Nuevo episodio» in Crear: the same form as the panel's (Producción de redes → Nuevo episodio),
-// in AdFlow's look. Three steps read top to bottom: the type of business, an optional idea for the
+// «Nuevo episodio» and «Nuevo video» in Crear.
+// - An episode is a business's case (type of business, numbered in its series, a demo): the same form
+//   as the panel's (Producción de redes → Nuevo episodio).
+// - A video is another kind (a format of the playbook: Presentador, Reto, Informativo… with its options,
+//   or the one the panel's AI recommends). It has no type of business: its kind is its series
+//   («Informativo · 03»), and the panel stores it like an episode, marked with its format.
+// Then an optional idea for the
 // panel's AI (without one it picks the situation itself, never repeating that type's episodes) and the
 // episode it proposes (title, what it is about, the problem and the solution), which the person reviews
 // or writes by hand. The panel registers it as Pendiente, numbered inside its type of business.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clapperboard, Loader2, Plus, Sparkles } from 'lucide-react';
+import { CheckCircle2, Clapperboard, Film, Loader2, Plus, Sparkles } from 'lucide-react';
 import type { LibraryItem } from '@shared/types';
 import type { NewEpisodeBusinessType } from '@shared/api';
+import type { FormatInfo } from '@shared/playbookConfig';
 import { api } from '../lib/api';
 import { Button, cx, inputCls, Modal } from './ui';
 
@@ -21,7 +27,8 @@ const TEXT_MAX = 1500;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export function NewEpisodeModal({ episodes, onClose, onCreated }: {
+export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated }: {
+  kind?: 'episode' | 'video';
   /** Every episode of the source, to number the new one and show what its type already has. */
   episodes: LibraryItem[];
   onClose: () => void;
@@ -44,10 +51,40 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const episodeSection = useRef<HTMLElement>(null);
+  const [formats, setFormats] = useState<FormatInfo[]>([]);
+  const video = kind === 'video';
+  const [format, setFormat] = useState(video ? '' : 'episodio');
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  /** «Que la IA elija el tipo de video»: the proposal also picks the format and its options. */
+  const [auto, setAuto] = useState(false);
+  const [why, setWhy] = useState('');
 
   useEffect(() => {
     api.newEpisodeBusinessTypes().then(setTypes).catch((err) => setTypesError(clean(err)));
+    api.playbookFormats().then(setFormats).catch(() => {});
   }, []);
+
+  /** The kinds a video can be (every format but the playbook's own, the Episodio). */
+  const videoFormats = formats.filter((f) => f.id !== 'episodio');
+  useEffect(() => {
+    if (video && !format && videoFormats[0]) setFormat(videoFormats[0].id);
+  }, [video, format, videoFormats]);
+  const current = formats.find((f) => f.id === format);
+  const noun = video ? 'video' : 'episodio';
+  /** The choice of each option of the format (the first one until the person picks another). */
+  const picked = Object.fromEntries((current?.options ?? []).map((o) => [o.id, choices[o.id] && o.choices.some((c) => c.id === choices[o.id]) ? choices[o.id] : o.choices[0].id]));
+  const pickFormat = (id: string) => {
+    setFormat(id);
+    setChoices({});
+    setWhy('');
+  };
+  const field = (k: 'summary' | 'before' | 'after', name: string, placeholder: string) => ({
+    name: current?.brief?.[k]?.label ?? name,
+    placeholder: current?.brief?.[k]?.placeholder ? `Ej.: ${current.brief[k]!.placeholder}` : placeholder,
+  });
+  const fSummary = field('summary', 'De qué trata', 'La situación y cómo la solución la cambia, en una o dos frases.');
+  const fBefore = field('before', 'Antes (el problema)', 'Qué pasa hoy, cuándo y qué le cuesta al negocio.');
+  const fAfter = field('after', 'Después (la solución)', 'Qué cambia con la solución de Robles.AI.');
 
   /** The CRM's types and the free names episodes already use, A→Z (as in the panel). */
   const options = useMemo(() => {
@@ -57,7 +94,8 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
     return [...names.entries()].map(([name, id]) => ({ name, id })).sort((a, b) => a.name.localeCompare(b.name));
   }, [types, episodes]);
 
-  const typeName = type === OTHER_TYPE ? other.trim() : type;
+  // A video's series is its kind («Informativo»), not a type of business.
+  const typeName = video ? (current?.label ?? '') : type === OTHER_TYPE ? other.trim() : type;
   const existing = typeName ? episodes.filter((e) => e.businessType.toLowerCase() === typeName.toLowerCase()) : [];
   const next = Math.max(0, ...existing.map((e) => e.number ?? 0)) + 1;
   const ready = Boolean(typeName && title.trim());
@@ -65,7 +103,7 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
 
   const close = () => {
     if (creating) return;
-    if (written && !confirm('¿Cerrar sin crear el episodio? Se pierde lo escrito.')) return;
+    if (written && !confirm(`¿Cerrar sin crear el ${noun}? Se pierde lo escrito.`)) return;
     onClose();
   };
 
@@ -75,7 +113,12 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
     setSuggesting(true);
     setSuggestError('');
     try {
-      const r = await api.suggestNewEpisode(typeName, idea.trim());
+      const r = await api.suggestNewEpisode(typeName, idea.trim(), video ? (auto ? 'auto' : format) : undefined);
+      if (video && auto && r.format) {
+        setFormat(r.format);
+        setChoices(r.options ?? {});
+        setWhy(r.why ?? '');
+      } else if (r.options) setChoices((c) => ({ ...r.options, ...c }));
       setTitle(r.title);
       setSummary(r.summary);
       setBefore(r.before);
@@ -102,7 +145,7 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
         ...(known?.id ? { businessTypeId: known.id } : { businessType: typeName }),
         title: title.trim(),
         summary: summary.trim(),
-        details: { before: before.trim(), after: after.trim() },
+        details: { before: before.trim(), after: after.trim(), ...(video && { format, ...(current?.options.length && { options: picked }) }) },
       });
       onCreated(id);
     } catch (err) {
@@ -121,25 +164,78 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
 
   return (
     <Modal
-      title="Nuevo episodio"
-      subtitle="Se registra como pendiente en Producción de redes, igual que desde el panel."
-      icon={<Clapperboard className="size-4" />}
+      title={video ? 'Nuevo video' : 'Nuevo episodio'}
+      subtitle={video ? 'Presentador, reto, informativo… Se registra como pendiente en Producción de redes, en la serie de su tipo.' : 'El caso de un tipo de negocio. Se registra como pendiente en Producción de redes, igual que desde el panel.'}
+      icon={video ? <Film className="size-4" /> : <Clapperboard className="size-4" />}
       onClose={close}
-      maxWidth={760}
+      maxWidth={1180}
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="min-w-0 text-[12px]">{error ? <span className="text-bad">{error}</span> : <span className="text-faint">* El tipo de negocio y el título son obligatorios.</span>}</span>
+          <span className="min-w-0 text-[12px]">{error ? <span className="text-bad">{error}</span> : <span className="text-faint">{video ? '* El título es obligatorio.' : '* El tipo de negocio y el título son obligatorios.'}</span>}</span>
           <span className="flex gap-2">
             <Button variant="ghost" onClick={close} disabled={creating}>Cancelar</Button>
             <Button variant="primary" icon={<Plus className="size-4" />} loading={creating} disabled={!ready || suggesting} onClick={() => void create()}>
-              Crear episodio
+              {video ? 'Crear video' : 'Crear episodio'}
             </Button>
           </span>
         </div>
       }
     >
-      <form className="space-y-6" onSubmit={(ev) => { ev.preventDefault(); void create(); }}>
-        {/* 1 · Type of business */}
+      <form className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2" onSubmit={(ev) => { ev.preventDefault(); void create(); }}>
+        <div className="min-w-0 space-y-6">
+        {/* 1 · Kind of video (videos only) */}
+        {video && !videoFormats.length && (
+          <p className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">
+            El playbook todavía no tiene tipos de video. Llegan cuando se despliegue robles.ai con ellos; después, Ajustes → «Actualizar ahora» los trae.
+          </p>
+        )}
+        {video && videoFormats.length > 0 && (
+          <section className="space-y-2.5">
+            <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">{step(1, true)}Tipo de video</h3>
+            <div className="grid grid-cols-1 gap-2 pl-8 sm:grid-cols-2">
+              {videoFormats.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={format === f.id}
+                  onClick={() => pickFormat(f.id)}
+                  className={cx('rounded-xl border px-3.5 py-2.5 text-left transition-colors', format === f.id ? 'border-brand/50 bg-brand/[0.08]' : 'border-line bg-panel-2/40 hover:border-line-2')}
+                >
+                  <span className="block text-[13px] font-medium text-ink">{f.label}</span>
+                  {f.description && <span className="mt-0.5 block text-[11.5px] leading-snug text-mute">{f.description}</span>}
+                </button>
+              ))}
+            </div>
+            {current?.options.map((o) => (
+              <div key={o.id} className="space-y-1.5 pl-8">
+                <p className={label}>{o.label}</p>
+                <div className="flex flex-wrap gap-2">
+                  {o.choices.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      title={c.description}
+                      aria-pressed={picked[o.id] === c.id}
+                      onClick={() => setChoices((x) => ({ ...x, [o.id]: c.id }))}
+                      className={cx('rounded-full border px-3 py-1 text-[12px] transition-colors', picked[o.id] === c.id ? 'border-brand/60 bg-brand/15 text-ink' : 'border-line text-mute hover:border-line-2')}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11.5px] text-faint">{o.choices.find((c) => c.id === picked[o.id])?.description}</p>
+              </div>
+            ))}
+            {why && (
+              <p className="ml-8 inline-flex items-start gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-[12px] text-brand-2">
+                <Sparkles className="mt-0.5 size-3 shrink-0" />La IA recomienda {current?.label ?? format}: {why}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* 1 · Type of business (episodes only) */}
+        {!video && (
         <section className="space-y-2.5">
           <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">{step(1, Boolean(typeName))}Tipo de negocio</h3>
           <div className="grid grid-cols-1 gap-2 pl-8 sm:grid-cols-2">
@@ -169,13 +265,22 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
             </div>
           )}
         </section>
+        )}
+        {video && typeName && (
+          <p className="pl-8 text-[12px] text-mute">
+            <span className="font-medium text-ink">Será el {typeName} {pad(next)}</span>
+            {existing.length > 0 ? <span> · ya hay {existing.length}: {existing.slice(-3).map((e) => `«${e.title}»`).join(', ')}</span> : <span> · el primero de este tipo</span>}
+          </p>
+        )}
 
-        {/* 2 · AI proposal (the idea is optional) */}
+        {/* 3 · AI proposal (the idea is optional) */}
         <section className="space-y-2.5">
           <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">{step(2, proposed)}Proponer con IA</h3>
           <div className={cx('ml-8 rounded-xl border p-3.5 transition-colors', typeName ? 'border-brand/30 bg-brand/[0.06]' : 'border-line bg-panel-2/40')}>
             <p className="text-[12px] leading-relaxed text-mute">
-              La IA del panel propone el título, de qué trata, el problema y la solución, sin repetir los episodios que ya tiene este tipo de negocio. Después puedes editarlo todo.
+              {video
+                ? 'La IA del panel propone el título y los campos de este tipo de video, sin repetir los que ya hay. Después puedes editarlo todo.'
+                : 'La IA del panel propone el título, de qué trata, el problema y la solución, sin repetir los episodios que ya tiene este tipo de negocio. Después puedes editarlo todo.'}
             </p>
             <label htmlFor="new-episode-idea" className="mt-3 block text-[12px] font-medium text-mute">
               Tu idea <span className="font-normal text-faint">(opcional)</span>
@@ -186,14 +291,20 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
               maxLength={TEXT_MAX}
               disabled={!typeName}
               className={cx(inputCls, 'mt-1 min-h-[2.75rem] resize-y disabled:cursor-not-allowed disabled:opacity-50')}
-              placeholder="Ej.: el cliente llama para saber si su auto ya está listo y nadie contesta"
+              placeholder={video ? 'Ej.: explicar qué es MCP con un ejemplo de una clínica' : 'Ej.: el cliente llama para saber si su auto ya está listo y nadie contesta'}
               value={idea}
               onChange={(ev) => setIdea(ev.target.value)}
               onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); void suggest(); } }}
             />
+            {video && videoFormats.length > 1 && (
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[12px] text-mute">
+                <input type="checkbox" className="size-3.5 accent-[#7c5cff]" checked={auto} onChange={(ev) => setAuto(ev.target.checked)} />
+                Que la IA elija también el tipo de video y sus opciones
+              </label>
+            )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] text-faint">
-                {!typeName ? 'Primero elige el tipo de negocio.' : idea.trim() ? 'La IA completará tu idea.' : 'Sin idea, la IA elige una situación común de este negocio.'}
+                {!typeName ? (video ? 'Primero elige el tipo de video.' : 'Primero elige el tipo de negocio.') : idea.trim() ? 'La IA completará tu idea.' : video ? 'Sin idea, la IA propone un tema.' : 'Sin idea, la IA elige una situación común de este negocio.'}
               </span>
               <Button size="sm" variant="primary" icon={suggesting ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} disabled={!typeName || suggesting} onClick={() => void suggest()}>
                 {suggesting ? 'Pensando…' : proposed ? 'Proponer otra' : 'Proponer con IA'}
@@ -203,10 +314,12 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
           </div>
         </section>
 
-        {/* 3 · The episode */}
-        <section ref={episodeSection} className="scroll-mt-2 space-y-3" aria-busy={suggesting}>
+        </div>
+
+        {/* 4 · The episode */}
+        <section ref={episodeSection} className="min-w-0 scroll-mt-2 space-y-3 lg:border-l lg:border-line lg:pl-8" aria-busy={suggesting}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">{step(3, ready)}El episodio</h3>
+            <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">{step(3, ready)}{video ? 'El video' : 'El episodio'}</h3>
             {proposed && !suggesting && (
               <span className="inline-flex items-center gap-1 rounded-full bg-brand/10 px-2.5 py-1 text-[11px] font-medium text-brand-2">
                 <Sparkles className="size-3" />Propuesto por la IA
@@ -228,16 +341,16 @@ export function NewEpisodeModal({ episodes, onClose, onCreated }: {
               <>
                 <label className="flex flex-col gap-1">
                   <span className="flex items-center justify-between"><span className={label}>Título <span className="text-bad">*</span></span>{count(title.length, TITLE_MAX)}</span>
-                  <input required maxLength={TITLE_MAX} className={inputCls} placeholder="Ej.: La llamada que nadie contestó" value={title} onChange={(ev) => { setTitle(ev.target.value); touched(); }} />
+                  <input required maxLength={TITLE_MAX} className={inputCls} placeholder={video ? 'Ej.: Qué es MCP' : 'Ej.: La llamada que nadie contestó'} value={title} onChange={(ev) => { setTitle(ev.target.value); touched(); }} />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="flex items-center justify-between"><span className={label}>De qué trata</span>{count(summary.length, SUMMARY_MAX)}</span>
-                  <textarea rows={2} maxLength={SUMMARY_MAX} className={cx(inputCls, 'min-h-[3.25rem] resize-y')} placeholder="La situación y cómo la solución la cambia, en una o dos frases." value={summary} onChange={(ev) => { setSummary(ev.target.value); touched(); }} />
+                  <span className="flex items-center justify-between"><span className={label}>{fSummary.name}</span>{count(summary.length, SUMMARY_MAX)}</span>
+                  <textarea rows={2} maxLength={SUMMARY_MAX} className={cx(inputCls, 'min-h-[3.25rem] resize-y')} placeholder={fSummary.placeholder} value={summary} onChange={(ev) => { setSummary(ev.target.value); touched(); }} />
                 </label>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
                   {([
-                    ['before', 'Antes (el problema)', before, setBefore, 'Qué pasa hoy, cuándo y qué le cuesta al negocio.', 'border-bad/25 bg-bad/[0.05]', 'text-bad', 'bg-bad'],
-                    ['after', 'Después (la solución)', after, setAfter, 'Qué cambia con la solución de Robles.AI.', 'border-ok/25 bg-ok/[0.05]', 'text-ok', 'bg-ok'],
+                    ['before', fBefore.name, before, setBefore, fBefore.placeholder, 'border-bad/25 bg-bad/[0.05]', 'text-bad', 'bg-bad'],
+                    ['after', fAfter.name, after, setAfter, fAfter.placeholder, 'border-ok/25 bg-ok/[0.05]', 'text-ok', 'bg-ok'],
                   ] as const).map(([k, name, value, set, placeholder, box, text, dot]) => (
                     <label key={k} className={cx('flex flex-col gap-1.5 rounded-xl border p-3', box)}>
                       <span className={cx('flex items-center gap-1.5 text-[12px] font-semibold', text)}>

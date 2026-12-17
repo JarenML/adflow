@@ -7,7 +7,7 @@
     "images": ["paso2"],
     "videos": ["paso3", "paso4", "paso5"],
     "voice": ["paso6"],
-    "render": ["paso7", "paso8", "paso9", "4", "7", "10"],
+    "render": ["paso7", "paso8", "paso9", "4", "7", "10", "1-D"],
     "publish": ["0", "5", "10"]
   },
   "script": {
@@ -26,5 +26,303 @@
       { "id": "cambios", "label": "Cambios anclados a palabras", "pattern": "\"cambios\":\\s*\\[\\s*\\{", "missing": "Las escenas no listan sus \"cambios\" (§1-A)" }
     ]
   },
-  "closingLine": "[shouting, very excited] ¡Robles punto a i! [excited] ¡Inteligencia artificial que impulsa tu negocio!"
+  "closingLine": "[shouting, very excited] ¡Robles punto a i! [excited] ¡Inteligencia artificial que impulsa tu negocio!",
+  "formats": {
+    "presentador": {
+      "label": "Presentador",
+      "description": "Javier a cámara (avatar de HeyGen), 20–30 s, una sola idea, con tarjetas y demos encima. Sin imágenes, clips ni voz aparte: la voz viene en el video del avatar.",
+      "template": "plantilla-presentador",
+      "brief": {
+        "summary": {
+          "label": "De qué trata",
+          "placeholder": "Javier cuenta en 25 s cómo la IA lee facturas."
+        },
+        "before": {
+          "label": "El gancho (dolor o pregunta)",
+          "placeholder": "¿Tu equipo todavía digita facturas a mano?"
+        },
+        "after": {
+          "label": "Lo que se muestra y la llamada",
+          "placeholder": "La demo de documentos saca los datos en segundos; pruébala gratis."
+        }
+      },
+      "sections": {
+        "script": ["12", "1-D"],
+        "render": ["12", "1-D"]
+      },
+      "skipSteps": [
+        "images",
+        "videos",
+        "voice"
+      ],
+      "script": {
+        "durationS": [
+          18,
+          36
+        ],
+        "kindCount": {
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "cambios",
+            "label": "Cambios anclados a palabras",
+            "pattern": "\"cambios\":\\s*\\[\\s*\\{",
+            "missing": "Las escenas no listan sus \"cambios\" (§12-A)"
+          }
+        ]
+      },
+      "scriptNote": "Este video es formato Presentador (§12 del playbook), no un episodio: sigue §12-A. Los tipos de escena son los de §12-A (presentador, presentador_tarjeta, presentador_pip, escena_final), no los del formato de abajo: no hay real_clip, real_imagen, escenas 2D, personajes, diálogos, prompts de imagen ni logo intermedio. Todo lo dice Javier en UNA sola toma: cada escena lleva su tramo del guion en locucion.texto (quien: \"Javier\"), y la escena final lleva el cierre fijo, porque también lo dice él. Pon inicio y fin estimados (≈ 2,6 palabras por segundo). En guion.md, en lugar del mapa de transiciones al logo, deja al final el guion completo en un solo bloque, escrito para la voz («ei ai», números en letras), listo para copiarlo en HeyGen.",
+      "renderNote": "Formato Presentador (§12-C del playbook). El proyecto es una copia de plantilla-presentador: edita solo src/plan.tsx. Arma PLAN y un componente por escena de escenas.json (presentador, presentador_tarjeta, presentador_pip) con las piezas de src/presentador.tsx y src/demos.tsx, anclando cada cambio, efecto y corte a palabras con at() y r(). public/voz/avatar.json ya tiene los tiempos reales de la toma (AdFlow los sacó del video del avatar): léelo antes de anclar, porque Javier puede haber dicho algo distinto del guion. Ajusta PLAN.cara si en los cuadros la cara se ve corrida. No hay logo, ni tomas de voz aparte, ni escenas real o 2D de episodio.",
+      "requiredFiles": [
+        {
+          "path": "video/avatar.mp4",
+          "missing": "Falta el video del avatar: genéralo en HeyGen con el guion (§12-B del playbook) y guárdalo en la carpeta del episodio como video/avatar.mp4."
+        }
+      ],
+      "transcribe": [
+        {
+          "from": "video/avatar.mp4",
+          "to": "voz/avatar.json"
+        }
+      ]
+    },
+    "reto": {
+      "label": "Reto / Demo",
+      "description": "Se le pone un reto a una demo real de robles.ai (preguntas trampa, ¿humano o IA?, «comenta tu web») y se ve cómo responde. 20–40 s.",
+      "sections": {
+        "script": [
+          "13",
+          "1-D"
+        ],
+        "render": [
+          "13",
+          "1-D"
+        ]
+      },
+      "script": {
+        "durationS": [
+          18,
+          42
+        ],
+        "kindCount": {
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "invitacion",
+            "label": "Invitación final a Robles.AI",
+            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
+            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§13, cierre)"
+          },
+          {
+            "id": "cambios",
+            "label": "Cambios anclados a palabras",
+            "pattern": "\"cambios\":\\s*\\[\\s*\\{",
+            "missing": "Las escenas no listan sus \"cambios\" (§13)"
+          }
+        ]
+      },
+      "brief": {
+        "summary": {
+          "label": "De qué trata",
+          "placeholder": "Le hago preguntas trampa al chatbot de una ferretería para ver si inventa."
+        },
+        "before": {
+          "label": "El reto",
+          "placeholder": "«¿Cuánto cuesta el envío a Marte?», «¿Tienen sucursal en Cusco?»"
+        },
+        "after": {
+          "label": "Qué demuestra",
+          "placeholder": "Que no inventa: responde «eso no está en la web» y ofrece lo que sí sabe."
+        }
+      },
+      "options": [
+        {
+          "id": "quien",
+          "label": "Quién aparece",
+          "choices": [
+            {
+              "template": "plantilla-presentador",
+              "skipSteps": [
+                "images",
+                "videos",
+                "voice"
+              ],
+              "requiredFiles": [
+                {
+                  "path": "video/avatar.mp4",
+                  "missing": "Falta el video del avatar: genéralo en HeyGen con el guion (§12-B del playbook) y guárdalo en la carpeta del episodio como video/avatar.mp4."
+                }
+              ],
+              "transcribe": [
+                {
+                  "from": "video/avatar.mp4",
+                  "to": "voz/avatar.json"
+                }
+              ],
+              "renderNote": "El proyecto es una copia de plantilla-presentador (§12-C): edita solo src/plan.tsx. Arma PLAN y un componente por escena de escenas.json con las piezas de src/presentador.tsx y src/demos.tsx (Escena2D, Ventana, Header, Pastilla, Tarjeta, PiP…), anclando cada cambio, efecto y corte a palabras con at() y r(). public/voz/avatar.json ya tiene los tiempos reales de la toma (AdFlow los sacó del video del avatar): léelo antes de anclar. Ajusta PLAN.cara si la cara se ve corrida. Aplica los 5 pilares de §1-D.",
+              "id": "javier",
+              "label": "Javier + la demo",
+              "description": "Javier (avatar de HeyGen) pone el reto y la demo responde en una ventana, con él en el círculo.",
+              "sections": {
+                "render": [
+                  "13",
+                  "12-B",
+                  "12-C",
+                  "1-D"
+                ]
+              },
+              "scriptNote": "Este video es formato Reto / Demo (§13 del playbook) con Javier: sigue §13 y los tipos de escena de §12-A (presentador, presentador_tarjeta, presentador_pip, escena_final). Todo lo dice Javier en UNA sola toma: cada escena lleva su tramo en locucion.texto (quien: \"Javier\") y la escena final el cierre fijo. Lo que responde la demo va en texto_pantalla (es texto en la ventana, no voz) y tiene que ser lo que la demo real de verdad responde. Sin imágenes, clips de IA, personajes ni logo intermedio. Pon inicio y fin estimados (≈ 2,6 palabras por segundo) y deja al final de guion.md el guion completo de Javier en un solo bloque, escrito para la voz, listo para HeyGen."
+            },
+            {
+              "id": "demo",
+              "label": "Solo la demo",
+              "description": "La demo funcionando, animada en 2D, con la voz del narrador. Sin Javier.",
+              "skipSteps": [
+                "images",
+                "videos"
+              ],
+              "scriptNote": "Este video es formato Reto / Demo (§13 del playbook), solo con la demo: sigue §13. Todas las escenas son 2D (tipo 2d_demo para la demo funcionando, 2d_flujo o 2d_metafora si hace falta) más la escena_final; no hay real_clip, real_imagen, imágenes, personajes ni logo intermedio. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono, como en un episodio); lo que responde la demo va en texto_pantalla y tiene que ser lo que la demo real de verdad responde.",
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; sin logo intermedio ni puente al logo), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow, Robly…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
+            }
+          ]
+        }
+      ]
+    },
+    "informativo": {
+      "label": "Informativo",
+      "description": "Explica un concepto de IA (qué es un agente, MCP, RAG…) con palabras simples, para alguien que no es del rubro. 30–60 s.",
+      "sections": {
+        "script": [
+          "14",
+          "1-D"
+        ],
+        "render": [
+          "14",
+          "1-D"
+        ]
+      },
+      "script": {
+        "durationS": [
+          28,
+          62
+        ],
+        "kindCount": {
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "invitacion",
+            "label": "Invitación final a Robles.AI",
+            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
+            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§14, cierre)"
+          },
+          {
+            "id": "analogia",
+            "label": "Una analogía cotidiana",
+            "pattern": "\"momento\":\\s*\"analogia\"",
+            "missing": "Ninguna escena con momento \"analogia\" (§14)"
+          },
+          {
+            "id": "ejemplo",
+            "label": "Un ejemplo de negocio",
+            "pattern": "\"momento\":\\s*\"ejemplo\"",
+            "missing": "Ninguna escena con momento \"ejemplo\" (§14)"
+          },
+          {
+            "id": "cambios",
+            "label": "Cambios anclados a palabras",
+            "pattern": "\"cambios\":\\s*\\[\\s*\\{",
+            "missing": "Las escenas no listan sus \"cambios\" (§14)"
+          }
+        ]
+      },
+      "brief": {
+        "summary": {
+          "label": "Qué se explica",
+          "placeholder": "Qué es MCP y por qué le importa a un negocio."
+        },
+        "before": {
+          "label": "La duda de la gente",
+          "placeholder": "Todos hablan de MCP, pero nadie sabe qué es ni para qué sirve."
+        },
+        "after": {
+          "label": "Qué se lleva quien lo ve",
+          "placeholder": "Que MCP es como un enchufe universal que conecta la IA con las herramientas que ya usas."
+        }
+      },
+      "options": [
+        {
+          "id": "visual",
+          "label": "Estilo visual",
+          "choices": [
+            {
+              "id": "solo-2d",
+              "label": "Solo 2D",
+              "description": "Animaciones y diagramas 2D con la voz del narrador. Sin imágenes ni clips de IA: más rápido y barato.",
+              "skipSteps": [
+                "images",
+                "videos"
+              ],
+              "scriptNote": "Este video es formato Informativo (§14 del playbook), solo 2D: sigue §14. Todas las escenas son 2D (2d_concepto, 2d_analogia, 2d_diagrama, 2d_ejemplo) más la escena_final; no hay real_clip, real_imagen, imágenes, personajes ni diálogos. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono).",
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; sin logo intermedio ni puente al logo, y con la marca de agua de §14), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow, Robly…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
+            },
+            {
+              "id": "mixto",
+              "label": "2D + real",
+              "description": "Situaciones reales con imágenes y clips de IA, y el concepto explicado en 2D.",
+              "scriptNote": "Este video es formato Informativo (§14 del playbook), con escenas reales y 2D: sigue §14. Usa real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) para el ejemplo de negocio y la situación cotidiana, y escenas 2D (2d_concepto, 2d_analogia, 2d_diagrama) para explicar el concepto, más la escena_final. Lo dice el narrador; la escena final la dice el mismo narrador.",
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (real_imagen, real_clip y 2D) y la escena final estándar al cierre, como en un episodio pero sin logo intermedio ni puente al logo (§14). Durante todo el video va la marca de agua de §14. La voz es la del narrador, incluida la toma cierre sobre la escena final."
+            },
+            {
+              "template": "plantilla-presentador",
+              "skipSteps": [
+                "images",
+                "videos",
+                "voice"
+              ],
+              "requiredFiles": [
+                {
+                  "path": "video/avatar.mp4",
+                  "missing": "Falta el video del avatar: genéralo en HeyGen con el guion (§12-B del playbook) y guárdalo en la carpeta del episodio como video/avatar.mp4."
+                }
+              ],
+              "transcribe": [
+                {
+                  "from": "video/avatar.mp4",
+                  "to": "voz/avatar.json"
+                }
+              ],
+              "renderNote": "El proyecto es una copia de plantilla-presentador (§12-C): edita solo src/plan.tsx. Arma PLAN y un componente por escena de escenas.json con las piezas de src/presentador.tsx y src/demos.tsx (Escena2D, Ventana, Header, Pastilla, Tarjeta, PiP…), anclando cada cambio, efecto y corte a palabras con at() y r(). public/voz/avatar.json ya tiene los tiempos reales de la toma (AdFlow los sacó del video del avatar): léelo antes de anclar. Ajusta PLAN.cara si la cara se ve corrida. Aplica los 5 pilares de §1-D.",
+              "id": "javier",
+              "label": "Javier explica + 2D",
+              "description": "Javier (avatar de HeyGen) explica a cámara y las animaciones 2D muestran el concepto, con él en el círculo.",
+              "sections": {
+                "render": [
+                  "14",
+                  "12-B",
+                  "12-C",
+                  "1-D"
+                ]
+              },
+              "scriptNote": "Este video es formato Informativo (§14 del playbook) explicado por Javier: sigue §14 y los tipos de escena de §12-A (presentador, presentador_tarjeta, presentador_pip, escena_final); el concepto, la analogía y el diagrama van en escenas presentador_pip (2D con Javier en el círculo). Todo lo dice Javier en UNA sola toma: cada escena lleva su tramo en locucion.texto (quien: \"Javier\") y la escena final el cierre fijo. Sin imágenes, clips de IA ni personajes. Pon inicio y fin estimados (≈ 2,6 palabras por segundo) y deja al final de guion.md el guion completo de Javier en un solo bloque, escrito para la voz, listo para HeyGen."
+            }
+          ]
+        }
+      ]
+    }
+  }
 }

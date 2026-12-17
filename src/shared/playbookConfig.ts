@@ -7,30 +7,136 @@ import { sceneDuration, sceneKind, type Script, type ScriptCheck, type SceneKind
 
 const range = z.tuple([z.number(), z.number()]);
 
+const scriptRulesSchema = z.object({
+  durationS: range.optional(),
+  /** The first scene's tipo must contain this (e.g. "clip" for a hook with real video). */
+  hookTipoIncludes: z.string().optional(),
+  /** How many scenes of a kind (real, 2d, logo, final). */
+  kindCount: z.record(z.string(), range).default({}),
+  requiredKinds: z.array(z.string()).default([]),
+  lastKind: z.string().optional(),
+  /** Words that must appear somewhere in the scenes (regex, case-insensitive). */
+  mentions: z.array(z.object({ id: z.string(), label: z.string(), pattern: z.string(), missing: z.string().optional() })).default([]),
+});
+
+/** What a format, or one choice of its options, sets about how the video is made. No defaults: unset = inherited. */
+const formatFields = z.object({
+  /** Remotion template folder next to the master prompt (default: plantilla-proyecto). */
+  template: z.string().optional(),
+  /** Sections per step that replace the playbook's for those steps. */
+  sections: z.record(z.string(), z.array(z.string())).optional(),
+  script: scriptRulesSchema.optional(),
+  closingLine: z.string().optional(),
+  /** Steps this format does not use: approved as «No aplica» when Preparación is approved. */
+  skipSteps: z.array(z.string()).optional(),
+  /** Replaces the Episodio rules (clips, dialogue) in the script prompt. */
+  scriptNote: z.string().optional(),
+  /** Replaces the Episodio montage rules (logo, 2D scenes, voz.tsx) in the render prompt. */
+  renderNote: z.string().optional(),
+  /** Files of the episode folder the render needs (e.g. the avatar video), with what to tell the person. */
+  requiredFiles: z.array(z.object({ path: z.string(), missing: z.string() })).optional(),
+  /**
+   * Word timings the template reads: `from` (a file of the episode folder) is transcribed into `to`
+   * (under the project's public/) with the playbook's herramientas/tiempos_palabras.py, again when it changes.
+   */
+  transcribe: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
+});
+
+const briefField = z.object({ label: z.string(), placeholder: z.string().optional() });
+
+/**
+ * Another kind of video the playbook can make (Presentador, Reto, Informativo…). Without one, an episode
+ * is the playbook's own kind («Episodio»). What a format sets replaces the playbook's value; the rest is shared.
+ */
+const formatSchema = formatFields.extend({
+  label: z.string(),
+  description: z.string().optional(),
+  /**
+   * Choices the person makes for this format (who appears, the visual style…). The chosen one's
+   * values replace the format's. The first choice is the default.
+   */
+  options: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        choices: z.array(formatFields.extend({ id: z.string(), label: z.string(), description: z.string().optional() })).min(1),
+      }),
+    )
+    .default([]),
+  /** What the episode's fields mean in this format (labels of «Nuevo episodio»; the panel's AI reads them too). */
+  brief: z.object({ summary: briefField.optional(), before: briefField.optional(), after: briefField.optional() }).optional(),
+});
+
 export const playbookConfigSchema = z.object({
   name: z.string().optional(),
   /** Sections of the master prompt every step gets. */
   always: z.array(z.string()).default([]),
   /** Sections each step gets (ids: "N", "N-X", "pasoN", "intro"). */
   sections: z.record(z.string(), z.array(z.string())).default({}),
-  script: z
-    .object({
-      durationS: range.optional(),
-      /** The first scene's tipo must contain this (e.g. "clip" for a hook with real video). */
-      hookTipoIncludes: z.string().optional(),
-      /** How many scenes of a kind (real, 2d, logo, final). */
-      kindCount: z.record(z.string(), range).default({}),
-      requiredKinds: z.array(z.string()).default([]),
-      lastKind: z.string().optional(),
-      /** Words that must appear somewhere in the scenes (regex, case-insensitive). */
-      mentions: z.array(z.object({ id: z.string(), label: z.string(), pattern: z.string(), missing: z.string().optional() })).default([]),
-    })
-    .default({ kindCount: {}, requiredKinds: [], mentions: [] }),
+  script: scriptRulesSchema.default({ kindCount: {}, requiredKinds: [], mentions: [] }),
   /** Closing line spoken over the standard end scene, if the playbook has one. */
   closingLine: z.string().optional(),
+  formats: z.record(z.string(), formatSchema).default({}),
 });
 
 export type PlaybookConfig = z.infer<typeof playbookConfigSchema>;
+export type PlaybookFormat = z.infer<typeof formatSchema>;
+/** The options an episode chose, by option id (e.g. { visual: "solo-2d" }). */
+export type FormatChoices = Record<string, string>;
+
+/** The playbook's own kind of video, used when an episode has no format. */
+export const DEFAULT_FORMAT = 'episodio';
+
+export interface FormatInfo {
+  id: string;
+  label: string;
+  description?: string;
+  options: { id: string; label: string; choices: { id: string; label: string; description?: string }[] }[];
+  brief?: PlaybookFormat['brief'];
+}
+
+/** The formats a person can pick (Nuevo episodio, Preparación): the playbook's own first. */
+export function formatList(cfg: PlaybookConfig): FormatInfo[] {
+  const info = (id: string, f: PlaybookFormat): FormatInfo => ({
+    id,
+    label: f.label,
+    description: f.description,
+    options: f.options.map((o) => ({ id: o.id, label: o.label, choices: o.choices.map(({ id, label, description }) => ({ id, label, description })) })),
+    brief: f.brief,
+  });
+  return [
+    { id: DEFAULT_FORMAT, label: 'Episodio', description: 'Caso de uso de un tipo de negocio: escenas reales, 2D, logo y escena final.', options: [] },
+    ...Object.entries(cfg.formats).filter(([id]) => id !== DEFAULT_FORMAT).map(([id, f]) => info(id, f)),
+  ];
+}
+
+/** Pure: the choice of each option (the first one when unset or no longer offered). */
+export function chosen(f: PlaybookFormat, choices: FormatChoices = {}): FormatChoices {
+  return Object.fromEntries(f.options.map((o) => [o.id, (o.choices.find((c) => c.id === choices[o.id]) ?? o.choices[0]).id]));
+}
+
+/**
+ * The format as an episode with those choices makes it: each chosen option's values over the format's
+ * (sections step by step). Undefined for the playbook's own kind (or a format it no longer has).
+ */
+export function formatOf(cfg: PlaybookConfig, id?: string, choices?: FormatChoices): PlaybookFormat | undefined {
+  const base = id && id !== DEFAULT_FORMAT ? cfg.formats[id] : undefined;
+  if (!base) return undefined;
+  const picked = chosen(base, choices);
+  return base.options.reduce<PlaybookFormat>((f, o) => {
+    const { id: _id, label: _label, description: _d, ...set } = o.choices.find((c) => c.id === picked[o.id])!;
+    const defined = Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined));
+    return { ...f, ...defined, sections: { ...f.sections, ...set.sections } };
+  }, base);
+}
+
+/** The config as an episode of that format sees it: the format's values over the playbook's. */
+export function forFormat(cfg: PlaybookConfig, id?: string, choices?: FormatChoices): PlaybookConfig {
+  const f = formatOf(cfg, id, choices);
+  if (!f) return cfg;
+  return { ...cfg, sections: { ...cfg.sections, ...f.sections }, script: f.script ?? cfg.script, closingLine: f.closingLine ?? cfg.closingLine };
+}
 
 export function sectionsFor(cfg: PlaybookConfig, step: StepId): string[] {
   return [...cfg.always, ...(cfg.sections[step] ?? [])];
