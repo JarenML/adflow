@@ -43,7 +43,7 @@ import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
 import { askSystemPrompt, CHAT_RULES_VERSION, changeBlocked, splitProposal } from './brain/askPrompt';
 import { episodeSlug, serieSlug } from './playbookParse';
-import { episodeFormat, stepContext } from './playbook';
+import { episodeConfig, episodeFormat, stepContext } from './playbook';
 import { getSource } from './sources';
 import { NETWORK_INFO, NETWORKS, composeCaptions, composeComments, fillLinks, hasLinkToken, tooLong } from '@shared/adCopy';
 import { ensureTeamPlaybook } from './teamPlaybook';
@@ -64,7 +64,7 @@ import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCred
 import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
-import { synthesize } from './providers/voices';
+import { plainText, synthesize } from './providers/voices';
 import { WorkQueue } from './queue';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
@@ -2102,13 +2102,14 @@ export class Pipeline {
     const takes = this.readTakes(id);
     const lines: NarrationLine[] = [];
     let n = 0;
+    const closing = episodeConfig(activePlaybook(loadSettings()), e).closingLine;
     for (const s of scenes) {
-      // The logo has no voice and the closing line is fixed by the playbook's template.
-      if (['logo', 'final'].includes(sceneKind(s.tipo))) continue;
-      const l = sceneNarration(s);
+      const kind = sceneKind(s.tipo);
+      if (kind === 'logo') continue;
+      // The end scene says the playbook's fixed closing line, in the narrator's voice (take «cierre»).
+      const l = kind === 'final' ? (closing ? { who: 'Narrador', tone: '', text: e.voice?.provider === 'elevenlabs' ? closing : plainText(closing) } : undefined) : sceneNarration(s);
       if (!l || !/narrador/i.test(l.who)) continue;
-      n++;
-      const lineId = `n${String(n).padStart(2, '0')}`;
+      const lineId = kind === 'final' ? 'cierre' : `n${String(++n).padStart(2, '0')}`;
       const file = ['wav', 'mp3'].map((ext) => path.join(e.dir, 'voces', `${lineId}.${ext}`)).find((f) => fs.existsSync(f));
       const stale = isStale(l.text, !!file, takes[lineId]);
       lines.push({

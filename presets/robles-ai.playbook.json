@@ -118,6 +118,12 @@
         "lastKind": "final",
         "mentions": [
           {
+            "id": "invitacion",
+            "label": "Invitación final a Robles.AI",
+            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
+            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§13, cierre)"
+          },
+          {
             "id": "cambios",
             "label": "Cambios anclados a palabras",
             "pattern": "\"cambios\":\\s*\\[\\s*\\{",
@@ -186,7 +192,7 @@
                 "videos"
               ],
               "scriptNote": "Este video es formato Reto / Demo (§13 del playbook), solo con la demo: sigue §13. Todas las escenas son 2D (tipo 2d_demo para la demo funcionando, 2d_flujo o 2d_metafora si hace falta) más la escena_final; no hay real_clip, real_imagen, imágenes, personajes ni logo intermedio. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono, como en un episodio); lo que responde la demo va en texto_pantalla y tiene que ser lo que la demo real de verdad responde.",
-              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; logo solo si el guion lo pide), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow, Robly…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; sin logo intermedio ni puente al logo), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow, Robly…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
             }
           ]
         }
@@ -213,11 +219,17 @@
         "kindCount": {
           "logo": [
             0,
-            1
+            0
           ]
         },
         "lastKind": "final",
         "mentions": [
+          {
+            "id": "invitacion",
+            "label": "Invitación final a Robles.AI",
+            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
+            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§14, cierre)"
+          },
           {
             "id": "analogia",
             "label": "Una analogía cotidiana",
@@ -266,13 +278,14 @@
                 "videos"
               ],
               "scriptNote": "Este video es formato Informativo (§14 del playbook), solo 2D: sigue §14. Todas las escenas son 2D (2d_concepto, 2d_analogia, 2d_diagrama, 2d_ejemplo) más la escena_final; no hay real_clip, real_imagen, imágenes, personajes ni diálogos. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono).",
-              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; logo solo si el guion lo pide), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow, Robly…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; sin logo intermedio ni puente al logo, y con la marca de agua de §14), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow, Robly…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
             },
             {
               "id": "mixto",
               "label": "2D + real",
               "description": "Situaciones reales con imágenes y clips de IA, y el concepto explicado en 2D.",
-              "scriptNote": "Este video es formato Informativo (§14 del playbook), con escenas reales y 2D: sigue §14. Usa real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) para el ejemplo de negocio y la situación cotidiana, y escenas 2D (2d_concepto, 2d_analogia, 2d_diagrama) para explicar el concepto, más la escena_final. Lo dice el narrador; la escena final la dice el mismo narrador."
+              "scriptNote": "Este video es formato Informativo (§14 del playbook), con escenas reales y 2D: sigue §14. Usa real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) para el ejemplo de negocio y la situación cotidiana, y escenas 2D (2d_concepto, 2d_analogia, 2d_diagrama) para explicar el concepto, más la escena_final. Lo dice el narrador; la escena final la dice el mismo narrador.",
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (real_imagen, real_clip y 2D) y la escena final estándar al cierre, como en un episodio pero sin logo intermedio ni puente al logo (§14). Durante todo el video va la marca de agua de §14. La voz es la del narrador, incluida la toma cierre sobre la escena final."
             },
             {
               "template": "plantilla-presentador",

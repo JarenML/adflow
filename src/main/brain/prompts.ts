@@ -408,6 +408,9 @@ ${
 `
       : ''
   }- src/voz.tsx: registra las tomas de public/voz/ y en qué escena va cada una, con subtítulos.
+  Si hay public/voz/cierre.*, es el cierre que dice el narrador sobre la escena final: regístrala como
+  \`end: { take: 'cierre', … }\` y usa <EscenaFinal audio="" />, con el rate y el retraso que pide el
+  playbook para que cada palabra caiga en su tiempo de la animación.
 - src/audio.tsx: efectos de public/sfx/ y la música. Nunca un golpe o «boom» grave con cola larga
   (retumba como un «brrr» de fondo en el celular) ni sacudidas, temblores o saltos de cámara, en
   ninguna escena. Si una escena muestra un celular que vibra, usa un zumbido corto de celular, no un golpe.

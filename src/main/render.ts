@@ -224,7 +224,7 @@ export async function prepareProject(
   ] as const) {
     const from = path.join(social, dir);
     if (!fs.existsSync(from)) continue;
-    copyDir(from, path.join(dest, 'public', dir), (e) => e.isDirectory() || /\.(wav|svg|json)$/i.test(e.name));
+    copyDir(from, path.join(dest, 'public', dir), (e) => e.isDirectory() || /\.(wav|svg|json|png)$/i.test(e.name));
     for (const f of files) if (fs.existsSync(path.join(from, f))) fs.copyFileSync(path.join(from, f), path.join(dest, 'src', f));
   }
   const robly = resolveIn(pb, 'public/robly-avatar');
