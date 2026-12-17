@@ -34,6 +34,7 @@ import { Button, Card, cx, Tag, Tooltip } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { FormatSwitch } from '../components/FormatSwitch';
 import { StyleChooser } from '../components/StyleChooser';
+import { stylesFor } from '@shared/visualStyles';
 
 /** Height of the player: as tall as the window allows, so the left column stays fully in view. */
 const PLAYER_H = 'clamp(240px, calc(100vh - 450px), 620px)';
@@ -54,8 +55,9 @@ function InfoTip({ children, label }: { children: ReactNode; label: string }) {
 /** The title of a section inside the right column, with an optional note on the right. */
 /** «Estilo visual» in Render final: changeable before and after a render (then «Renderizar con los cambios» brings it in). */
 function StyleCard({ episode, rendered }: { episode: EpisodeState; rendered: boolean }) {
-  // A format without real images (approved as «No aplica») keeps its own look.
-  if (episode.steps.images.skipped) return null;
+  // After Preparación only the montage styles change; a format without images, or a style that wrote the script, keeps its look.
+  const offer = stylesFor({ skipSteps: episode.steps.images.skipped ? ['images'] : [] }, { locked: true, current: episode.visualStyle });
+  if (offer.length < 2) return null;
   return (
     <Card className="p-5">
       <SectionHead
@@ -63,7 +65,7 @@ function StyleCard({ episode, rendered }: { episode: EpisodeState; rendered: boo
         info={rendered ? 'Si lo cambias, el video actual queda igual hasta que pulses «Renderizar con los cambios».' : 'Se aplica al armar el video. 2.5D, 3D y Cinemático tardan un poco más en renderizar.'}
       />
       <div className="mt-3">
-        <StyleChooser value={episode.visualStyle} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+        <StyleChooser value={episode.visualStyle} offer={offer} min={130} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
       </div>
     </Card>
   );

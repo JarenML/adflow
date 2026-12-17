@@ -43,7 +43,7 @@ import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
 import { askSystemPrompt, CHAT_RULES_VERSION, changeBlocked, splitProposal } from './brain/askPrompt';
 import { episodeSlug, serieSlug } from './playbookParse';
-import { episodeConfig, episodeFormat, stepContext } from './playbook';
+import { episodeConfig, episodeFormat, episodeSkips, episodeStyle, stepContext } from './playbook';
 import { getSource } from './sources';
 import { NETWORK_INFO, NETWORKS, composeCaptions, composeComments, fillLinks, hasLinkToken, tooLong } from '@shared/adCopy';
 import { ensureTeamPlaybook } from './teamPlaybook';
@@ -66,7 +66,7 @@ import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/
 import { heygenSpeech } from './providers/heygenMcp';
 import { plainText, synthesize } from './providers/voices';
 import { has25d, INSTALL_25D, make25dClips } from './depth25d';
-import { CLIPS_25D_DIR, plan25d, STYLE_NEEDS, styleApplies, styleLabel, type VisualStyle } from '@shared/visualStyles';
+import { CLIPS_25D_DIR, plan25d, SCRIPT_STYLES, STYLE_NEEDS, styleLabel, type VisualStyle } from '@shared/visualStyles';
 
 const PENDING_STYLES = 'estilos-pendientes.json';
 import { WorkQueue } from './queue';
@@ -319,6 +319,11 @@ export class Pipeline {
       throw new Error('El formato se elige en Preparación, antes de escribir el guion.');
     }
     const restyled = 'visualStyle' in patch && (patch.visualStyle ?? 'normal') !== (e0.visualStyle ?? 'normal');
+    // The script styles (SCRIPT_STYLES) change the script and the images: like the format, fixed after Preparación.
+    const scriptStyle = (v?: VisualStyle) => !!v && SCRIPT_STYLES.includes(v);
+    if (restyled && e0.steps.prep.status === 'approved' && (scriptStyle(patch.visualStyle) || scriptStyle(e0.visualStyle))) {
+      throw new Error(`El estilo ${styleLabel(scriptStyle(patch.visualStyle) ? patch.visualStyle : e0.visualStyle)} cambia el guion y las imágenes: se elige en Preparación.`);
+    }
     const out = this.update(id, (e) => Object.assign(e, patch));
     // A montage already made keeps its look until Claude brings the new style in («Renderizar con los cambios»).
     if (restyled)
@@ -544,10 +549,10 @@ export class Pipeline {
   /** Every action except approve, reopen and cancel. */
   private async run(id: string, a: PipelineAction): Promise<unknown> {
     if (a.step === 'script') {
-      if (a.type === 'generate') return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)) + P.styleScriptNote(this.styleOf(id)), { fresh: true });
+      if (a.type === 'generate') return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)) + this.styleScript(id), { fresh: true });
       if (a.type === 'regenerate') {
         this.archive(id, 'script', ['guion.md', 'escenas.json']);
-        return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)) + P.styleScriptNote(this.styleOf(id)), { fresh: true });
+        return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)) + this.styleScript(id), { fresh: true });
       }
     }
     if (a.step === 'images') {
@@ -639,7 +644,7 @@ export class Pipeline {
 
   private approve(id: string, step: StepId): EpisodeState {
     if (step === 'script') void this.shareScript(id);
-    const skip = step === 'prep' ? (episodeFormat(activePlaybook(loadSettings()), this.get(id))?.skipSteps ?? []) : [];
+    const skip = step === 'prep' ? episodeSkips(activePlaybook(loadSettings()), this.get(id)) : [];
     // Videos goes in order: the person picks the model first, then asks for the prompts (they are
     // written for that model), then generates. So approving Imágenes prepares nothing by itself.
     return this.update(id, (e) => {
@@ -1305,10 +1310,10 @@ export class Pipeline {
       .then(() => output);
   }
 
-  /** The visual style that applies to the episode: none when its format has no real images. */
-  private styleOf(id: string): VisualStyle | undefined {
-    const e = this.get(id);
-    return styleApplies(episodeFormat(activePlaybook(loadSettings()), e)?.skipSteps) ? e.visualStyle : undefined;
+  /** The script notes of the episode's visual style: AdFlow's (what its tools need) and the playbook's. */
+  private styleScript(id: string): string {
+    const { style, config } = episodeStyle(activePlaybook(loadSettings()), this.get(id));
+    return P.styleScriptNote(style) + (config?.scriptNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del tipo de escenas): ${config.scriptNote}` : '');
   }
 
   /** The script rules of the episode's format, in place of the Episodio ones (undefined for an Episodio). */
@@ -1411,7 +1416,8 @@ export class Pipeline {
     }
     this.setStatus(id, 'images', 'working', { error: undefined });
     // Where Robly appears, Codex also gets the official one (if the playbook has its PNG), or the format's own Robly.
-    const robly = this.playbookImages([episodeFormat(activePlaybook(loadSettings()), e)?.roblyReference ?? ROBLY_REFERENCE])[0];
+    const pbk = activePlaybook(loadSettings());
+    const robly = this.playbookImages([episodeStyle(pbk, e).config?.roblyReference ?? episodeFormat(pbk, e)?.roblyReference ?? ROBLY_REFERENCE])[0];
     // Generate in order: an image may use an earlier one as reference.
     const waitFor = new Map<string, Promise<void>>();
     const jobs = list.map((img) => {
@@ -1811,8 +1817,8 @@ export class Pipeline {
     this.setStatus(id, 'render', 'working', { error: undefined });
 
     // 0. The 2.5D style: a clip with depth per real image, before the project copies the material.
-    const style = styleApplies(format?.skipSteps) ? e.visualStyle : undefined;
-    if (!style && e.visualStyle && e.visualStyle !== 'normal') log(`Estilo ${styleLabel(e.visualStyle)}: este tipo de video no usa imágenes, así que sale con su propio estilo.`, 'info');
+    const { style, config: styleConfig } = episodeStyle(pb, e);
+    if (!style && e.visualStyle && e.visualStyle !== 'normal') log(`Estilo ${styleLabel(e.visualStyle)}: este tipo de video no lo admite, así que sale con su propio estilo.`, 'info');
     let clips25d: string[] = [];
     if (style === '25d') {
       const plan = plan25d(this.script(id).script?.escenas ?? []);
@@ -1856,7 +1862,7 @@ export class Pipeline {
     // The 3D and Cinemático pieces live in the Episodio template (plantilla-proyecto) only.
     const styled = !format?.template || style === '25d';
     if (!styled && style && style !== 'normal') log(`Estilo ${styleLabel(style)}: este tipo de video usa su propia plantilla y todavía no lo tiene; sale con su estilo de siempre.`, 'info');
-    const styleNote = styled ? P.styleRenderNote(style, clips25d) : '';
+    const styleNote = styled ? P.styleRenderNote(style, clips25d) + (styleConfig?.renderNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del montaje de las escenas): ${styleConfig.renderNote}` : '') : '';
     if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false, format?.renderNote) + styleNote, !e.brain.sessions.render);
     if (mode === 'feedback' && message) {
       // A change asked in the chat only edits the project: the person renders when they want to see it

@@ -326,18 +326,386 @@
           ]
         }
       ]
-    },
-    "isometrico": {
-      "label": "Explicador isométrico",
-      "tagline": "Una maqueta que crece y se resuelve.",
-      "description": "Una maqueta isométrica que crece capítulo a capítulo: el problema en rojo, la pieza de AI que lo resuelve en verde, puntos de luz que fluyen y contadores en vivo. Sin imágenes, con la voz del narrador. 25–45 s.",
+    }
+  },
+  "styles": {
+    "iso": {
       "sections": {
         "script": [
-          "15",
+          "15"
+        ],
+        "render": [
+          "15"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "iso",
+            "label": "Escenas isométricas",
+            "pattern": "2d_isometrico",
+            "missing": "Las escenas no son 2d_isometrico (estilo Isométrico, §15-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §15-A. Cuenta lo que pide este formato (su gancho, su estructura y su cierre) como una sola maqueta isométrica que crece: todas las escenas, salvo la escena_final, son 2d_isometrico; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Cada escena lleva en texto_pantalla el número, el título (1 a 3 palabras, mayúsculas) y el subtítulo del capítulo, y en cambios qué pieza entra, qué contador cambia y a dónde va la cámara. Al menos un capítulo muestra el problema (rojo) y otro la pieza que lo resuelve (verde); la última escena antes del cierre muestra la maqueta entera. En guion.md describe la maqueta: sus piezas, dónde está cada una y qué capítulo la agrega.",
+      "renderNote": "sigue §15-B. Crea src/scenes/Explicador.tsx: UN componente para todo el video con las piezas de src/estilos/isometrico.tsx (Maqueta con sus tomas de cámara, Caja, Gente, Persona, Camino, Chip, Cabecera, Leyenda, useEntra). En src/Root.tsx cada escena 2d_isometrico es tramo(Explicador, inicioEnCuadros) con corte seco; la escena final estándar va al cierre, sin logo intermedio ni puente al logo. Subtítulos de voz.tsx debajo de la maqueta. Cada pieza, contador y camino entra en la palabra que lo nombra; revisa con stills cada capítulo y el resumen."
+    },
+    "caricatura": {
+      "sections": {
+        "script": [
+          "16"
+        ],
+        "images": [
+          "16"
+        ],
+        "render": [
+          "16"
+        ]
+      },
+      "roblyReference": "public/robly-avatar/robly-3d-juguete.png",
+      "needsSteps": ["images"],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "robly",
+            "label": "Robly aparece",
+            "pattern": "robly",
+            "missing": "Ninguna escena muestra a Robly 3D arreglando el problema (estilo Caricatura 3D, §16-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §16-A. Cuenta lo que pide este formato en un mundo 3D de juguete: las escenas son real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) más la escena_final; sin escenas 2D ni logo intermedio. Al menos una escena muestra el problema «por dentro» (corte transversal) y otra a Robly 3D arreglándolo. Cada escena lleva en texto_pantalla su título y subtítulo, y en cambios las 2 o 3 palabras clave que se pintan de color.",
+      "renderNote": "sigue §16-B. Cada imagen con Still, dentro de EntraConEmpuje y con CabeceraCaricatura (src/estilos/caricatura.tsx) con el título y subtítulo de la escena; cortes secos, sin logo intermedio ni puente al logo, y la escena final estándar al cierre. Pon las palabras clave del guion en PALABRAS_CLAVE de src/voz.tsx con su color."
+    },
+    "ilustrado": {
+      "sections": {
+        "script": [
+          "17"
+        ],
+        "images": [
+          "17"
+        ],
+        "videos": [
+          "17"
+        ],
+        "render": [
+          "17"
+        ]
+      },
+      "needsSteps": ["images", "videos"],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            1
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "comparte",
+            "label": "Cierre para compartir",
+            "pattern": "env[ií]aselo|m[aá]ndaselo|comp[aá]rtelo",
+            "missing": "Falta la escena «Envíaselo a ese… que…» antes del cierre (estilo Ilustrado, §17-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §17-A. Cuenta lo que pide este formato como un cuento pintado con UNA protagonista fija (la persona del negocio, descrita completa en la primera escena donde aparece y luego en referencias para que sea siempre la misma): escenas real_imagen, de 2 a 4 de ellas real_clip de 4 s sin diálogo para que la protagonista se mueva, y la escena_final; sin logo intermedio. Al menos un salto de escala (de la multitud a una persona, o de un objeto a su interior en macro), el dato dentro de una escena (en texto_pantalla, como número y texto corto) y, justo antes de la escena final, la escena «Envíaselo a ese … que …». En cambios, la palabra clave de cada escena (va en caja de selección).",
+      "renderNote": "sigue §17-B. Cada imagen o clip con Still u OffthreadVideo, con VeloSuperior encima y MarcaEsquina fija (src/estilos/ilustrado.tsx); la escena que sigue a un acercamiento hasta un punto entra con SaltoEscala; Motas en las escenas cálidas; el dato con DatoEnEscena; la escena de compartir con CierreComparte; subtítulos de voz.tsx arriba (top 190) con las palabras clave en CAJAS_CLAVE; sin logo intermedio ni puente al logo, y la escena final estándar al cierre."
+    },
+    "minimal": {
+      "sections": {
+        "script": [
+          "18"
+        ],
+        "render": [
+          "18"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_minimal",
+            "label": "Escenas Minimalista",
+            "pattern": "2d_minimal",
+            "missing": "Las escenas no son 2d_minimal (estilo Minimalista, §18-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §18-A. Cuenta lo que pide este formato con lo mínimo: todas las escenas, salvo la escena_final, son 2d_minimal (fondo negro, un punto de luz, líneas finas); sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Cada escena dice en cambios qué hace el punto (baja, se divide, se conecta, dibuja la curva) y en texto_pantalla solo las palabras que se ven (nombres de nodos en minúsculas, un número). Si hay números, una escena los muestra como curva (datos y etiquetas en texto_pantalla) con el resultado al final.",
+      "renderNote": "sigue §18-B. Arma las escenas con las piezas de src/estilos/minimal.tsx (FondoNegro, PuntoLuz, Escalones, Flujo, Curva): todo blanco sobre negro, el único color es el verde del resultado. Cortes secos o el punto que pasa de una escena a la otra; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sin contorno de color."
+    },
+    "palitos": {
+      "sections": {
+        "script": [
+          "19"
+        ],
+        "render": [
+          "19"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_palitos",
+            "label": "Escenas Palitos",
+            "pattern": "2d_palitos",
+            "missing": "Las escenas no son 2d_palitos (estilo Palitos, §19-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §19-A. Cuenta lo que pide este formato como una caricatura de monitos de palitos: todas las escenas, salvo la escena_final, son 2d_palitos; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Los personajes son monitos con cuerpo de color (uno por persona, siempre el mismo color) y la historia la cuentan sus caras (normal, triste, llora, sorpresa, feliz): en cambios, qué cara pone cada uno y en qué palabra; en texto_pantalla, lo que dicen los globos o el celular (corto). En guion.md describe el decorado de cada escena (una parada, un mostrador, una cocina) con formas simples.",
+      "renderNote": "sigue §19-B. Arma las escenas con las piezas de src/estilos/palitos.tsx (Escenario, Monito, Burbuja, saltito) y el decorado con rect y line de trazo negro de 5 dentro del svg: cada cara cambia en la palabra de la voz que lo pide. Cortes secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+    },
+    "desarme": {
+      "sections": {
+        "script": [
+          "20"
+        ],
+        "render": [
+          "20"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_desarme",
+            "label": "Escenas Desarme 3D",
+            "pattern": "2d_desarme",
+            "missing": "Las escenas no son 2d_desarme (estilo Desarme 3D, §20-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §20-A. Cuenta lo que pide este formato abriendo un objeto en capas: la escena central es 2d_desarme (un producto o el «por dentro» de un servicio, de 3 a 6 capas, adelante lo que ve el cliente y atrás lo que lo sostiene); las demás son 2D con las piezas de siempre. Sin real_imagen, real_clip, prompts de imagen ni logo intermedio. En texto_pantalla de la escena 2d_desarme van los nombres de las capas en orden (de adelante hacia atrás, 1 o 2 palabras cada uno) y en cambios qué capa se nombra en cada palabra de la voz.",
+      "renderNote": "sigue §20-B. La escena 2d_desarme es <Desarme3D capas={[…]} /> de src/estilos/desarme.tsx con los nombres del guion (de adelante hacia atrás, colores de la marca o del producto; chips solo en una placa); dura lo que la voz que la nombra. Las demás escenas, con las piezas 2D de siempre. Revisa con stills que se lean todos los nombres. Sin logo intermedio ni puente al logo y la escena final estándar al cierre."
+    },
+    "mapa": {
+      "sections": {
+        "script": [
+          "21"
+        ],
+        "render": [
+          "21"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_mapa",
+            "label": "Escenas Mapa 3D",
+            "pattern": "2d_mapa",
+            "missing": "Las escenas no son 2d_mapa (estilo Mapa 3D, §21-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §21-A. Cuenta lo que pide este formato sobre un mapa real: la escena central es 2d_mapa con una ruta entre dos lugares reales (en texto_pantalla: «origen» y «destino» con ciudad, tal como se buscan en un mapa, y el título corto que se ve arriba); las demás son 2D con las piezas de siempre. Sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Usa lugares que de verdad existen (el local del negocio solo si su dirección es pública) y nunca inventes la distancia: la pone el mapa.",
+      "renderNote": "sigue §21-B. Antes de armar las escenas corre node src/estilos/mapa-datos.mjs \"<origen>\" \"<destino>\" con los lugares del guion (deja public/mapa.json; si falla, prueba de nuevo o escribe el lugar con la ciudad). La escena 2d_mapa es <Mapa3D titulo=\"…\" dura={…} /> de src/estilos/mapa.tsx: la ruta se dibuja mientras la voz la nombra y al final se ve entera. Revisa con stills el inicio y el final. Sin logo intermedio ni puente al logo y la escena final estándar al cierre."
+    },
+    "realista": {
+      "sections": {
+        "script": [
+          "22"
+        ],
+        "images": [
+          "22"
+        ],
+        "videos": [
+          "22"
+        ],
+        "render": [
+          "22"
+        ]
+      },
+      "needsSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            1
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": []
+      },
+      "scriptNote": "sigue §22-A. Cuenta lo que pide este formato como una animación 3D realista que muestra lo que no se ve (el interior de algo, en corte o macro): escenas real_imagen, de 2 a 4 de ellas real_clip de 4 s sin diálogo para que lo de adentro se mueva, y la escena_final; sin logo intermedio ni personas reales reconocibles. En texto_pantalla de cada escena, las partes que se nombran (1 a 3 palabras cada una, como mucho 3 por escena) y en cambios en qué palabra aparece cada rótulo.",
+      "renderNote": "sigue §22-B. Cada imagen con Still o el clip con OffthreadVideo a pantalla completa, y encima los Rotulo de src/estilos/realista.tsx (punto, línea y nombre) en las partes del guion, cada uno en la palabra que lo nombra y dentro de la zona segura. Cortes con acercamiento o secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+    },
+    "mascota": {
+      "sections": {
+        "script": [
+          "24"
+        ],
+        "render": [
+          "24"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_mascota",
+            "label": "Escenas Mascota",
+            "pattern": "2d_mascota",
+            "missing": "Las escenas no son 2d_mascota (estilo Mascota, §24-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §24-A. Cuenta lo que pide este formato con Robly chibi como presentador sobre el escritorio oscuro: todas las escenas, salvo la escena_final, son 2d_mascota; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Cada escena dice en cambios la pose de Robly (cruzado, pulgar, senala, saluda: cambia en cada frase), el título en dos niveles (palabra chica + palabra grande y su color) y los objetos que entran (etiquetas neón, celular con chat, tarjeta de producto) en la palabra que los nombra; en texto_pantalla, solo lo que se lee (títulos, etiquetas de 1 a 3 palabras, mensajes del chat).",
+      "renderNote": "sigue §24-B. Arma las escenas con las piezas de src/estilos/mascota.tsx (FondoEscritorio en todas, RoblyChibi, TituloDoble, Pastilla, CajasMisterio, CelularChat, TarjetaProducto, COLOR_PUESTO): Robly salta al cambiar de pose y el fondo no cambia nunca. Subtítulos de voz.tsx abajo (top 1060), chicos. Cortes secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre."
+    },
+    "ranking": {
+      "sections": {
+        "script": [
+          "23",
           "1-D"
         ],
         "render": [
-          "15",
+          "23",
           "1-D"
         ]
       },
@@ -350,145 +718,52 @@
           24,
           46
         ],
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
         "kindCount": {
-          "logo": [
+          "2d": [
             0,
-            0
+            99
           ],
           "real": [
             0,
             0
-          ]
-        },
-        "lastKind": "final",
-        "mentions": [
-          {
-            "id": "invitacion",
-            "label": "Invitación final a Robles.AI",
-            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
-            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§15, cierre)"
-          },
-          {
-            "id": "problema",
-            "label": "Un capítulo con el problema",
-            "pattern": "\"momento\":\\s*\"problema\"",
-            "missing": "Ningún capítulo con momento \"problema\" (§15-A)"
-          },
-          {
-            "id": "solucion",
-            "label": "La pieza que lo resuelve",
-            "pattern": "\"momento\":\\s*\"solucion\"",
-            "missing": "Ningún capítulo con momento \"solucion\" (§15-A)"
-          },
-          {
-            "id": "resumen",
-            "label": "La maqueta entera al final",
-            "pattern": "\"momento\":\\s*\"resumen\"",
-            "missing": "Falta la escena de resumen con la maqueta entera (§15-A)"
-          },
-          {
-            "id": "cambios",
-            "label": "Cambios anclados a palabras",
-            "pattern": "\"cambios\":\\s*\\[\\s*\\{",
-            "missing": "Las escenas no listan sus \"cambios\" (§15)"
-          }
-        ]
-      },
-      "brief": {
-        "summary": {
-          "label": "De qué trata",
-          "placeholder": "Cómo la AI atiende a las familias de un colegio."
-        },
-        "before": {
-          "label": "El problema (lo que se satura)",
-          "placeholder": "120 consultas al día y una sola secretaria: responde en 6 horas."
-        },
-        "after": {
-          "label": "Las piezas que lo resuelven",
-          "placeholder": "Asistente AI que responde en 30 s; matrícula, pagos y agenda conectados."
-        }
-      },
-      "scriptNote": "Este video es formato Explicador isométrico (§15 del playbook), no un episodio: sigue §15-A. Todas las escenas son 2d_isometrico (gancho, 2 a 4 capítulos y resumen) más la escena_final; no hay real_clip, real_imagen, prompts de imagen, personajes, diálogos ni logo intermedio. Cada escena lleva su momento (gancho, problema, solucion o resumen), en texto_pantalla el número, el título (1 a 3 palabras, mayúsculas) y el subtítulo del capítulo, y sus cambios (qué pieza entra, qué contador cambia, a dónde va la cámara) anclados a palabras. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono, como en un episodio); la escena final la dice el mismo narrador. En guion.md, en lugar del mapa de transiciones al logo, describe la maqueta: sus piezas, dónde está cada una y qué capítulo la agrega.",
-      "renderNote": "Formato Explicador isométrico (§15-B del playbook). El proyecto es una copia de plantilla-proyecto. Crea src/scenes/Explicador.tsx: UN componente para todo el explicador con las piezas de src/estilos/isometrico.tsx (Maqueta con sus tomas de cámara, Caja, Gente, Persona, Camino, Chip, Cabecera, Leyenda, useEntra), contando los cuadros desde su inicio. En src/Root.tsx cada escena 2d_isometrico es tramo(Explicador, inicioEnCuadros) con corte seco (sin transición), y la escena final estándar va sobre el último cuadro congelado, sin logo intermedio ni puente al logo. Registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos debajo de la maqueta, y los efectos y la música en src/audio.tsx (un golpe suave cuando cae cada pieza). Cada pieza, contador y camino entra en la palabra que lo nombra. Revisa con stills cada capítulo y el resumen: nada cortado ni encimado."
-    },
-    "caricatura": {
-      "label": "Caricatura 3D",
-      "tagline": "El problema por dentro, y Robly lo arregla.",
-      "description": "Un problema del negocio explicado «por dentro» en un mundo 3D de juguete: un corte transversal muestra dónde se atasca y Robly 3D lo arregla. Imágenes generadas, cabecera de título y subtítulos con palabras resaltadas. 20–40 s.",
-      "sections": {
-        "script": [
-          "16",
-          "1-D"
-        ],
-        "images": [
-          "paso2",
-          "16"
-        ],
-        "render": [
-          "16",
-          "1-D"
-        ]
-      },
-      "roblyReference": "public/robly-avatar/robly-3d-juguete.png",
-      "script": {
-        "durationS": [
-          18,
-          42
-        ],
-        "kindCount": {
+          ],
           "logo": [
             0,
             0
-          ],
-          "2d": [
-            0,
-            0
           ]
         },
         "lastKind": "final",
         "mentions": [
           {
-            "id": "invitacion",
-            "label": "Invitación final a Robles.AI",
-            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
-            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§16, cierre)"
+            "id": "puestos",
+            "label": "Los tres puestos",
+            "pattern": "\"momento\":\\s*\"puesto_3\"[\\s\\S]*\"momento\":\\s*\"puesto_2\"[\\s\\S]*\"momento\":\\s*\"puesto_1\"",
+            "missing": "Faltan las escenas puesto_3, puesto_2 y puesto_1 en ese orden (§23)"
           },
           {
-            "id": "robly",
-            "label": "Robly aparece",
-            "pattern": "robly",
-            "missing": "Ninguna escena muestra a Robly 3D arreglando el problema (§16-A)"
+            "id": "retencion",
+            "label": "Aviso antes del número uno",
+            "pattern": "\"momento\":\\s*\"retencion\"",
+            "missing": "Ninguna escena con momento \"retencion\" antes del número uno (§23)"
           },
           {
-            "id": "problema",
-            "label": "El problema por dentro",
-            "pattern": "\"momento\":\\s*\"problema\"",
-            "missing": "Ninguna escena con momento \"problema\" (el corte transversal, §16-A)"
+            "id": "comentarios",
+            "label": "Pregunta para los comentarios",
+            "pattern": "coment",
+            "missing": "El cierre no pregunta nada para los comentarios (§23)"
           },
           {
-            "id": "solucion",
-            "label": "Robly lo arregla",
-            "pattern": "\"momento\":\\s*\"solucion\"",
-            "missing": "Ninguna escena con momento \"solucion\" (§16-A)"
+            "id": "2d_ranking",
+            "label": "Escenas Ranking",
+            "pattern": "2d_ranking",
+            "missing": "Las escenas no son 2d_ranking (estilo Ranking, §23-A)"
           }
         ]
       },
-      "brief": {
-        "summary": {
-          "label": "De qué trata",
-          "placeholder": "Una clínica dental pierde pacientes porque nadie responde el WhatsApp."
-        },
-        "before": {
-          "label": "Qué se atasca (lo que se ve por dentro)",
-          "placeholder": "Los mensajes se acumulan en el celular y los pacientes se van con otro."
-        },
-        "after": {
-          "label": "Cómo lo arregla Robly",
-          "placeholder": "Robly responde en segundos y agenda la cita solo."
-        }
-      },
-      "scriptNote": "Este video es formato Caricatura 3D (§16 del playbook), no un episodio: sigue §16-A. Las escenas son real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) más la escena_final; no hay escenas 2D, personajes con diálogo ni logo intermedio. Cada escena lleva su momento (gancho, problema o solucion), en texto_pantalla el título y el subtítulo, y en cambios las 2 o 3 palabras clave que se pintan de color. Cada prompt de imagen describe un diorama 3D de juguete en corte transversal, nombra a Robly cuando aparece y termina con el bloque de estilo de §16-A, igual en todas. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono, como en un episodio); la escena final la dice el mismo narrador.",
-      "renderNote": "Formato Caricatura 3D (§16-B del playbook). El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json: cada imagen con Still (cámara que se acerca a lo que se explica), dentro de EntraConEmpuje y con CabeceraCaricatura (de src/estilos/caricatura.tsx) con el título y subtítulo de la escena; cortes secos (sin transiciones de TransitionSeries), sin logo intermedio ni puente al logo, y la escena final estándar al cierre. Registra las tomas del narrador en src/voz.tsx con subtítulos y pon las palabras clave del guion en PALABRAS_CLAVE con su color. Efectos y música en src/audio.tsx."
+      "scriptNote": "sigue §23-A. Cuenta lo que pide este formato como un Top 3, de la tercera a la primera: gancho con la promesa y las tres cajas misterio cerradas; después puesto_3, puesto_2, una escena corta de retención («guárdate esto, que viene la mejor») y puesto_1; cierra con la pregunta para los comentarios y la invitación a robles punto ei ai. Cada puesto dice qué es y un dato concreto que lo hace valer. Todas las escenas, salvo la escena_final, son 2d_ranking; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. En texto_pantalla, solo lo que se lee (número del puesto, título, etiquetas de 1 a 3 palabras).",
+      "renderNote": "sigue §23-B. Arma las escenas con las piezas de src/estilos/mascota.tsx sin Robly (FondoEscritorio, TituloDoble, Pastilla, CajasMisterio, COLOR_PUESTO): cada puesto con su color (3 azul, 2 verde, 1 ámbar) en su título, su caja y sus etiquetas; las tres cajas aparecen en el gancho y se destapan en su puesto. Subtítulos de voz.tsx abajo. Cortes secos; sin logo intermedio y la escena final estándar al cierre."
     }
   }
 }

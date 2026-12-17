@@ -2,7 +2,8 @@
 // from the team admin (origin team, kept up to date by teamPlaybook.ts).
 import fs from 'node:fs';
 import type { EpisodeState, Playbook, StepId } from '@shared/types';
-import { formatOf, forFormat, playbookConfigSchema, sectionsFor, type PlaybookConfig, type PlaybookFormat } from '@shared/playbookConfig';
+import { effectiveStyle, formatOf, forFormat, playbookConfigSchema, sectionsFor, skippedSteps, type PlaybookConfig, type PlaybookFormat, type PlaybookStyle } from '@shared/playbookConfig';
+import type { VisualStyle } from '@shared/visualStyles';
 import { composeSections, sliceSections } from './playbookParse';
 import { resolveIn } from './store';
 import roblesPreset from '../../presets/robles-ai.playbook.json';
@@ -45,12 +46,24 @@ export function playbookReady(p: Playbook): { ok: boolean; problems: string[] } 
   return { ok: problems.length === 0, problems };
 }
 
-/** Which kind of video an episode is: its format and the options it chose. */
-export type EpisodeFormat = Pick<EpisodeState, 'format' | 'formatOptions'>;
+/** Which kind of video an episode is: its format, the options it chose and its visual style. */
+export type EpisodeFormat = Pick<EpisodeState, 'format' | 'formatOptions'> & Partial<Pick<EpisodeState, 'visualStyle'>>;
 
-/** The config an episode follows (the playbook's own kind without a format). */
+/** The config an episode follows (the playbook's own kind without a format), with its style's sections and rules. */
 export function episodeConfig(p: Playbook, e?: EpisodeFormat): PlaybookConfig {
-  return forFormat(loadConfig(p).config, e?.format, e?.formatOptions);
+  return forFormat(loadConfig(p).config, e?.format, e?.formatOptions, e?.visualStyle);
+}
+
+/** The visual style the episode really uses (undefined = Normal) and what the playbook says about it. */
+export function episodeStyle(p: Playbook, e: EpisodeFormat): { style?: VisualStyle; config?: PlaybookStyle } {
+  const cfg = loadConfig(p).config;
+  const style = effectiveStyle(cfg, e.format, e.formatOptions, e.visualStyle);
+  return { style, config: style ? cfg.styles[style] : undefined };
+}
+
+/** The steps the episode does not use: its format's and its style's. */
+export function episodeSkips(p: Playbook, e: EpisodeFormat): string[] {
+  return skippedSteps(loadConfig(p).config, e.format, e.formatOptions, e.visualStyle);
 }
 
 /** The episode's format with its chosen options; undefined for the playbook's own kind (Episodio). */
@@ -67,7 +80,7 @@ export function stepContext(p: Playbook, step: StepId, e?: EpisodeFormat): { tex
 export function sectionStatus(p: Playbook): { id: string; title: string; found: boolean; text?: string }[] {
   const sections = sliceSections(read(p, p.masterPrompt));
   const cfg = loadConfig(p).config;
-  const formatSections = Object.values(cfg.formats).flatMap((f) => [f, ...f.options.flatMap((o) => o.choices)].flatMap((x) => Object.values(x.sections ?? {}).flat()));
+  const formatSections = [...Object.values(cfg.formats).flatMap((f) => [f, ...f.options.flatMap((o) => o.choices)]), ...Object.values(cfg.styles)].flatMap((x) => Object.values(x.sections ?? {}).flat());
   const ids = [...new Set([...cfg.always, ...Object.values(cfg.sections).flat(), ...formatSections])];
   return ids.map((id) => ({ id, title: sections.get(id)?.title ?? '', found: sections.has(id), text: sections.get(id)?.text }));
 }

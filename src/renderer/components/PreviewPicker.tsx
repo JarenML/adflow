@@ -83,7 +83,7 @@ export function PreviewPicker({ items, value, onChange, label, min = 150 }: { it
             </Button>
           }
         >
-          <video src={shown.video} autoPlay loop muted playsInline controls className="mx-auto aspect-[9/16] h-[min(64vh,640px)] rounded-xl bg-black" />
+          <video src={shown.video} autoPlay loop muted playsInline controls className="mx-auto h-[min(64vh,640px)] rounded-xl bg-black" />
         </Modal>
       )}
     </>
