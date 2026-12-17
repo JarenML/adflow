@@ -1,8 +1,8 @@
 // Reads the active playbook from disk: a repo on this computer (origin folder) or the copy downloaded
 // from the team admin (origin team, kept up to date by teamPlaybook.ts).
 import fs from 'node:fs';
-import type { Playbook, StepId } from '@shared/types';
-import { playbookConfigSchema, sectionsFor, type PlaybookConfig } from '@shared/playbookConfig';
+import type { EpisodeState, Playbook, StepId } from '@shared/types';
+import { formatOf, forFormat, playbookConfigSchema, sectionsFor, type PlaybookConfig, type PlaybookFormat } from '@shared/playbookConfig';
 import { composeSections, sliceSections } from './playbookParse';
 import { resolveIn } from './store';
 import roblesPreset from '../../presets/robles-ai.playbook.json';
@@ -45,15 +45,29 @@ export function playbookReady(p: Playbook): { ok: boolean; problems: string[] } 
   return { ok: problems.length === 0, problems };
 }
 
-/** The part of the master prompt the brain gets for one step. */
-export function stepContext(p: Playbook, step: StepId): { text: string; missing: string[] } {
+/** Which kind of video an episode is: its format and the options it chose. */
+export type EpisodeFormat = Pick<EpisodeState, 'format' | 'formatOptions'>;
+
+/** The config an episode follows (the playbook's own kind without a format). */
+export function episodeConfig(p: Playbook, e?: EpisodeFormat): PlaybookConfig {
+  return forFormat(loadConfig(p).config, e?.format, e?.formatOptions);
+}
+
+/** The episode's format with its chosen options; undefined for the playbook's own kind (Episodio). */
+export function episodeFormat(p: Playbook, e: EpisodeFormat): PlaybookFormat | undefined {
+  return formatOf(loadConfig(p).config, e.format, e.formatOptions);
+}
+
+/** The part of the master prompt the brain gets for one step of that episode. */
+export function stepContext(p: Playbook, step: StepId, e?: EpisodeFormat): { text: string; missing: string[] } {
   const sections = sliceSections(read(p, p.masterPrompt));
-  return composeSections(sections, sectionsFor(loadConfig(p).config, step));
+  return composeSections(sections, sectionsFor(episodeConfig(p, e), step));
 }
 
 export function sectionStatus(p: Playbook): { id: string; title: string; found: boolean; text?: string }[] {
   const sections = sliceSections(read(p, p.masterPrompt));
   const cfg = loadConfig(p).config;
-  const ids = [...new Set([...cfg.always, ...Object.values(cfg.sections).flat()])];
+  const formatSections = Object.values(cfg.formats).flatMap((f) => [f, ...f.options.flatMap((o) => o.choices)].flatMap((x) => Object.values(x.sections ?? {}).flat()));
+  const ids = [...new Set([...cfg.always, ...Object.values(cfg.sections).flat(), ...formatSections])];
   return ids.map((id) => ({ id, title: sections.get(id)?.title ?? '', found: sections.has(id), text: sections.get(id)?.text }));
 }

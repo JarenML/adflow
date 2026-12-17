@@ -5,11 +5,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { AdflowApi, NewEpisodeInput } from '@shared/api';
-import { checkScript } from '@shared/playbookConfig';
+import { checkScript, formatList } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
 import { COVER_FORMATS, type CoverVariant } from '@shared/covers';
-import { loadConfig, sectionStatus } from './playbook';
+import { episodeConfig, loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
 import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
@@ -151,6 +151,7 @@ function registerIpc() {
   handle('diagnostics', () => runDiagnostics(loadSettings()));
   handle('installTool', (id: string) => installTool(id));
   handle('playbookSections', () => sectionStatus(activePlaybook(loadSettings())));
+  handle('playbookFormats', () => formatList(loadConfig(activePlaybook(loadSettings())).config));
   handle('playbookConfigOrigin', () => { const c = loadConfig(activePlaybook(loadSettings())); return { origin: c.origin, error: c.error }; });
   handle('episodeSources', () => sourceInfos());
   handle('teamConnect', async (url: string, newToken?: string) => {
@@ -244,7 +245,7 @@ function registerIpc() {
     if (loadSettings().episodeSource !== 'produccion-redes') throw new Error('Los episodios nuevos se registran en Producción de redes: elígela como fuente en Ajustes.');
   };
   handle('newEpisodeBusinessTypes', () => (needTeam(), teamBusinessTypes()));
-  handle('suggestNewEpisode', (businessType: string, idea: string) => (needTeam(), suggestTeamEpisode(businessType, idea)));
+  handle('suggestNewEpisode', (businessType: string, idea: string, format?: string) => (needTeam(), suggestTeamEpisode(businessType, idea, format)));
   handle('createSourceEpisode', (input: NewEpisodeInput) => (needTeam(), createTeamEpisode(input)));
   handle('sourceBrief', (id: string) => pipeline.sourceBrief(id));
   handle('episodes', () => pipeline.list());
@@ -259,7 +260,7 @@ function registerIpc() {
   handle('queue', () => pipeline.queue.snapshot());
   handle('script', (id: string) => {
     const r = pipeline.script(id);
-    return { ...r, checks: r.script ? checkScript(r.script, loadConfig(activePlaybook(loadSettings())).config) : [] };
+    return { ...r, checks: r.script ? checkScript(r.script, episodeConfig(activePlaybook(loadSettings()), pipeline.get(id))) : [] };
   });
   handle('images', (id: string) => pipeline.images(id));
   handle('clips', (id: string) => pipeline.clips(id));

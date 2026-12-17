@@ -76,16 +76,8 @@ esos ids. "inicio" y "fin" son segundos acumulados y la suma total cumple la dur
 de notas, nombres de quien habla ni diálogos de personajes, que van en "dialogo". El logo no lleva
 locución y la escena final deja "locucion" en null (su texto fijo lo pone la plantilla).`;
 
-export function scriptPrompt(title: string): string {
-  return `Paso 1 del playbook: guion y escenas del episodio «${title}».
-
-Escribe en la carpeta actual:
-1. guion.md — tabla segundo a segundo (tiempo, tipo real/2D, escena, locución, texto en pantalla), voces
-   exactas con sus etiquetas de emoción, mapa de transiciones (incluido el puente al logo y su motivo) y
-   plan de música y efectos.
-2. escenas.json — exactamente con el formato de abajo.
-
-Voz del cierre: la del narrador del video (la escena final la dice el mismo narrador, nunca la voz de la plantilla).
+/** The script rules of the playbook's own kind of video (Episodio): clips, dialogue, closing voice. */
+const EPISODE_SCRIPT_RULES = `Voz del cierre: la del narrador del video (la escena final la dice el mismo narrador, nunca la voz de la plantilla).
 
 Qué escenas son clip de video lo decides aquí y es definitivo (AdFlow genera exactamente esas): tipo
 real_clip solo para el gancho y las escenas donde un personaje habla («dialogo»); las demás escenas
@@ -100,7 +92,19 @@ ${MAX_CLIP_S} s. Escribe el gancho y los diálogos para que quepan: el modelo de
 casi un segundo tarde y habla despacio, así que una frase de personaje tiene como máximo
 ${MAX_DIALOGUE_WORDS} palabras (p. ej. «¡Rocky ya tiene cita!»), y una escena real_clip con «dialogo» dura
 exactamente ${MAX_CLIP_S} s, el clip completo, para que la frase no se corte en el video. Si un momento
-necesita más, pártelo en dos escenas o deja que el narrador diga el resto.
+necesita más, pártelo en dos escenas o deja que el narrador diga el resto.`;
+
+/** `formatRules`: the rules of the episode's format (Presentador…), in place of the Episodio ones. */
+export function scriptPrompt(title: string, formatRules?: string): string {
+  return `Paso 1 del playbook: guion y escenas del episodio «${title}».
+
+Escribe en la carpeta actual:
+1. guion.md — tabla segundo a segundo (tiempo, tipo real/2D, escena, locución, texto en pantalla), voces
+   exactas con sus etiquetas de emoción, mapa de transiciones (incluido el puente al logo y su motivo) y
+   plan de música y efectos.
+2. escenas.json — exactamente con el formato de abajo.
+
+${formatRules ?? EPISODE_SCRIPT_RULES}
 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
@@ -369,7 +373,24 @@ function musicBlock(m: RenderMusic): string {
   ${MUSIC_RULES}.`;
 }
 
-export function renderPrompt(material: string, music: RenderMusic = { kind: 'none' }, feed = true): string {
+/** `formatRules`: how a format (Presentador…) is assembled, in place of the Episodio montage. */
+export function renderPrompt(material: string, music: RenderMusic = { kind: 'none' }, feed = true, formatRules?: string): string {
+  if (formatRules) {
+    return `Ensamblar el video final en Remotion.
+
+Tu directorio de trabajo es el proyecto Remotion del episodio (ya instalado). La carpeta del episodio
+(escenas.json, guion.md) está un nivel arriba (..).
+
+${formatRules}
+${feed ? '- También la composición "Feed" (4:5) con la misma línea de tiempo: revisa que nada importante quede cortado.\n' : ''}${musicBlock(music)}
+- Nunca un golpe o «boom» grave con cola larga ni sacudidas o saltos de cámara.
+
+Puedes revisar tu trabajo con \`npx remotion still src/index.ts <composición> out/check.png --frame=N\`
+y \`npx tsc --noEmit\`. No ejecutes npm install ni el render completo: AdFlow lo hace después.
+Si falta material, arma lo que puedas y dilo en tu respuesta.
+
+${material}`;
+  }
   return `Pasos 8 y 9 del playbook: ensamblar el video final en Remotion.
 
 Tu directorio de trabajo es el proyecto Remotion del episodio (ya instalado). La carpeta del episodio
