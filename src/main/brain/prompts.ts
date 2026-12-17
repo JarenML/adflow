@@ -279,6 +279,8 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
 - Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
   2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
+- Siempre «AI», nunca «IA» («una recepcionista con AI», #AI), en el texto, los títulos y los hashtags.
+  Única excepción: los nombres exactos de las ofertas («Reporte Rápido IA», «Diagnóstico Detallado IA»).
 
 ## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
 - Pocos y precisos: el alcance hoy lo dan las palabras clave del texto; los hashtags clasifican.
@@ -319,7 +321,7 @@ Emojis: 1–3.)
 (Lo escribe una persona del equipo en primera persona, con criterio de negocio. 700–1.300 caracteres.
 Líneas 1–2 = gancho (≤ 210 caracteres) con una observación o tensión del sector, no un anuncio. Luego
 párrafos de 1–2 líneas con espacio entre ellos: el problema concreto en ese negocio, lo que cuesta,
-cómo se resuelve hoy con IA (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
+cómo se resuelve hoy con AI (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
 (máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y la línea exacta «👇 Enlace en el
 primer comentario». Al final, 3 hashtags profesionales. Emojis: 0–3, solo como viñetas.)
 
