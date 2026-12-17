@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, FolderOpen } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, Settings } from '@shared/types';
-import type { FormatInfo } from '@shared/playbookConfig';
+import { formatSkips, type FormatInfo } from '@shared/playbookConfig';
+import { styleApplies } from '@shared/visualStyles';
 import { api } from '../lib/api';
 import { Button, Card, cx, SectionTitle } from '../components/ui';
 import { PrepOptions, type PrepChoice } from '../components/PrepOptions';
+import { StyleChooser } from '../components/StyleChooser';
 
 export { billingTag, planTag, providerLabel } from '../components/PrepOptions';
 
@@ -115,6 +117,13 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
               );
             })}
         </Card>
+      )}
+
+      {styleApplies(formatSkips(formats.find((f) => f.id === (episode.format ?? 'episodio')), episode.formatOptions)) && (
+      <Card className="p-5">
+        <SectionTitle title="Estilo visual" hint="Cómo se mueven las imágenes reales del video. Se puede cambiar hasta el montaje." />
+        <StyleChooser value={episode.visualStyle} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+      </Card>
       )}
 
       <PrepOptions value={choice} onChange={(p) => void change(p)} providers={providers} settings={settings} />

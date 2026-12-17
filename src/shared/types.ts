@@ -149,6 +149,8 @@ export interface EpisodeState {
   format?: string;
   /** The format's options this episode chose (who appears, the visual style…), by option id. */
   formatOptions?: Record<string, string>;
+  /** How the real images move (Normal, 2.5D…). Unset: Normal. Chosen in Preparación; used by the script and the render. */
+  visualStyle?: import('./visualStyles').VisualStyle;
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
   publication?: Publication;

@@ -40,6 +40,8 @@ const formatFields = z.object({
    * (under the project's public/) with the playbook's herramientas/tiempos_palabras.py, again when it changes.
    */
   transcribe: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
+  /** The Robly the scene images get as reference (path in the playbook), in place of the official flat one: e.g. a 3D toy Robly. */
+  roblyReference: z.string().optional(),
 });
 
 const briefField = z.object({ label: z.string(), placeholder: z.string().optional() });
@@ -51,6 +53,8 @@ const briefField = z.object({ label: z.string(), placeholder: z.string().optiona
 const formatSchema = formatFields.extend({
   label: z.string(),
   description: z.string().optional(),
+  /** One short line for the format's card (the description is shown when its preview is enlarged). */
+  tagline: z.string().optional(),
   /**
    * Choices the person makes for this format (who appears, the visual style…). The chosen one's
    * values replace the format's. The first choice is the default.
@@ -92,8 +96,16 @@ export interface FormatInfo {
   id: string;
   label: string;
   description?: string;
-  options: { id: string; label: string; choices: { id: string; label: string; description?: string }[] }[];
+  tagline?: string;
+  options: { id: string; label: string; choices: { id: string; label: string; description?: string; skipSteps?: string[] }[] }[];
   brief?: PlaybookFormat['brief'];
+  skipSteps?: string[];
+}
+
+/** Pure: the steps a format with those choices skips (a chosen option's list replaces the format's, as in formatOf). */
+export function formatSkips(f: FormatInfo | undefined, picked: FormatChoices = {}): string[] {
+  if (!f) return [];
+  return f.options.reduce((s, o) => (o.choices.find((c) => c.id === picked[o.id]) ?? o.choices[0]).skipSteps ?? s, f.skipSteps ?? []);
 }
 
 /** The formats a person can pick (Nuevo episodio, Preparación): the playbook's own first. */
@@ -102,8 +114,10 @@ export function formatList(cfg: PlaybookConfig): FormatInfo[] {
     id,
     label: f.label,
     description: f.description,
-    options: f.options.map((o) => ({ id: o.id, label: o.label, choices: o.choices.map(({ id, label, description }) => ({ id, label, description })) })),
+    tagline: f.tagline,
+    options: f.options.map((o) => ({ id: o.id, label: o.label, choices: o.choices.map(({ id, label, description, skipSteps }) => ({ id, label, description, skipSteps })) })),
     brief: f.brief,
+    skipSteps: f.skipSteps,
   });
   return [
     { id: DEFAULT_FORMAT, label: 'Episodio', description: 'Caso de uso de un tipo de negocio: escenas reales, 2D, logo y escena final.', options: [] },

@@ -155,7 +155,7 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
   activity(id: string): Promise<ActivityEvent[]>;
   queue(): Promise<QueueSnapshot>;
@@ -328,4 +328,6 @@ export interface NewEpisodeInput {
   summary: string;
   /** format/options: the kind of video (a format of the playbook) and its chosen options. */
   details: { before: string; after: string; format?: string; options?: Record<string, string> };
+  /** The visual style chosen in the form; AdFlow keeps it until the episode is opened here. */
+  visualStyle?: import('./visualStyles').VisualStyle;
 }

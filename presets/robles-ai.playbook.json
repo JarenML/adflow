@@ -8,7 +8,7 @@
     "videos": ["paso3", "paso4", "paso5"],
     "voice": ["paso6"],
     "render": ["paso7", "paso8", "paso9", "4", "7", "10", "1-D"],
-    "publish": ["0", "5", "10"]
+    "publish": ["0", "5", "10", "11"]
   },
   "script": {
     "durationS": [40, 50],
@@ -30,12 +30,13 @@
   "formats": {
     "presentador": {
       "label": "Presentador",
+      "tagline": "Javier a cámara, con tarjetas y demos encima.",
       "description": "Javier a cámara (avatar de HeyGen), 20–30 s, una sola idea, con tarjetas y demos encima. Sin imágenes, clips ni voz aparte: la voz viene en el video del avatar.",
       "template": "plantilla-presentador",
       "brief": {
         "summary": {
           "label": "De qué trata",
-          "placeholder": "Javier cuenta en 25 s cómo la IA lee facturas."
+          "placeholder": "Javier cuenta en 25 s cómo la AI lee facturas."
         },
         "before": {
           "label": "El gancho (dolor o pregunta)",
@@ -93,6 +94,7 @@
     },
     "reto": {
       "label": "Reto / Demo",
+      "tagline": "Una demo real puesta a prueba, en vivo.",
       "description": "Se le pone un reto a una demo real de robles.ai (preguntas trampa, ¿humano o IA?, «comenta tu web») y se ve cómo responde. 20–40 s.",
       "sections": {
         "script": [
@@ -200,6 +202,7 @@
     },
     "informativo": {
       "label": "Informativo",
+      "tagline": "Un concepto de AI, explicado fácil.",
       "description": "Explica un concepto de IA (qué es un agente, MCP, RAG…) con palabras simples, para alguien que no es del rubro. 30–60 s.",
       "sections": {
         "script": [
@@ -267,7 +270,7 @@
       "options": [
         {
           "id": "visual",
-          "label": "Estilo visual",
+          "label": "Cómo se ve",
           "choices": [
             {
               "id": "solo-2d",
@@ -323,6 +326,169 @@
           ]
         }
       ]
+    },
+    "isometrico": {
+      "label": "Explicador isométrico",
+      "tagline": "Una maqueta que crece y se resuelve.",
+      "description": "Una maqueta isométrica que crece capítulo a capítulo: el problema en rojo, la pieza de AI que lo resuelve en verde, puntos de luz que fluyen y contadores en vivo. Sin imágenes, con la voz del narrador. 25–45 s.",
+      "sections": {
+        "script": [
+          "15",
+          "1-D"
+        ],
+        "render": [
+          "15",
+          "1-D"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "durationS": [
+          24,
+          46
+        ],
+        "kindCount": {
+          "logo": [
+            0,
+            0
+          ],
+          "real": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "invitacion",
+            "label": "Invitación final a Robles.AI",
+            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
+            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§15, cierre)"
+          },
+          {
+            "id": "problema",
+            "label": "Un capítulo con el problema",
+            "pattern": "\"momento\":\\s*\"problema\"",
+            "missing": "Ningún capítulo con momento \"problema\" (§15-A)"
+          },
+          {
+            "id": "solucion",
+            "label": "La pieza que lo resuelve",
+            "pattern": "\"momento\":\\s*\"solucion\"",
+            "missing": "Ningún capítulo con momento \"solucion\" (§15-A)"
+          },
+          {
+            "id": "resumen",
+            "label": "La maqueta entera al final",
+            "pattern": "\"momento\":\\s*\"resumen\"",
+            "missing": "Falta la escena de resumen con la maqueta entera (§15-A)"
+          },
+          {
+            "id": "cambios",
+            "label": "Cambios anclados a palabras",
+            "pattern": "\"cambios\":\\s*\\[\\s*\\{",
+            "missing": "Las escenas no listan sus \"cambios\" (§15)"
+          }
+        ]
+      },
+      "brief": {
+        "summary": {
+          "label": "De qué trata",
+          "placeholder": "Cómo la AI atiende a las familias de un colegio."
+        },
+        "before": {
+          "label": "El problema (lo que se satura)",
+          "placeholder": "120 consultas al día y una sola secretaria: responde en 6 horas."
+        },
+        "after": {
+          "label": "Las piezas que lo resuelven",
+          "placeholder": "Asistente AI que responde en 30 s; matrícula, pagos y agenda conectados."
+        }
+      },
+      "scriptNote": "Este video es formato Explicador isométrico (§15 del playbook), no un episodio: sigue §15-A. Todas las escenas son 2d_isometrico (gancho, 2 a 4 capítulos y resumen) más la escena_final; no hay real_clip, real_imagen, prompts de imagen, personajes, diálogos ni logo intermedio. Cada escena lleva su momento (gancho, problema, solucion o resumen), en texto_pantalla el número, el título (1 a 3 palabras, mayúsculas) y el subtítulo del capítulo, y sus cambios (qué pieza entra, qué contador cambia, a dónde va la cámara) anclados a palabras. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono, como en un episodio); la escena final la dice el mismo narrador. En guion.md, en lugar del mapa de transiciones al logo, describe la maqueta: sus piezas, dónde está cada una y qué capítulo la agrega.",
+      "renderNote": "Formato Explicador isométrico (§15-B del playbook). El proyecto es una copia de plantilla-proyecto. Crea src/scenes/Explicador.tsx: UN componente para todo el explicador con las piezas de src/estilos/isometrico.tsx (Maqueta con sus tomas de cámara, Caja, Gente, Persona, Camino, Chip, Cabecera, Leyenda, useEntra), contando los cuadros desde su inicio. En src/Root.tsx cada escena 2d_isometrico es tramo(Explicador, inicioEnCuadros) con corte seco (sin transición), y la escena final estándar va sobre el último cuadro congelado, sin logo intermedio ni puente al logo. Registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos debajo de la maqueta, y los efectos y la música en src/audio.tsx (un golpe suave cuando cae cada pieza). Cada pieza, contador y camino entra en la palabra que lo nombra. Revisa con stills cada capítulo y el resumen: nada cortado ni encimado."
+    },
+    "caricatura": {
+      "label": "Caricatura 3D",
+      "tagline": "El problema por dentro, y Robly lo arregla.",
+      "description": "Un problema del negocio explicado «por dentro» en un mundo 3D de juguete: un corte transversal muestra dónde se atasca y Robly 3D lo arregla. Imágenes generadas, cabecera de título y subtítulos con palabras resaltadas. 20–40 s.",
+      "sections": {
+        "script": [
+          "16",
+          "1-D"
+        ],
+        "images": [
+          "paso2",
+          "16"
+        ],
+        "render": [
+          "16",
+          "1-D"
+        ]
+      },
+      "roblyReference": "public/robly-avatar/robly-3d-juguete.png",
+      "script": {
+        "durationS": [
+          18,
+          42
+        ],
+        "kindCount": {
+          "logo": [
+            0,
+            0
+          ],
+          "2d": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "invitacion",
+            "label": "Invitación final a Robles.AI",
+            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
+            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§16, cierre)"
+          },
+          {
+            "id": "robly",
+            "label": "Robly aparece",
+            "pattern": "robly",
+            "missing": "Ninguna escena muestra a Robly 3D arreglando el problema (§16-A)"
+          },
+          {
+            "id": "problema",
+            "label": "El problema por dentro",
+            "pattern": "\"momento\":\\s*\"problema\"",
+            "missing": "Ninguna escena con momento \"problema\" (el corte transversal, §16-A)"
+          },
+          {
+            "id": "solucion",
+            "label": "Robly lo arregla",
+            "pattern": "\"momento\":\\s*\"solucion\"",
+            "missing": "Ninguna escena con momento \"solucion\" (§16-A)"
+          }
+        ]
+      },
+      "brief": {
+        "summary": {
+          "label": "De qué trata",
+          "placeholder": "Una clínica dental pierde pacientes porque nadie responde el WhatsApp."
+        },
+        "before": {
+          "label": "Qué se atasca (lo que se ve por dentro)",
+          "placeholder": "Los mensajes se acumulan en el celular y los pacientes se van con otro."
+        },
+        "after": {
+          "label": "Cómo lo arregla Robly",
+          "placeholder": "Robly responde en segundos y agenda la cita solo."
+        }
+      },
+      "scriptNote": "Este video es formato Caricatura 3D (§16 del playbook), no un episodio: sigue §16-A. Las escenas son real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) más la escena_final; no hay escenas 2D, personajes con diálogo ni logo intermedio. Cada escena lleva su momento (gancho, problema o solucion), en texto_pantalla el título y el subtítulo, y en cambios las 2 o 3 palabras clave que se pintan de color. Cada prompt de imagen describe un diorama 3D de juguete en corte transversal, nombra a Robly cuando aparece y termina con el bloque de estilo de §16-A, igual en todas. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono, como en un episodio); la escena final la dice el mismo narrador.",
+      "renderNote": "Formato Caricatura 3D (§16-B del playbook). El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json: cada imagen con Still (cámara que se acerca a lo que se explica), dentro de EntraConEmpuje y con CabeceraCaricatura (de src/estilos/caricatura.tsx) con el título y subtítulo de la escena; cortes secos (sin transiciones de TransitionSeries), sin logo intermedio ni puente al logo, y la escena final estándar al cierre. Registra las tomas del narrador en src/voz.tsx con subtítulos y pon las palabras clave del guion en PALABRAS_CLAVE con su color. Efectos y música en src/audio.tsx."
     }
   }
 }

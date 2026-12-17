@@ -246,7 +246,12 @@ function registerIpc() {
   };
   handle('newEpisodeBusinessTypes', () => (needTeam(), teamBusinessTypes()));
   handle('suggestNewEpisode', (businessType: string, idea: string, format?: string) => (needTeam(), suggestTeamEpisode(businessType, idea, format)));
-  handle('createSourceEpisode', (input: NewEpisodeInput) => (needTeam(), createTeamEpisode(input)));
+  handle('createSourceEpisode', async ({ visualStyle, ...input }: NewEpisodeInput) => {
+    needTeam();
+    const id = await createTeamEpisode(input);
+    if (visualStyle && visualStyle !== 'normal') pipeline.rememberStyle(id, visualStyle);
+    return id;
+  });
   handle('sourceBrief', (id: string) => pipeline.sourceBrief(id));
   handle('episodes', () => pipeline.list());
   handle('episode', (id: string) => pipeline.get(id));

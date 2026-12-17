@@ -65,6 +65,10 @@ import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
 import { plainText, synthesize } from './providers/voices';
+import { has25d, INSTALL_25D, make25dClips } from './depth25d';
+import { CLIPS_25D_DIR, plan25d, STYLE_NEEDS, styleApplies, styleLabel, type VisualStyle } from '@shared/visualStyles';
+
+const PENDING_STYLES = 'estilos-pendientes.json';
 import { WorkQueue } from './queue';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
@@ -307,14 +311,24 @@ export class Pipeline {
     return e;
   }
 
-  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions'>>): EpisodeState {
+  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle'>>): EpisodeState {
     // The format decides the script, the steps and the Remotion template: it is fixed once Preparación is approved.
     const e0 = this.get(id);
     const changes = ('format' in patch && patch.format !== e0.format) || ('formatOptions' in patch && JSON.stringify(patch.formatOptions) !== JSON.stringify(e0.formatOptions));
     if (changes && e0.steps.prep.status === 'approved') {
       throw new Error('El formato se elige en Preparación, antes de escribir el guion.');
     }
-    return this.update(id, (e) => Object.assign(e, patch));
+    const restyled = 'visualStyle' in patch && (patch.visualStyle ?? 'normal') !== (e0.visualStyle ?? 'normal');
+    const out = this.update(id, (e) => Object.assign(e, patch));
+    // A montage already made keeps its look until Claude brings the new style in («Renderizar con los cambios»).
+    if (restyled)
+      this.noteForRender(
+        id,
+        patch.visualStyle && patch.visualStyle !== 'normal'
+          ? `Estilo visual: ${styleLabel(patch.visualStyle)} (cámbialo en todo el montaje según la nota del estilo; quita lo del estilo anterior)`
+          : 'Estilo visual: Normal (quita lo del estilo anterior: clips de public/escenas-25d, piezas de src/estilos; las imágenes vuelven a la imagen fija con acercamiento)',
+      );
+    return out;
   }
 
   /** What the brain will get about an episode of the active source, before it is created. */
@@ -329,6 +343,21 @@ export class Pipeline {
    * Creates (or opens) the local episode of a source episode. It is not taken in the source yet: the
    * name goes on it when its script starts (owner's decision, Nov 2026), see takeInSource.
    */
+  /** The style chosen in «Nuevo episodio / video», kept (on disk) until that episode is opened here. */
+  rememberStyle(sourceEpisodeId: string, style: VisualStyle): void {
+    const file = path.join(getDataDir(), PENDING_STYLES);
+    const all = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    writeJson(file, { ...all, [sourceEpisodeId]: style });
+  }
+
+  private takeStyle(sourceEpisodeId: string): VisualStyle | undefined {
+    const file = path.join(getDataDir(), PENDING_STYLES);
+    if (!fs.existsSync(file)) return undefined;
+    const { [sourceEpisodeId]: style, ...rest } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, VisualStyle>;
+    if (style) writeJson(file, rest);
+    return style;
+  }
+
   async createFromSource(sourceEpisodeId: string): Promise<EpisodeState> {
     const item = (await this.library()).find((i) => i.id === sourceEpisodeId);
     if (!item) throw new Error('Este episodio ya no está disponible.');
@@ -357,6 +386,7 @@ export class Pipeline {
       playbookId: pb.id,
       format: item.format,
       formatOptions: item.formatOptions,
+      visualStyle: this.takeStyle(item.id),
       source: { id: item.sourceId, episodeId: item.id },
       title: item.title,
       serie,
@@ -514,10 +544,10 @@ export class Pipeline {
   /** Every action except approve, reopen and cancel. */
   private async run(id: string, a: PipelineAction): Promise<unknown> {
     if (a.step === 'script') {
-      if (a.type === 'generate') return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)), { fresh: true });
+      if (a.type === 'generate') return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)) + P.styleScriptNote(this.styleOf(id)), { fresh: true });
       if (a.type === 'regenerate') {
         this.archive(id, 'script', ['guion.md', 'escenas.json']);
-        return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)), { fresh: true });
+        return this.brainStep(id, 'script', P.scriptPrompt(this.get(id).title, this.formatRules(id)) + P.styleScriptNote(this.styleOf(id)), { fresh: true });
       }
     }
     if (a.step === 'images') {
@@ -1275,6 +1305,12 @@ export class Pipeline {
       .then(() => output);
   }
 
+  /** The visual style that applies to the episode: none when its format has no real images. */
+  private styleOf(id: string): VisualStyle | undefined {
+    const e = this.get(id);
+    return styleApplies(episodeFormat(activePlaybook(loadSettings()), e)?.skipSteps) ? e.visualStyle : undefined;
+  }
+
   /** The script rules of the episode's format, in place of the Episodio ones (undefined for an Episodio). */
   private formatRules(id: string): string | undefined {
     const f = episodeFormat(activePlaybook(loadSettings()), this.get(id));
@@ -1374,8 +1410,8 @@ export class Pipeline {
       return;
     }
     this.setStatus(id, 'images', 'working', { error: undefined });
-    // Where Robly appears, Codex also gets the official one (if the playbook has its PNG).
-    const robly = this.playbookImages([ROBLY_REFERENCE])[0];
+    // Where Robly appears, Codex also gets the official one (if the playbook has its PNG), or the format's own Robly.
+    const robly = this.playbookImages([episodeFormat(activePlaybook(loadSettings()), e)?.roblyReference ?? ROBLY_REFERENCE])[0];
     // Generate in order: an image may use an earlier one as reference.
     const waitFor = new Map<string, Promise<void>>();
     const jobs = list.map((img) => {
@@ -1774,6 +1810,22 @@ export class Pipeline {
     if (absent.length) return fail(absent.map((f) => f.missing).join(' '));
     this.setStatus(id, 'render', 'working', { error: undefined });
 
+    // 0. The 2.5D style: a clip with depth per real image, before the project copies the material.
+    const style = styleApplies(format?.skipSteps) ? e.visualStyle : undefined;
+    if (!style && e.visualStyle && e.visualStyle !== 'normal') log(`Estilo ${styleLabel(e.visualStyle)}: este tipo de video no usa imágenes, así que sale con su propio estilo.`, 'info');
+    let clips25d: string[] = [];
+    if (style === '25d') {
+      const plan = plan25d(this.script(id).script?.escenas ?? []);
+      if (!plan.length) log('Estilo 2.5D: este video no tiene escenas con imagen real, queda como el normal.', 'info');
+      else if (!has25d()) log(`Estilo 2.5D: esta PC no tiene DepthFlow instalado, el video sale con el estilo normal. Para instalarlo (GPU NVIDIA y uv): ${INSTALL_25D}`, 'error');
+      else
+        await this.queue.add(id, 'render', 'render', 'Clips 2.5D', async (signal) => {
+          const r = await make25dClips(e.dir, plan, (t) => log(t), signal);
+          clips25d = plan.map((c) => c.sceneId).filter((s) => !r.failed.includes(s) && fs.existsSync(path.join(e.dir, CLIPS_25D_DIR, `${s}.mp4`)));
+          if (r.made) log(`${r.made} clip(s) 2.5D listos`, 'result');
+        });
+    }
+
     // 1. The project, with the episode's latest images, clips and voices.
     let project = '';
     let material = '';
@@ -1781,7 +1833,8 @@ export class Pipeline {
     await this.queue.add(id, 'render', 'render', 'Proyecto Remotion', async (signal) => {
       try {
         // The stamp («Recreación» + business type) belongs to the Episodio template only.
-        const r = await prepareProject(pb, e.dir, e.serie, (t) => log(t), signal, format ? undefined : e.businessType, { template: format?.template, transcribe: format?.transcribe });
+        const needs = style && !format?.template ? STYLE_NEEDS[style] : undefined;
+        const r = await prepareProject(pb, e.dir, e.serie, (t) => log(t), signal, format ? undefined : e.businessType, { template: format?.template, transcribe: format?.transcribe, needs: needs?.packages, webgl: needs?.webgl });
         project = r.dir;
         material = await writeMaterialList(r.dir);
       } catch (err) {
@@ -1800,7 +1853,11 @@ export class Pipeline {
         allowedTools: ['Bash(npx remotion still:*)', 'Bash(npx remotion compositions:*)', 'Bash(npx tsc:*)'],
       });
     const music = await this.renderMusic(e.providers.music);
-    if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false, format?.renderNote), !e.brain.sessions.render);
+    // The 3D and Cinemático pieces live in the Episodio template (plantilla-proyecto) only.
+    const styled = !format?.template || style === '25d';
+    if (!styled && style && style !== 'normal') log(`Estilo ${styleLabel(style)}: este tipo de video usa su propia plantilla y todavía no lo tiene; sale con su estilo de siempre.`, 'info');
+    const styleNote = styled ? P.styleRenderNote(style, clips25d) : '';
+    if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false, format?.renderNote) + styleNote, !e.brain.sessions.render);
     if (mode === 'feedback' && message) {
       // A change asked in the chat only edits the project: the person renders when they want to see it
       // («Renderizar con los cambios»), maybe after asking for more changes.
@@ -1823,7 +1880,7 @@ export class Pipeline {
     const upstream = mode === 'build' ? [] : upstreamAtStart;
     if (upstream.length) {
       log(`Claude pone en el montaje lo que cambió: ${upstream.join(' · ')}`, 'info');
-      await brain(P.renderUpstreamPrompt(upstream, music));
+      await brain(P.renderUpstreamPrompt(upstream, music) + styleNote);
       if (this.get(id).steps.render.status === 'error') return;
     }
 

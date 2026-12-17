@@ -717,3 +717,66 @@ Ponlo en el proyecto antes de renderizar:
    hasta donde termina la voz) y que lo que sigue no se monte encima.
 No cambies nada más: el resto del video ya está aprobado.${keep}`;
 }
+
+/** What the script adds for a visual style other than Normal (empty for Normal). */
+export function styleScriptNote(style?: string): string {
+  if (style === '25d')
+    return `
+
+Estilo visual de este video: 2.5D. AdFlow convierte cada escena real_imagen en un clip con profundidad
+(la cámara se mueve dentro de la imagen). En cada escena real_imagen agrega "movimiento_25d" con uno de:
+"empuje" (la cámara se acerca al sujeto), "paneo" (lateral: lo cercano se mueve más que el fondo),
+"orbita" (pequeño arco alrededor del sujeto), "subida" (la cámara sube) o "alejar" (se aleja; para cerrar).
+Elige según lo que pasa en la escena y no repitas el mismo en dos escenas seguidas. Para que la
+profundidad se note, las imágenes tienen un sujeto claro en primer plano y un fondo con distancia.`;
+  if (style === '3d')
+    return `
+
+Estilo visual de este video: 3D. Las escenas reales se montan como paneles en un espacio 3D que la cámara
+recorre, y las escenas 2D pueden tener piezas 3D (el logo como bloque que gira, tarjetas en profundidad).
+En cada escena agrega "camara_3d" con uno de: "acercar", "orbitar", "recorrer" (pasa entre varias
+imágenes) o "fijo", y describe en "descripcion" qué se ve en 3D. Al menos una escena usa "recorrer" con
+2 o 3 imágenes. El estilo no cambia el guion ni la voz.`;
+  if (style === 'cine')
+    return `
+
+Estilo visual de este video: Cinemático. El montaje suma destellos de luz en los cortes importantes, grano,
+viñeta y color de cine. En las escenas donde un corte es un giro de la historia (el problema, la solución,
+el resultado), marca "corte_destello": true en la escena que empieza ahí (2 a 4 en todo el video, no más).
+El estilo no cambia el guion ni la voz.`;
+  return '';
+}
+
+/** What the montage adds for the chosen style (empty for Normal). `clips25d`: scenes that got their 2.5D clip. */
+export function styleRenderNote(style: string | undefined, clips25d: string[] = []): string {
+  if (style === '25d' && clips25d.length)
+    return `
+
+Estilo visual 2.5D: AdFlow ya generó un clip con profundidad para ${clips25d.join(', ')} en
+public/escenas-25d/<id>.mp4 (720×1280, 24 fps, la cámara ya se mueve). En esas escenas usa el clip en lugar
+de la imagen fija: <OffthreadVideo muted src={staticFile('escenas-25d/<id>.mp4')} /> a pantalla completa, sin
+acercamiento ni paneo encima (el movimiento ya está en el clip). Si la escena dura más que el clip, baja su
+playbackRate para que llene la escena; si dura menos, se corta. Sello, subtítulos y transiciones, igual que siempre.`;
+  if (style === '3d')
+    return `
+
+Estilo visual 3D: usa las piezas de src/estilos/tresd.tsx (léelas antes; no las edites: AdFlow las
+reemplaza en cada render). Cada escena real_imagen va dentro de <Escena3D camino={…}> con su imagen como
+<Panel3D src="escenas/<archivo>" /> (camino según "camara_3d" del guion), y las de "recorrer" con
+<Tarjetas3D imagenes={[…]} />. Detrás del lienzo 3D pon un fondo de la marca (degradado azul oscuro), no
+negro plano. Para el gancho o un momento de marca puedes usar <Logo3D /> (el isotipo oficial). Todo se
+anima con useCurrentFrame (nunca useFrame de React Three Fiber) y un <Sequence> dentro de <Escena3D>
+lleva layout="none". Los paneles quedan dentro de la zona segura y el aire de §6. Revisa con
+npx remotion still varios cuadros de cada escena 3D: la imagen se ve (no un panel blanco) y nada se sale.
+Subtítulos, sello y escena final, igual que siempre (2D encima del lienzo).`;
+  if (style === 'cine')
+    return `
+
+Estilo visual Cinemático: usa las piezas de src/estilos/cine.tsx (léelas antes; no las edites: AdFlow las
+reemplaza en cada render). Envuelve todas las escenas menos la final en <Gradacion>, y encima de ellas
+<Vineta /> y <Grano />. En cada escena con "corte_destello" pon <Destello desde={cuadro del corte} /> (si el
+guion no los marca, elige 2 a 4 cortes de giro). Usa <Barrido> solo en uno o dos movimientos de cámara
+rápidos, porque multiplica el tiempo de render. La escena final y el logo van limpios, sin grano ni
+destello. Subtítulos legibles por encima del grano.`;
+  return '';
+}

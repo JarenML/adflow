@@ -14,6 +14,10 @@ export interface ProjectFormat {
   /** Template folder next to the master prompt (default: plantilla-proyecto). */
   template?: string;
   transcribe?: { from: string; to: string }[];
+  /** Packages the visual style uses (3D, Cinemático): a project made before they were in the template gets its package.json again. */
+  needs?: readonly string[];
+  /** The style draws with WebGL (three, light leaks): Chromium uses ANGLE, also for Claude's stills. */
+  webgl?: boolean;
 }
 import { feedCrop } from '@shared/finalVideo';
 import { wavSamples } from '@shared/musicImage';
@@ -81,6 +85,7 @@ function syncMaterial(episodeDir: string, project: string): void {
     ['video', 'clips'],
     ['voces', 'voz'],
     ['musica', 'musica'],
+    ['video-25d', 'escenas-25d'],
   ];
   for (const [from, to] of pairs) {
     const src = path.join(episodeDir, from);
@@ -205,7 +210,7 @@ export async function prepareProject(
     if (fs.existsSync(path.join(src.dir, 'public'))) {
       copyDir(path.join(src.dir, 'public'), path.join(dest, 'public'), (e, rel) => {
         const top = rel.split('/')[0];
-        return !['clips', 'voz', 'musica', 'escenas', 'sfx'].includes(top) && !(e.isFile() && /^escena_\d+\./i.test(e.name));
+        return !['clips', 'voz', 'musica', 'escenas', 'escenas-25d', 'sfx'].includes(top) && !(e.isFile() && /^escena_\d+\./i.test(e.name));
       });
     }
     const pkgFile = path.join(dest, 'package.json');
@@ -229,7 +234,7 @@ export async function prepareProject(
   }
   const robly = resolveIn(pb, 'public/robly-avatar');
   if (fs.existsSync(robly)) for (const f of fs.readdirSync(robly).filter((x) => x.endsWith('.svg'))) fs.copyFileSync(path.join(robly, f), path.join(dest, 'public', f));
-  for (const d of ['clips', 'voz', 'musica', 'sfx', 'escenas']) fs.mkdirSync(path.join(dest, 'public', d), { recursive: true });
+  for (const d of ['clips', 'voz', 'musica', 'sfx', 'escenas', 'escenas-25d']) fs.mkdirSync(path.join(dest, 'public', d), { recursive: true });
 
   // Synthesized sound effects, if the project has none (needs Python; optional).
   const sfx = path.join(dest, 'public', 'sfx');
@@ -243,6 +248,19 @@ export async function prepareProject(
   if (sourceSfx && fs.existsSync(sourceSfx) && !fs.readdirSync(sfx).some((f) => f.endsWith('.wav'))) {
     for (const f of fs.readdirSync(sourceSfx)) if (f.endsWith('.wav') && f !== 'hit.wav') fs.copyFileSync(path.join(sourceSfx, f), path.join(sfx, f));
   }
+
+  // The visual styles' pieces (src/estilos/), always the playbook's version, and the packages they use.
+  const template = path.join(social, fmt.template ?? DEFAULT_TEMPLATE);
+  if (fs.existsSync(path.join(template, 'src', 'estilos'))) copyDir(path.join(template, 'src', 'estilos'), path.join(dest, 'src', 'estilos'));
+  const deps = (f: string) => ({ ...JSON.parse(fs.readFileSync(f, 'utf8')).dependencies });
+  if (fmt.needs?.some((n) => !(n in deps(path.join(dest, 'package.json'))))) {
+    if (!fmt.needs.every((n) => n in deps(path.join(template, 'package.json')))) throw new Error('La plantilla del playbook no trae los paquetes de este estilo. Actualiza el playbook en Ajustes.');
+    log('Agrega al proyecto los paquetes del estilo visual');
+    const pkg = { ...JSON.parse(fs.readFileSync(path.join(template, 'package.json'), 'utf8')), name: JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8')).name };
+    fs.writeFileSync(path.join(dest, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
+    if (fs.existsSync(path.join(template, 'package-lock.json'))) fs.copyFileSync(path.join(template, 'package-lock.json'), path.join(dest, 'package-lock.json'));
+  }
+  if (fmt.webgl) fs.writeFileSync(path.join(dest, 'remotion.config.ts'), "import { Config } from '@remotion/cli/config';\n\nConfig.setChromiumOpenGlRenderer('angle');\n");
 
   syncMaterial(episodeDir, dest);
   if (stamp?.trim() && !setStamp(dest, stamp.trim())) log('No se encontró el sello en common.tsx: el video conserva el que tenía.');
