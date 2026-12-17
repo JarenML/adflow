@@ -33,6 +33,8 @@ import { RenderProgress } from '../components/RenderProgress';
 import { Button, Card, cx, Tag, Tooltip } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { FormatSwitch } from '../components/FormatSwitch';
+import { StyleChooser } from '../components/StyleChooser';
+import { stylesFor } from '@shared/visualStyles';
 
 /** Height of the player: as tall as the window allows, so the left column stays fully in view. */
 const PLAYER_H = 'clamp(240px, calc(100vh - 450px), 620px)';
@@ -51,6 +53,24 @@ function InfoTip({ children, label }: { children: ReactNode; label: string }) {
 }
 
 /** The title of a section inside the right column, with an optional note on the right. */
+/** «Estilo visual» in Render final: changeable before and after a render (then «Renderizar con los cambios» brings it in). */
+function StyleCard({ episode, rendered }: { episode: EpisodeState; rendered: boolean }) {
+  // After Preparación only the montage styles change; a format without images, or a style that wrote the script, keeps its look.
+  const offer = stylesFor({ skipSteps: episode.steps.images.skipped ? ['images'] : [] }, { locked: true, current: episode.visualStyle });
+  if (offer.length < 2) return null;
+  return (
+    <Card className="p-5">
+      <SectionHead
+        title="Estilo visual"
+        info={rendered ? 'Si lo cambias, el video actual queda igual hasta que pulses «Renderizar con los cambios».' : 'Se aplica al armar el video. 2.5D, 3D y Cinemático tardan un poco más en renderizar.'}
+      />
+      <div className="mt-3">
+        <StyleChooser value={episode.visualStyle} offer={offer} min={130} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+      </div>
+    </Card>
+  );
+}
+
 function SectionHead({ title, right, info }: { title: string; right?: ReactNode; info?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
@@ -311,6 +331,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
             </ul>
           )}
         </Card>
+        {!working && <StyleCard episode={episode} rendered={false} />}
         {!working && <Storyboard scenes={data.sceneList} imgs={data.imgs} clips={data.clips} totalS={totalS} />}
         <Card className="p-5">
           <SectionHead
@@ -421,6 +442,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
 
         {/* Right: what decides the approval, in reading order. */}
         <div className="min-w-0 space-y-5">
+          <StyleCard episode={episode} rendered />
           <Card className="@container p-5">
             {/* Header: the file, when it was rendered, and the primary action. */}
             <div className="flex items-start justify-between gap-3">

@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import type { StepId } from './types';
 import { sceneDuration, sceneKind, type Script, type ScriptCheck, type SceneKind } from './schemas';
+import { styleAvailable, type VisualStyle } from './visualStyles';
 
 const range = z.tuple([z.number(), z.number()]);
 
@@ -40,6 +41,8 @@ const formatFields = z.object({
    * (under the project's public/) with the playbook's herramientas/tiempos_palabras.py, again when it changes.
    */
   transcribe: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
+  /** The Robly the scene images get as reference (path in the playbook), in place of the official flat one: e.g. a 3D toy Robly. */
+  roblyReference: z.string().optional(),
 });
 
 const briefField = z.object({ label: z.string(), placeholder: z.string().optional() });
@@ -51,6 +54,8 @@ const briefField = z.object({ label: z.string(), placeholder: z.string().optiona
 const formatSchema = formatFields.extend({
   label: z.string(),
   description: z.string().optional(),
+  /** One short line for the format's card (the description is shown when its preview is enlarged). */
+  tagline: z.string().optional(),
   /**
    * Choices the person makes for this format (who appears, the visual style…). The chosen one's
    * values replace the format's. The first choice is the default.
@@ -68,6 +73,23 @@ const formatSchema = formatFields.extend({
   brief: z.object({ summary: briefField.optional(), before: briefField.optional(), after: briefField.optional() }).optional(),
 });
 
+/**
+ * What a visual style (AdFlow's list: visualStyles.ts) changes in this playbook when an episode uses it.
+ * Sections and skipped steps are added to the format's; script rules replace only the keys they set
+ * (kindCount by kind, mentions are added); the notes go after the format's.
+ */
+const styleSchema = z.object({
+  sections: z.record(z.string(), z.array(z.string())).optional(),
+  skipSteps: z.array(z.string()).optional(),
+  /** Steps the style needs even if the format skips them (Caricatura 3D brings its own images to a «Solo 2D»). */
+  needsSteps: z.array(z.string()).optional(),
+  script: scriptRulesSchema.partial().optional(),
+  scriptNote: z.string().optional(),
+  renderNote: z.string().optional(),
+  /** The Robly the scene images get as reference (path in the playbook), e.g. a 3D toy Robly. */
+  roblyReference: z.string().optional(),
+});
+
 export const playbookConfigSchema = z.object({
   name: z.string().optional(),
   /** Sections of the master prompt every step gets. */
@@ -78,10 +100,12 @@ export const playbookConfigSchema = z.object({
   /** Closing line spoken over the standard end scene, if the playbook has one. */
   closingLine: z.string().optional(),
   formats: z.record(z.string(), formatSchema).default({}),
+  styles: z.record(z.string(), styleSchema).default({}),
 });
 
 export type PlaybookConfig = z.infer<typeof playbookConfigSchema>;
 export type PlaybookFormat = z.infer<typeof formatSchema>;
+export type PlaybookStyle = z.infer<typeof styleSchema>;
 /** The options an episode chose, by option id (e.g. { visual: "solo-2d" }). */
 export type FormatChoices = Record<string, string>;
 
@@ -92,8 +116,38 @@ export interface FormatInfo {
   id: string;
   label: string;
   description?: string;
-  options: { id: string; label: string; choices: { id: string; label: string; description?: string }[] }[];
+  tagline?: string;
+  options: { id: string; label: string; choices: { id: string; label: string; description?: string; skipSteps?: string[]; template?: string }[] }[];
   brief?: PlaybookFormat['brief'];
+  skipSteps?: string[];
+  template?: string;
+}
+
+/** What decides which visual styles a format can use: the steps it skips and its own template, if any. */
+export interface FormatShape { skipSteps?: string[]; template?: string }
+
+/** Pure: the shape of a format with those choices (a chosen option's values replace the format's, as in formatOf). */
+export function formatShape(f: FormatInfo | undefined, picked: FormatChoices = {}): FormatShape {
+  if (!f) return {};
+  return f.options.reduce<FormatShape>((s, o) => {
+    const c = o.choices.find((x) => x.id === picked[o.id]) ?? o.choices[0];
+    return { skipSteps: c.skipSteps ?? s.skipSteps, template: c.template ?? s.template };
+  }, { skipSteps: f.skipSteps, template: f.template });
+}
+
+/** The visual style an episode really uses: the chosen one if its format can use it, else none (Normal). */
+export function effectiveStyle(cfg: PlaybookConfig, id?: string, choices?: FormatChoices, style?: VisualStyle): VisualStyle | undefined {
+  if (!style || style === 'normal') return undefined;
+  const f = formatOf(cfg, id, choices);
+  return styleAvailable(style, { skipSteps: f?.skipSteps, template: f?.template }) ? style : undefined;
+}
+
+/** The steps an episode skips: its format's and its style's, minus what the style needs. */
+export function skippedSteps(cfg: PlaybookConfig, id?: string, choices?: FormatChoices, style?: VisualStyle): string[] {
+  const s = effectiveStyle(cfg, id, choices, style);
+  const sc = s ? cfg.styles[s] : undefined;
+  const skips = [...(formatOf(cfg, id, choices)?.skipSteps ?? []), ...(sc?.skipSteps ?? [])];
+  return [...new Set(skips)].filter((step) => !sc?.needsSteps?.includes(step));
 }
 
 /** The formats a person can pick (Nuevo episodio, Preparación): the playbook's own first. */
@@ -102,8 +156,11 @@ export function formatList(cfg: PlaybookConfig): FormatInfo[] {
     id,
     label: f.label,
     description: f.description,
-    options: f.options.map((o) => ({ id: o.id, label: o.label, choices: o.choices.map(({ id, label, description }) => ({ id, label, description })) })),
+    tagline: f.tagline,
+    options: f.options.map((o) => ({ id: o.id, label: o.label, choices: o.choices.map(({ id, label, description, skipSteps, template }) => ({ id, label, description, skipSteps, template })) })),
     brief: f.brief,
+    skipSteps: f.skipSteps,
+    template: f.template,
   });
   return [
     { id: DEFAULT_FORMAT, label: 'Episodio', description: 'Caso de uso de un tipo de negocio: escenas reales, 2D, logo y escena final.', options: [] },
@@ -131,11 +188,22 @@ export function formatOf(cfg: PlaybookConfig, id?: string, choices?: FormatChoic
   }, base);
 }
 
-/** The config as an episode of that format sees it: the format's values over the playbook's. */
-export function forFormat(cfg: PlaybookConfig, id?: string, choices?: FormatChoices): PlaybookConfig {
+/**
+ * The config as an episode of that format (and visual style) sees it: the format's values over the
+ * playbook's, then the style's sections added and its script rules over those.
+ */
+export function forFormat(cfg: PlaybookConfig, id?: string, choices?: FormatChoices, style?: VisualStyle): PlaybookConfig {
   const f = formatOf(cfg, id, choices);
-  if (!f) return cfg;
-  return { ...cfg, sections: { ...cfg.sections, ...f.sections }, script: f.script ?? cfg.script, closingLine: f.closingLine ?? cfg.closingLine };
+  const base = f ? { ...cfg, sections: { ...cfg.sections, ...f.sections }, script: f.script ?? cfg.script, closingLine: f.closingLine ?? cfg.closingLine } : cfg;
+  const s = effectiveStyle(cfg, id, choices, style);
+  const st = s ? cfg.styles[s] : undefined;
+  if (!st) return base;
+  const sections = { ...base.sections };
+  for (const [step, ids] of Object.entries(st.sections ?? {})) sections[step] = [...new Set([...(sections[step] ?? []), ...ids])];
+  const r = st.script ?? {};
+  const defined = Object.fromEntries(Object.entries(r).filter(([k, v]) => v !== undefined && k !== 'kindCount' && k !== 'mentions'));
+  const script = { ...base.script, ...defined, kindCount: { ...base.script.kindCount, ...r.kindCount }, mentions: [...base.script.mentions, ...(r.mentions ?? [])] };
+  return { ...base, sections, script };
 }
 
 export function sectionsFor(cfg: PlaybookConfig, step: StepId): string[] {

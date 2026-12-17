@@ -125,10 +125,14 @@ export function Modal({
   maxWidth?: number;
 }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Only the topmost dialog closes, so a modal opened inside another does not take its parent with it.
+    const onKey = (e: KeyboardEvent) => {
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      if (e.key === 'Escape' && dialogs[dialogs.length - 1]?.getAttribute('aria-label') === title) onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, title]);
   return createPortal(
     <div className="no-drag fixed inset-0 z-50 grid place-items-center bg-black/70 p-6 backdrop-blur-sm" onClick={onClose}>
       <div

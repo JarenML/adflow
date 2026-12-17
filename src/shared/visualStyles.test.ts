@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest';
+import { plan25d } from './visualStyles';
+import type { Scene } from './schemas';
+
+const scene = (id: string, tipo: string, extra: Partial<Scene> & Record<string, unknown> = {}) => ({ id, tipo, inicio: 0, fin: 3, ...extra }) as Scene;
+
+test('one clip per real image, moves rotate and the last pulls back', () => {
+  const plan = plan25d([
+    scene('S01', 'real_clip', { imagen: 'images-9x16/01.png' }),
+    scene('S02', 'real_imagen', { imagen: 'images-9x16/02.png' }),
+    scene('S03', '2d_demo'),
+    scene('S04', 'real_imagen', { imagen: 'images-9x16/04.png', fin: 6 }),
+    scene('S05', 'real_imagen', { imagen: 'images-9x16/05.png' }),
+  ]);
+  expect(plan.map((c) => [c.sceneId, c.move, c.seconds])).toEqual([
+    ['S02', 'empuje', 4.5],
+    ['S04', 'paneo', 7.5],
+    ['S05', 'alejar', 4.5],
+  ]);
+});
+
+test('the script can pick the move; an unknown one falls back', () => {
+  const plan = plan25d([
+    scene('S01', 'real_imagen', { imagen: 'a.png', movimiento_25d: 'orbita' }),
+    scene('S02', 'real_imagen', { imagen: 'b.png', movimiento_25d: 'volar' }),
+  ]);
+  expect(plan.map((c) => c.move)).toEqual(['orbita', 'alejar']);
+});
+
+test('short scenes still get at least 4 s', () => {
+  expect(plan25d([scene('S01', 'real_imagen', { imagen: 'a.png', fin: 1 })])[0].seconds).toBe(4);
+});
+
+test('stylesFor / forFormat: which styles a format can use and what a style adds', async () => {
+  const { formatShape, formatList, forFormat, skippedSteps, playbookConfigSchema } = await import('./playbookConfig');
+  const { stylesFor } = await import('./visualStyles');
+  const fs = await import('node:fs');
+  const cfg = playbookConfigSchema.parse(JSON.parse(fs.readFileSync('presets/robles-ai.playbook.json', 'utf8')));
+  const list = formatList(cfg);
+  const f = (id: string) => list.find((x) => x.id === id);
+  expect(stylesFor(formatShape(f('episodio')))).toEqual(['normal', '25d', '3d', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'ranking']);
+  expect(stylesFor(formatShape(f('presentador')))).toEqual(['normal']);
+  // Informativo «Solo 2D» has no images: Isométrico draws, Cinemático is a look over any montage, Caricatura 3D brings its own images.
+  expect(stylesFor(formatShape(f('informativo')))).toEqual(['normal', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'ranking']);
+  // Caricatura 3D brings its own images to a «Solo 2D»: only the clips stay skipped.
+  expect(skippedSteps(cfg, 'informativo', {}, 'caricatura')).toEqual(['videos']);
+  // After Preparación only the montage styles stay; none if the script was written for Isométrico.
+  expect(stylesFor({}, { locked: true })).toEqual(['normal', '25d', '3d', 'cine']);
+  expect(stylesFor({}, { locked: true, current: 'iso' })).toEqual([]);
+  // Isométrico adds its section, drops images and videos, and lifts the Episodio's logo and clip rules.
+  const iso = forFormat(cfg, 'episodio', {}, 'iso');
+  expect(iso.sections.script).toContain('15');
+  expect(iso.script.requiredKinds).toEqual([]);
+  expect(iso.script.kindCount.logo).toEqual([0, 0]);
+  expect(skippedSteps(cfg, 'episodio', {}, 'iso')).toEqual(['images', 'videos']);
+  // A style the format cannot use changes nothing.
+  expect(forFormat(cfg, 'presentador', {}, 'caricatura')).toEqual(forFormat(cfg, 'presentador'));
+});
