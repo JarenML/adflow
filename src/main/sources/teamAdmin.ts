@@ -30,6 +30,8 @@ interface RemoteEpisode {
   publication: { network: string; date: string; url: string | null; utmContent: string | null } | null;
   brief?: string;
   scriptText?: { guion: string; escenas: string | null; at: string; by: string | null } | null;
+  /** The kind of video chosen at «Nuevo episodio» (newer admins): a format of the playbook and its options. */
+  details?: { format?: string; options?: Record<string, string> } | null;
   /** Sent by newer admins; older ones leave the library ordered by id. */
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -400,9 +402,9 @@ const SUGGEST_ERRORS: Record<string, string> = {
 };
 
 /** «Proponer con IA»: the panel's AI fills the title, summary, problem and solution. Nothing is saved. */
-export async function suggestTeamEpisode(businessType: string, idea: string): Promise<NewEpisodeSuggestion> {
+export async function suggestTeamEpisode(businessType: string, idea: string, format?: string): Promise<NewEpisodeSuggestion> {
   try {
-    return await api<NewEpisodeSuggestion>('/episodes/suggest', { method: 'POST', body: { businessType, idea } });
+    return await api<NewEpisodeSuggestion>('/episodes/suggest', { method: 'POST', body: { businessType, idea, ...(format && { format }) } });
   } catch (err) {
     if (err instanceof TeamApiError && err.code && SUGGEST_ERRORS[err.code]) throw new TeamApiError(SUGGEST_ERRORS[err.code], err.status, err.code);
     return outdated(err);
@@ -449,6 +451,8 @@ export const teamAdminSource: EpisodeSource = {
       stepLabel: r.status === 'en_produccion' && r.step ? stepLabel(r.step) : undefined,
       step: r.step ?? undefined,
       assignee: r.assigneeName ?? undefined,
+      format: r.details?.format || undefined,
+      formatOptions: r.details?.options ?? undefined,
       publication: r.publication ? { network: r.publication.network, date: r.publication.date, url: r.publication.url ?? undefined, utmContent: r.publication.utmContent ?? undefined } : undefined,
       createdAt: r.createdAt ?? undefined,
       updatedAt: r.updatedAt ?? undefined,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bot, Building2, ChevronLeft, FolderOpen, PanelRightOpen } from 'lucide-react';
+import { Bot, Building2, ChevronLeft, Film, FolderOpen, PanelRightOpen } from 'lucide-react';
 import type { StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { api, useEpisode } from '../lib/api';
@@ -85,7 +85,11 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
   const meta = STEPS.find((s) => s.id === step)!;
   const stepIndex = STEPS.indexOf(meta);
   const StepIcon = STEP_ICONS[step];
-  const panel = {
+  // A step the episode's format does not use (Presentador has no Imágenes, Videos or Voz).
+  const skipped = episode.steps[step].skipped;
+  const panel = skipped ? (
+    <div className="rounded-2xl border border-line bg-panel/60 px-5 py-4 text-[13px] text-mute">Este tipo de video no usa este paso.</div>
+  ) : {
     prep: <PrepStep episode={episode} />,
     script: <ScriptStep episode={episode} target={target} onTarget={setTarget} />,
     images: <ImagesStep episode={episode} onTarget={setTarget} target={target} />,
@@ -119,13 +123,15 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
           </div>
           <p className="mt-0.5 flex min-w-0 items-center gap-3 text-[12px] text-faint">
             <span className="flex min-w-0 items-center gap-1.5 truncate">
-              <Building2 className="size-3.5 shrink-0" />
-              <span className="truncate">{episode.businessType}</span>
+              {episode.format ? <Film className="size-3.5 shrink-0" /> : <Building2 className="size-3.5 shrink-0" />}
+              <span className="truncate">{episode.format ? `Video · ${episode.businessType}` : episode.businessType}</span>
             </span>
-            <span className="flex min-w-0 items-center gap-1.5 truncate">
-              <Bot className="size-3.5 shrink-0" />
-              <span className="truncate">{episode.solution}</span>
-            </span>
+            {episode.solution && (
+              <span className="flex min-w-0 items-center gap-1.5 truncate">
+                <Bot className="size-3.5 shrink-0" />
+                <span className="truncate">{episode.solution}</span>
+              </span>
+            )}
           </p>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2 pr-36">

@@ -139,7 +139,7 @@ export function Dashboard({ onOpen, onCreate }: { onOpen: (id: string) => void; 
                   <div className="min-w-0 flex-[1_1_12rem]">
                     <p className="truncate text-[14px] font-semibold">{e.title}</p>
                     <p className="truncate text-[12px] text-faint">
-                      {e.businessType}
+                      {e.format ? `Video · ${e.businessType}` : e.businessType}
                       <span className="ml-2">
                         <ClaudeCardLine episode={e} />
                       </span>

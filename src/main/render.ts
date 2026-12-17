@@ -8,6 +8,13 @@ import { runCli, startCli } from './proc';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { getDataDir, resolveIn } from './store';
+
+/** Which kind of video the project is for: its format id and the template folder it starts from. */
+export interface ProjectFormat {
+  /** Template folder next to the master prompt (default: plantilla-proyecto). */
+  template?: string;
+  transcribe?: { from: string; to: string }[];
+}
 import { feedCrop } from '@shared/finalVideo';
 import { wavSamples } from '@shared/musicImage';
 import { speechEnd, speechNote } from '@shared/speechEnd';
@@ -30,8 +37,22 @@ function copyDir(a: string, b: string, keep: (e: fs.Dirent, rel: string) => bool
   }
 }
 
-/** The newest Remotion project of another episode (same series first), or the playbook's template. */
-function projectSource(pb: Playbook, episodeDir: string, serie: string): { dir: string; label: string } {
+/** Which template a project was made from (written when it is created; older projects: the playbook's). */
+const TEMPLATE_MARK = '.adflow-template';
+const DEFAULT_TEMPLATE = 'plantilla-proyecto';
+function projectTemplate(project: string): string {
+  try {
+    return fs.readFileSync(path.join(project, TEMPLATE_MARK), 'utf8').trim() || DEFAULT_TEMPLATE;
+  } catch {
+    return DEFAULT_TEMPLATE;
+  }
+}
+
+/**
+ * The newest Remotion project of another episode made from the same template (same series first), or
+ * that template. A Presentador never starts from an Episodio's project.
+ */
+function projectSource(pb: Playbook, episodeDir: string, serie: string, fmt: ProjectFormat = {}): { dir: string; label: string } {
   const root = resolveIn(pb, pb.episodesRoot);
   const found: { p: string; same: boolean; t: number }[] = [];
   if (fs.existsSync(root)) {
@@ -40,13 +61,14 @@ function projectSource(pb: Playbook, episodeDir: string, serie: string): { dir: 
       for (const e of fs.readdirSync(path.join(root, s.name), { withFileTypes: true })) {
         const p = path.join(root, s.name, e.name, 'remotion');
         if (!e.isDirectory() || path.join(root, s.name, e.name) === episodeDir || !isProject(p)) continue;
+        if (projectTemplate(p) !== (fmt.template ?? DEFAULT_TEMPLATE)) continue;
         found.push({ p, same: s.name === serie, t: fs.statSync(path.join(p, 'src', 'Root.tsx')).mtimeMs });
       }
     }
   }
   found.sort((a, b) => Number(b.same) - Number(a.same) || b.t - a.t);
   if (found[0]) return { dir: found[0].p, label: `el proyecto de ${path.basename(path.dirname(found[0].p))}` };
-  return { dir: path.join(templatesDir(pb), 'plantilla-proyecto'), label: 'la plantilla del playbook' };
+  return { dir: path.join(templatesDir(pb), fmt.template ?? DEFAULT_TEMPLATE), label: fmt.template ? `la plantilla ${fmt.template}` : 'la plantilla del playbook' };
 }
 
 const MEDIA = /\.(png|jpe?g|webp|mp4|mov|webm|wav|mp3)$/i;
@@ -142,6 +164,20 @@ export function setStamp(project: string, text: string): boolean {
 }
 
 /** Creates (once) and updates the episode's Remotion project. Installs its packages the first time. */
+/** Word timings of the episode's own recordings (the Presentador's avatar video), redone when the recording is newer. */
+async function transcribeFor(pb: Playbook, episodeDir: string, project: string, jobs: { from: string; to: string }[], log: (text: string) => void, signal?: AbortSignal): Promise<void> {
+  const tool = path.join(resolveIn(pb, pb.toolsDir), 'tiempos_palabras.py');
+  for (const j of jobs) {
+    const from = path.join(episodeDir, j.from);
+    const to = path.join(project, 'public', j.to);
+    if (!fs.existsSync(from) || (fs.existsSync(to) && fs.statSync(to).mtimeMs >= fs.statSync(from).mtimeMs)) continue;
+    log(`Tiempos por palabra de ${j.from}`);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    const r = await runCli('python', [tool, from, to], { timeoutMs: 10 * 60_000, shell: false, signal });
+    if (r.code !== 0) throw new Error(`No se pudieron sacar los tiempos por palabra de ${j.from} (¿falta faster-whisper? pip install faster-whisper): ${r.stderr.slice(-300)}`);
+  }
+}
+
 export async function prepareProject(
   pb: Playbook,
   episodeDir: string,
@@ -149,12 +185,13 @@ export async function prepareProject(
   log: (text: string) => void,
   signal?: AbortSignal,
   stamp?: string,
+  fmt: ProjectFormat = {},
 ): Promise<PrepareResult> {
   const dest = remotionDir(episodeDir);
   let createdFrom: string | undefined;
   let sourceSfx: string | undefined;
   if (!isProject(dest)) {
-    const src = projectSource(pb, episodeDir, serie);
+    const src = projectSource(pb, episodeDir, serie, fmt);
     sourceSfx = path.join(src.dir, 'public', 'sfx');
     if (!isProject(src.dir)) throw new Error('No se encontró la plantilla de Remotion en el playbook. Actualízalo desde Ajustes.');
     log(`Crea el proyecto Remotion desde ${src.label}`);
@@ -175,6 +212,7 @@ export async function prepareProject(
     const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
     pkg.name = `${serie}-${path.basename(episodeDir)}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
     fs.writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
+    fs.writeFileSync(path.join(dest, TEMPLATE_MARK), fmt.template ?? DEFAULT_TEMPLATE);
     createdFrom = src.label;
   }
 
@@ -186,7 +224,7 @@ export async function prepareProject(
   ] as const) {
     const from = path.join(social, dir);
     if (!fs.existsSync(from)) continue;
-    copyDir(from, path.join(dest, 'public', dir), (e) => e.isDirectory() || /\.(wav|svg|json)$/i.test(e.name));
+    copyDir(from, path.join(dest, 'public', dir), (e) => e.isDirectory() || /\.(wav|svg|json|png)$/i.test(e.name));
     for (const f of files) if (fs.existsSync(path.join(from, f))) fs.copyFileSync(path.join(from, f), path.join(dest, 'src', f));
   }
   const robly = resolveIn(pb, 'public/robly-avatar');
@@ -208,6 +246,7 @@ export async function prepareProject(
 
   syncMaterial(episodeDir, dest);
   if (stamp?.trim() && !setStamp(dest, stamp.trim())) log('No se encontró el sello en common.tsx: el video conserva el que tenía.');
+  await transcribeFor(pb, episodeDir, dest, fmt.transcribe ?? [], log, signal);
 
   await linkRuntime(dest, log, signal);
   return { dir: dest, createdFrom };
