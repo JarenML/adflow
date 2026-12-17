@@ -35,13 +35,14 @@ export const LINK_TOKEN = '[ENLACE]';
  */
 export function adLink(network: Network, d: AdLinkData): string {
   const q = new URLSearchParams({ lang: 'es' });
+  const page = d.variant || !d.demo ? '/get-started' : d.demo;
   if (d.variant) q.set('s', d.variant);
   if (d.industry) q.set('i', d.industry);
   q.set('utm_source', network);
   q.set('utm_medium', 'social');
   q.set('utm_campaign', 'videos-redes');
   q.set('utm_content', d.utmContent);
-  return `https://robles.ai/get-started?${q}`;
+  return `https://robles.ai${page}?${q}`;
 }
 
 const sectionKey = (network: Network) => network;
@@ -63,7 +64,7 @@ export function adCopySections(md: string): Record<string, string> {
 }
 
 /** Any link to robles.ai's landing Claude may have written, so it is replaced by the right one. */
-const LANDING_URL = /https?:\/\/(?:www\.)?robles\.ai\/get-started[^\s)»"']*/gi;
+const LANDING_URL = /https?:\/\/(?:www\.)?robles\.ai\/(?:get-started|try-[a-z-]+)[^\s)»"']*/gi;
 
 /**
  * Pure: puts in every network's text and comment its own link (replacing [ENLACE] and any landing

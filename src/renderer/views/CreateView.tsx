@@ -1,13 +1,14 @@
 // Crear: start a video right at step 1 of 7. Pick a pending episode of the source, check what Claude
 // will read about it, choose how it is produced, and go on to the script.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, Clapperboard, FileText, Library, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, Clapperboard, FileText, Library, Plus, RefreshCw, Settings as SettingsIcon } from 'lucide-react';
 import type { EpisodeState, LibraryItem, ProviderInfo, Settings, StepId } from '@shared/types';
 import { STEP_IDS } from '@shared/types';
 import { api } from '../lib/api';
 import { Timeline } from '../components/Timeline';
 import { Button, Card, cx, Empty, SectionTitle, Select, Tag } from '../components/ui';
 import { defaultChoice, PrepOptions, type PrepChoice } from '../components/PrepOptions';
+import { NewEpisodeModal } from '../components/NewEpisodeModal';
 
 const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -39,12 +40,15 @@ export function CreateView({
   const [showBrief, setShowBrief] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
+  const [creatingNew, setCreatingNew] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      setItems(await api.library());
+      const list = await api.library();
+      setItems(list);
       setLoadError('');
+      return list;
     } catch (err) {
       setLoadError(clean(err));
       setItems((prev) => prev ?? []);
@@ -62,7 +66,8 @@ export function CreateView({
   }, [reload]);
 
   // Only what nobody has started: pending in the source, not in AdFlow yet, not taken by someone else.
-  const me = settings?.episodeSource === 'produccion-redes' ? settings.team?.userName : undefined;
+  const team = settings?.episodeSource === 'produccion-redes';
+  const me = team ? settings?.team?.userName : undefined;
   const pending = useMemo(
     () =>
       (items ?? [])
@@ -116,9 +121,16 @@ export function CreateView({
               <h1 className="text-2xl font-semibold tracking-tight">Crear</h1>
               <p className="mt-1 text-[13px] text-mute">Elige un episodio y configura su producción. Después, Claude escribirá el guion.</p>
             </div>
-            <Button variant="ghost" icon={<RefreshCw className={cx('size-4', loading && 'animate-spin')} />} onClick={() => void reload()}>
-              Actualizar
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" icon={<RefreshCw className={cx('size-4', loading && 'animate-spin')} />} onClick={() => void reload()}>
+                Actualizar
+              </Button>
+              {team && (
+                <Button icon={<Plus className="size-4" />} disabled={!items} onClick={() => setCreatingNew(true)}>
+                  Nuevo episodio
+                </Button>
+              )}
+            </div>
           </div>
 
           <Card className="mb-6 overflow-hidden">
@@ -144,11 +156,18 @@ export function CreateView({
                 <Empty
                   icon={<Library className="size-5" />}
                   title="No hay episodios pendientes"
-                  hint="Todos los episodios están asignados. Agrega uno nuevo en Producción de redes y pulsa Actualizar."
+                  hint={team ? 'Todos los episodios están asignados. Crea uno nuevo: se registra como pendiente en Producción de redes.' : 'Todos los episodios están asignados.'}
                   action={
-                    <Button icon={<Library className="size-4" />} onClick={onLibrary}>
-                      Ver la biblioteca
-                    </Button>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {team && (
+                        <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreatingNew(true)}>
+                          Nuevo episodio
+                        </Button>
+                      )}
+                      <Button icon={<Library className="size-4" />} onClick={onLibrary}>
+                        Ver la biblioteca
+                      </Button>
+                    </div>
                   }
                 />
               ) : (
@@ -199,6 +218,18 @@ export function CreateView({
           </div>
         </div>
       </div>
+
+      {creatingNew && items && (
+        <NewEpisodeModal
+          episodes={items}
+          onClose={() => setCreatingNew(false)}
+          onCreated={(id) => {
+            setCreatingNew(false);
+            // The new episode appears among the pending ones, already chosen.
+            void reload().then(() => setPicked(id));
+          }}
+        />
+      )}
 
       {/* A bar fixed at the bottom with what is chosen and the way on, like SparkClip's Create. */}
       <div className="@container fixed bottom-0 left-[216px] right-0 z-20 border-t border-line bg-[#0b0d12]/95 backdrop-blur">

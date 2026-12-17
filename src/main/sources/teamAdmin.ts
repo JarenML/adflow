@@ -12,7 +12,7 @@ import { videoContentType, type RemoteVideo, type VideoFormat } from '@shared/fi
 import type { RemoteCover } from '@shared/covers';
 import { getDataDir, loadSettings, writeJson } from '../store';
 import type { EpisodeSource } from './types';
-import type { TeamIdentity } from '@shared/api';
+import type { NewEpisodeBusinessType, NewEpisodeInput, NewEpisodeSuggestion, TeamIdentity } from '@shared/api';
 
 /** What the admin returns for an episode (shared/socialProduction.ts in robles.ai). */
 interface RemoteEpisode {
@@ -373,6 +373,53 @@ function sendProgress(episodeId: string, p: TeamProgress) {
 }
 
 /** Checks the address and token; returns who the token belongs to. */
+// ── Nuevo episodio ───────────────────────────────────────────────────────────────────────────
+// The same form as the panel's «Nuevo episodio» (Producción de redes): the panel creates it as
+// Pendiente, numbered inside its type of business, exactly as when it is created there.
+
+const OUTDATED = 'El panel de administración aún no permite crear episodios desde AdFlow: actualízalo.';
+
+/** A panel without these routes answers 404 without a code (or, on a GET, its web page). */
+function outdated(err: unknown): never {
+  if (err instanceof TeamApiError && err.status === 404 && !err.code) throw new TeamApiError(OUTDATED, 404);
+  throw err;
+}
+
+/** The types of business of the CRM, as the panel lists them in its form. */
+export async function teamBusinessTypes(): Promise<NewEpisodeBusinessType[]> {
+  const r = await api<unknown>('/business-types').catch(outdated);
+  if (!Array.isArray(r)) throw new TeamApiError(OUTDATED, 404);
+  return r as NewEpisodeBusinessType[];
+}
+
+const SUGGEST_ERRORS: Record<string, string> = {
+  social_suggest_invalid: 'Elige el tipo de negocio.',
+  social_suggest_limit: 'Demasiadas propuestas en la última hora. Espera un poco o escríbelo a mano.',
+  social_suggest_no_ai: 'El panel de administración no tiene configurada la IA (OpenAI).',
+  social_suggest_failed: 'La IA no pudo escribir el episodio. Vuelve a intentarlo.',
+};
+
+/** «Proponer con IA»: the panel's AI fills the title, summary, problem and solution. Nothing is saved. */
+export async function suggestTeamEpisode(businessType: string, idea: string): Promise<NewEpisodeSuggestion> {
+  try {
+    return await api<NewEpisodeSuggestion>('/episodes/suggest', { method: 'POST', body: { businessType, idea } });
+  } catch (err) {
+    if (err instanceof TeamApiError && err.code && SUGGEST_ERRORS[err.code]) throw new TeamApiError(SUGGEST_ERRORS[err.code], err.status, err.code);
+    return outdated(err);
+  }
+}
+
+/** Registers the episode in the panel as Pendiente; returns its id in the library (team:<id>). */
+export async function createTeamEpisode(input: NewEpisodeInput): Promise<string> {
+  try {
+    const r = await api<RemoteEpisode>('/episodes', { method: 'POST', body: input });
+    return `team:${r.id}`;
+  } catch (err) {
+    if (err instanceof TeamApiError && err.code === 'social_invalid_episode') throw new TeamApiError('Revisa el episodio: falta el tipo de negocio o el título.', 400, err.code);
+    return outdated(err);
+  }
+}
+
 export async function checkTeamConnection(): Promise<{ name: string; email: string }> {
   return api<{ name: string; email: string }>('/me');
 }
@@ -392,6 +439,7 @@ export const teamAdminSource: EpisodeSource = {
     return rows.map((r) => ({
       id: `team:${r.id}`,
       caseNumber: r.caseNumber ?? undefined,
+      number: r.number,
       businessType: r.businessType,
       solution: r.solution ?? '',
       title: r.title,

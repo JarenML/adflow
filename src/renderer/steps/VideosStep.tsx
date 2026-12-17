@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, Eye, ImageIcon, Loader2, MessageSquare, RotateCcw, Upload, Volume2, VolumeX, Wand2 } from 'lucide-react';
+import { ExternalLink, Eye, ImageIcon, Info, Loader2, MessageSquare, RotateCcw, Timer, Upload, Volume2, VolumeX, Wand2 } from 'lucide-react';
 import type { ClipItem, EpisodeState, ProviderInfo, VideoClipConfig } from '@shared/types';
 import { api, useLive } from '../lib/api';
 import type { ChatTarget } from '../components/BrainPanel';
-import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
+import { Button, Card, cx, Field, SectionTitle, Select, Tag, Tooltip } from '../components/ui';
+import { Carousel } from '../components/Carousel';
 import { billingTag, planTag, providerLabel } from './PrepStep';
 import { SceneModal } from '../components/SceneModal';
 import { ApproveButton } from '../components/ApproveButton';
@@ -48,6 +49,12 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
   const clipScenes = (scriptData?.script?.escenas ?? []).filter((s) => isClipScene(s) && !!s.imagen);
   const clipSceneIds = clipScenes.map((s) => s.id);
   const clipCount = list.length || clipSceneIds.length;
+  const isCredits = cfg.provider === 'elevenlabs-mcp' || cfg.provider === 'elevenlabs-video';
+  const costRows: [string, number][] = [
+    ['Por segundo', model.creditsPerSecond],
+    [`Por clip de ${clipDuration(model.id, CLIP_S)} s`, perClip],
+    [`Total · ${clipCount} clip${clipCount === 1 ? '' : 's'}`, perClip * clipCount],
+  ];
 
   const setCfg = (patch: Partial<VideoClipConfig>) => {
     const next = { ...cfg, ...patch };
@@ -92,11 +99,6 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
             }))}
           />
         </Field>
-        <Field label="Duración por clip">
-          <div className={cx(inputCls, 'text-mute')} title="Fija: el guion reparte sus tiempos para que el gancho y cada diálogo quepan en un clip de 4 s.">
-            {CLIP_S} s
-          </div>
-        </Field>
         <Field label="Resolución">
           <Select
             value={cfg.resolution}
@@ -108,22 +110,47 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
           />
         </Field>
       </div>
-      {cfg.provider === 'elevenlabs-mcp' || cfg.provider === 'elevenlabs-video' ? (
-        <div className="mt-4 grid grid-cols-3 divide-x divide-line rounded-xl border border-line bg-panel-2/40 text-[12.5px]">
-          {[
-            ['Por segundo', model.creditsPerSecond],
-            [`Por clip de ${clipDuration(model.id, CLIP_S)} s`, perClip],
-            [`Total · ${clipCount} clip${clipCount === 1 ? '' : 's'}`, perClip * clipCount],
-          ].map(([label, n]) => (
-            <div key={label} className="px-4 py-3">
-              <div className="text-mute">{label}</div>
-              <div className="mt-0.5 text-[15px] font-semibold text-ink tabular-nums">≈ {n.toLocaleString('es-PE')} créditos</div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        prov?.costNote && <div className="mt-4 rounded-xl border border-line bg-panel-2/40 px-4 py-3 text-[12.5px] text-mute">{prov.costNote}</div>
-      )}
+      {/* One line of facts: the fixed clip length, and the cost with its breakdown in the tooltip. */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-mute">
+        <Tooltip content="Fija: el guion reparte sus tiempos para que el gancho y cada diálogo quepan en un clip de 4 s.">
+          <span className="inline-flex items-center gap-1.5">
+            <Timer className="size-3.5" /> Clips de {CLIP_S} s
+          </span>
+        </Tooltip>
+        {isCredits ? (
+          <>
+            <span className="text-faint">·</span>
+            <Tooltip
+              content={
+                <div className="space-y-1 tabular-nums">
+                  {costRows.map(([label, n]) => (
+                    <div key={label} className="flex justify-between gap-6">
+                      <span>{label}</span>
+                      <span className="text-ink">≈ {n.toLocaleString('es-PE')} créditos</span>
+                    </div>
+                  ))}
+                </div>
+              }
+            >
+              <span tabIndex={0} className="inline-flex cursor-help items-center gap-1.5 outline-none">
+                ≈ <span className="font-medium text-ink tabular-nums">{(perClip * clipCount).toLocaleString('es-PE')}</span> créditos en total
+                <Info className="size-3.5 text-faint" />
+              </span>
+            </Tooltip>
+          </>
+        ) : (
+          prov?.costNote && (
+            <>
+              <span className="text-faint">·</span>
+              <Tooltip content={prov.costNote}>
+                <span tabIndex={0} className="inline-flex cursor-help items-center gap-1.5 outline-none">
+                  Costo <Info className="size-3.5 text-faint" />
+                </span>
+              </Tooltip>
+            </>
+          )
+        )}
+      </div>
     </Card>
   );
 
@@ -219,8 +246,8 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
           title={`2 · Clips del guion (${n})`}
           hint={canGenerate ? 'Escenas que el guion eligió como clip.' : 'Escenas que el guion eligió como clip. Genéralas con tu herramienta usando el prompt de cada una y súbelas aquí.'}
         />
-        {/* Fewer clips, bigger cards; auto-fill keeps empty tracks so a lone clip doesn't stretch. */}
-        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${n <= 2 ? 240 : n <= 4 ? 210 : n <= 8 ? 180 : 160}px), 1fr))` }}>
+        {/* One row that scrolls sideways, like the images. */}
+        <Carousel count={n} fade="from-panel">
           {items.map((c) => (
             <ClipCard
               key={c.sceneId}
@@ -228,14 +255,13 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
               draft={drafts}
               onView={() => setViewing(c.sceneId)}
               canGenerate={canGenerate}
-              locked={busy || st === 'approved'}
-              onGenerate={() =>
-                api.act(episode.id, {
-                  step: 'videos',
-                  type: 'generate',
-                  sceneIds: [c.sceneId],
-                })
-              }
+              locked={busy}
+              onGenerate={() => {
+                // An approved step can still redo one clip (e.g. a line that came out cut): it asks first,
+                // since it spends credits and Videos goes back to review.
+                if (st === 'approved' && !confirm(`¿Regenerar el clip de ${c.sceneId}? Gasta créditos y Videos vuelve a revisión hasta que lo apruebes otra vez.`)) return;
+                void api.act(episode.id, { step: 'videos', type: 'generate', sceneIds: [c.sceneId] });
+              }}
               onImport={() =>
                 api.act(episode.id, {
                   step: 'videos',
@@ -246,7 +272,7 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
               onAsk={() => onTarget({ sceneId: c.sceneId, label: `clip ${c.sceneId}` })}
             />
           ))}
-        </div>
+        </Carousel>
         {err && <p className="selectable mt-3 text-[12px] text-bad">{err}</p>}
         <div className="mt-5 flex items-center justify-between gap-4 border-t border-line pt-4">
           <p className={cx('text-[12.5px]', allReady ? 'text-ok' : 'text-mute')}>{status}</p>
@@ -284,10 +310,10 @@ function ClipCard({
 }) {
   const working = c.status === 'working';
   return (
-    <div className="group min-w-0 overflow-hidden rounded-xl border border-line bg-panel-2/40">
+    <div data-scene={c.sceneId} className="group w-[180px] shrink-0 snap-start overflow-hidden rounded-xl border border-line bg-panel-2/40">
       <div className="relative aspect-[9/16] w-full bg-[#0a0c11]">
         {c.url && !working ? (
-          <video src={c.url} poster={c.imageUrl} className="absolute inset-0 size-full object-cover" controls loop />
+          <video src={c.url} poster={c.imageUrl} className="absolute inset-0 size-full object-cover" controls />
         ) : c.imageUrl ? (
           <img src={c.imageUrl} className={cx('absolute inset-0 size-full object-cover', !working && 'opacity-60')} alt="" />
         ) : (
@@ -309,11 +335,14 @@ function ClipCard({
           </span>
           <span className="whitespace-nowrap rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white/80">{c.durationS} s</span>
           <span className="ml-auto">
-            {c.status === 'done' && <Tag tone="ok">Listo</Tag>}
+            {c.status === 'done' && (c.speechProblem ? <span className="pointer-events-auto" title={c.speechProblem}><Tag tone="warn">Posible corte</Tag></span> : <Tag tone="ok">Listo</Tag>)}
             {c.status === 'error' && <Tag tone="bad">Error</Tag>}
           </span>
           {!draft && <EyeButton onClick={onView} inline />}
         </div>
+        {c.speechProblem && !working && (
+          <p className="pointer-events-none absolute inset-x-2 bottom-12 rounded-lg bg-black/75 px-2.5 py-1.5 text-[11px] leading-snug text-warn">{c.speechProblem}</p>
+        )}
         {!draft && (
           // Actions over the frame on hover, in a column on the right: clear of the tags and the video controls.
           <div className="absolute right-2 top-1/2 flex -translate-y-1/2 flex-col gap-1.5 opacity-0 transition-opacity group-hover:opacity-100">

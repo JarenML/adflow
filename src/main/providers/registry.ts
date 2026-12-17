@@ -196,6 +196,7 @@ export const SECRET_LABELS: Record<string, string> = {
   heygen: 'HeyGen API key',
   openai: 'OpenAI API key',
   higgsfield: 'Higgsfield API key',
+  groq: 'Groq API key',
 };
 
 /** Rough spend for an action, shown before the person confirms it. */
