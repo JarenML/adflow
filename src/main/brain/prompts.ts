@@ -64,7 +64,8 @@ const SCENE_FORMAT = `Formato de escenas.json (el mismo de los episodios anterio
       "texto_pantalla": ["…"],
       "descripcion": "qué se ve, en español",
       "prompt_imagen": "solo tipos real_*: la escena en inglés (el estilo y los personajes van en sus bloques)",
-      "transicion_salida": "cómo nace el corte de un elemento en pantalla",
+      "rellenos": [{ "donde": "globo, nube, pantalla u hoja vacía de la imagen y dónde está", "que": "con qué se llena (texto corto, «?», ícono, mini ilustración, interfaz)", "palabra": "palabra de la locución en que entra" }],
+      "transicion_salida": "qué objeto une esta escena con la siguiente y cómo (nunca un fundido cruzado entre dos imágenes)",
       "motor": "Firefly Veo 3.1 Fast 4 s | Remotion: imagen con push-in | Remotion 2D",
       "motivo": "por qué ese motor"
     }
@@ -419,7 +420,9 @@ ${
 ${musicBlock(music)}
 - Escenas 2D: créalas en src/scenes/ reutilizando las piezas de ui.tsx, flat.tsx y los ejemplos.
 - Imágenes: staticFile('escenas/…'); clips: staticFile('clips/…'). Una escena real sin clip usa la
-  imagen con Still (acercamiento y paneo).
+  imagen con Still (acercamiento y paneo). Las imágenes no traen texto: cada globo, nube de pensamiento,
+  pantalla u hoja vacía se llena con los "rellenos" de su escena (pieza 2D dentro del mismo contenedor
+  que la imagen, en la palabra que la nombra). En el video final no queda ninguno en blanco.
 
 Puedes revisar tu trabajo con \`npx remotion still src/index.ts <composición> out/check.png --frame=N\`
 y \`npx tsc --noEmit\`. No ejecutes npm install ni el render completo: AdFlow lo hace después.
