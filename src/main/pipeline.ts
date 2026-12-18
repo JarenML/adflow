@@ -65,6 +65,10 @@ import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
 import { plainText, synthesize } from './providers/voices';
+
+/** «a i» spelled for a Spanish voice reads as the Spanish letters: the voice gets «ei ai», the English «AI».
+ * Only the audio changes; subtitles and stale checks keep the playbook's text. */
+export const spoken = (text: string) => text.replace(/\b(punto) a i\b/gi, '$1 ei ai');
 import { has25d, INSTALL_25D, make25dClips } from './depth25d';
 import { CLIPS_25D_DIR, plan25d, SCRIPT_STYLES, STYLE_NEEDS, styleLabel, type VisualStyle } from '@shared/visualStyles';
 
@@ -2301,7 +2305,7 @@ export class Pipeline {
         dir: e.dir,
         outDir: path.join(e.dir, 'voces', '.heygen'),
         voiceId: e.voice!.voiceId,
-        lines: lines.map((l) => ({ id: l.id, text: l.text })),
+        lines: lines.map((l) => ({ id: l.id, text: spoken(l.text) })),
         creditLimit: limit,
         signal,
         onEvent: (b) => this.activity(id, 'voice', b.kind, b.text),
@@ -2383,7 +2387,7 @@ export class Pipeline {
           // A new take replaces the old one in either format.
           for (const ext of ['wav', 'mp3']) fs.rmSync(path.join(e.dir, 'voces', `${l.id}.${ext}`), { force: true });
           if (paid) spent += lineCredits(l.text);
-          const res = await synthesize(e.voice!.provider, e.voice!.voiceId, l.text, path.join(e.dir, 'voces', `${l.id}.wav`), keys());
+          const res = await synthesize(e.voice!.provider, e.voice!.voiceId, spoken(l.text), path.join(e.dir, 'voces', `${l.id}.wav`), keys());
           if (res.ok) this.recordTake(id, l.id, l.text);
           else this.activity(id, 'voice', 'error', `${l.id}: ${res.error}`);
         }),
