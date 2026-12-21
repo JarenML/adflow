@@ -34,7 +34,8 @@ import { Button, Card, cx, Tag, Tooltip } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { FormatSwitch } from '../components/FormatSwitch';
 import { StyleChooser } from '../components/StyleChooser';
-import { stylesFor } from '@shared/visualStyles';
+import { EPISODE_STYLES, stylesFor } from '@shared/visualStyles';
+import { DEFAULT_FORMAT } from '@shared/playbookConfig';
 
 /** Height of the player: as tall as the window allows, so the left column stays fully in view. */
 const PLAYER_H = 'clamp(240px, calc(100vh - 450px), 620px)';
@@ -56,7 +57,7 @@ function InfoTip({ children, label }: { children: ReactNode; label: string }) {
 /** «Estilo visual» in Render final: changeable before and after a render (then «Renderizar con los cambios» brings it in). */
 function StyleCard({ episode, rendered }: { episode: EpisodeState; rendered: boolean }) {
   // After Preparación only the montage styles change; a format without images, or a style that wrote the script, keeps its look.
-  const offer = stylesFor({ skipSteps: episode.steps.images.skipped ? ['images'] : [] }, { locked: true, current: episode.visualStyle });
+  const offer = stylesFor({ skipSteps: episode.steps.images.skipped ? ['images'] : [], ...((episode.format ?? DEFAULT_FORMAT) === DEFAULT_FORMAT && { only: EPISODE_STYLES }) }, { locked: true, current: episode.visualStyle });
   if (offer.length < 2) return null;
   return (
     <Card className="p-5">

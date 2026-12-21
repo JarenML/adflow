@@ -14,26 +14,43 @@ export const VISUAL_STYLES = [
   { id: 'caricatura', label: 'Caricatura 3D', short: 'Mundo de juguete 3D, con Robly.', description: 'Imágenes de juguete 3D en corte transversal: se ve «por dentro» dónde se atasca el negocio y Robly 3D lo arregla. Título grande y palabras clave en color.' },
   { id: 'ilustrado', label: 'Ilustrado', short: 'Cuento pintado con una protagonista.', description: 'Ilustración pintada de cuento con una protagonista fija que se anima en cada escena: la cámara salta de escala (de la multitud a una persona, del celular a su interior), el dato vive dentro de la escena, la palabra clave va en una caja de selección y cierra con «Envíaselo a…».' },
   { id: 'minimal', label: 'Minimalista', short: 'Un punto de luz y líneas sobre negro.', description: 'Fondo negro, un punto blanco que se mueve y líneas finas: la idea explicada con lo mínimo. Incluye la gráfica que se dibuja sola con tus números.' },
-  { id: 'palitos', label: 'Palitos', short: 'Caricatura de monitos de palitos.', description: 'Monitos de palitos con cuerpo de color, trazo negro grueso y caras que cuentan la historia: esperan, lloran, se sorprenden y celebran.' },
+  { id: 'palitos', label: 'Palitos', short: 'Monitos que actúan y comparan.', description: 'Personas de caricatura con forma humana (extremidades gruesas color piel, polera de color y zapatos) que actúan con todo el cuerpo: se agarran la cabeza, piensan, señalan y celebran, con objetos que cambian, flechas a mano y título con la palabra clave en rojo. También cavan, caminan o martillan, y comparan dos caminos en pantalla dividida con contadores y un final que paga la historia.' },
   { id: 'desarme', label: 'Desarme 3D', short: 'El objeto se abre en capas.', description: 'Un objeto en 3D (un producto o el «por dentro» de un servicio) se abre en capas en diagonal y cada capa dice qué es.' },
   { id: 'mapa', label: 'Mapa 3D', short: 'Ruta real sobre la ciudad en 3D.', description: 'La ciudad real en 3D (edificios de OpenStreetMap) y una ruta de luz entre dos lugares reales: para cómo llegar, zona de reparto o cobertura.' },
   { id: 'realista', label: '3D realista', short: 'Explicativo en CGI, por dentro.', description: 'Imágenes de animación 3D realista (corte, macro, luz de estudio) que se mueven con clips de IA, con rótulos finos que nombran cada parte.' },
   { id: 'mascota', label: 'Mascota', short: 'Robly chibi presenta, con neón.', description: 'Robly en versión chibi presenta sobre un escritorio oscuro: cambia de pose en cada frase, títulos en dos niveles con un color por idea, etiquetas neón, celular con chat y tarjetas de producto.' },
-  { id: 'ranking', label: 'Ranking', short: 'Top 3, de la 3 a la 1.', description: 'Una cuenta regresiva de tres, de la tercera a la primera: tres cajas misterio que se destapan, un color por puesto, «guárdate esto, que viene la mejor» y una pregunta para los comentarios. Ordena también el guion.' },
+  { id: 'pixel', label: 'Pixel', short: 'Videojuego de 8 bits.', description: 'Pixel art de videojuego retro: un personaje que camina y salta, monedas que suman, barra de puntos y vidas, cajas de diálogo y pantallas de «NIVEL 2».' },
+  { id: 'pizarra', label: 'Pizarra', short: 'La clase escrita con tiza.', description: 'Pizarra verde con todo dibujado y escrito a tiza: el título de la clase, flechas y círculos que se trazan solos y el borrador que limpia entre escenas.' },
+  { id: 'comic', label: 'Cómic', short: 'Viñetas, globos y ¡PUM!', description: 'Cómic pop: imágenes con tinta negra, colores planos y trama de puntos, en viñetas que entran de golpe, con globos de diálogo, cartelas del narrador y onomatopeyas.' },
+  { id: 'afiche', label: 'Afiche', short: 'Ilustración plana y títulos enormes.', description: 'Ilustración plana de afiche con cuatro colores, formas grandes y grano de imprenta: títulos enormes en bloques de color, el dato en un círculo y cortes con un bloque de color que barre la pantalla.' },
+  { id: 'caricatura2d', label: 'Caricatura 2D', short: 'Sketch de comedia en dibujo animado.', description: 'Dibujo animado plano con personajes de cara blanca y ojos grandes sobre fondos detallados: un sketch corto con dos personajes que dialogan en globos, se mueven con clips de IA y un remate con la cara de susto, temblor y estallido.' },
+  { id: 'tinta', label: 'Tinta', short: 'Línea a tinta, del día a la noche.', description: 'Dibujo a tinta fina sobre papel cálido: la calle del negocio de frente, figuras sin cara que caminan de verdad y el paso de la tarde a la noche, con la tinta que se invierte, las ventanas que se encienden y los locales que cierran.' },
+  { id: 'terminal', label: 'Terminal', short: 'Letras verdes de consola.', description: 'Todo hecho de caracteres verdes sobre negro, como una consola: comandos que se escriben con cursor, figuras armadas con letras que se descifran, un registro de lo que pasa y barras de progreso que se llenan.' },
+  { id: 'plano', label: 'Plano', short: 'Plano técnico azul con cotas.', description: 'Un plano técnico azul: líneas blancas que se trazan solas sobre la cuadrícula, cotas con flechas, flujos que conectan las piezas, notas numeradas y el rótulo del plano en la esquina.' },
+  { id: 'silueta', label: 'Silueta', short: 'Siluetas negras al atardecer.', description: 'Figuras negras recortadas contra un atardecer, como sombras chinescas: sin caras, todo se cuenta con la pose y la luz; el sol que baja, ventanas que se encienden, aves que cruzan y frases claras sobre el cielo.' },
+  { id: 'recortes', label: 'Recortes', short: 'Papel recortado en stop-motion.', description: 'Piezas de papel recortado con borde blanco y sombra sobre un papel tapiz, que se mueven a saltos como stop-motion: un muñeco de papel con chinches, objetos que entran y un título con cada letra en un color.' },
+  { id: 'manguera', label: 'Manguera', short: 'Dibujo animado de los años 30.', description: 'Película en blanco y negro con grano, rayas y parpadeo: Robly en versión años 30, con brazos de manguera y guantes, baila al compás junto a objetos que también bailan, con carteles de cine mudo y cierre en iris.' },
+  { id: 'lowpoly', label: 'Low poly', short: 'Mundo 3D de juego de los 90.', description: 'Un mundo 3D de polígonos planos a media resolución, como un juego de los 90: Robly en bloques recorre colinas, árboles y el local, con monedas que giran como logros y un título cromado de época.' },
 ] as const;
 export type VisualStyle = (typeof VISUAL_STYLES)[number]['id'];
 export const DEFAULT_STYLE: VisualStyle = 'normal';
 /** Styles that change the script and the images, not only the montage: chosen before Preparación is approved. */
-export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'ranking'];
+export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly'];
+
+/** The styles approved for the playbook's own Episodio for now (owner's call, Dec 2026); the rest only for the video formats. */
+export const EPISODE_STYLES: readonly VisualStyle[] = ['normal', 'cine'];
+/** What a format's styles depend on: the steps it skips, its own template and, if set, the only styles it allows. */
+export interface StyleShape { skipSteps?: readonly string[]; template?: string; only?: readonly VisualStyle[] }
 
 /**
  * Whether a style can be used by a format with that shape. A format with its own template (Presentador)
- * keeps its look; the drawn styles (Isométrico, Minimalista, Palitos, Desarme 3D, Mapa 3D, Mascota) need no images,
- * Cinemático is a look over any montage, and Caricatura 3D, Ilustrado and 3D realista bring their own
+ * keeps its look; the drawn styles (Isométrico, Minimalista, Palitos, Desarme 3D, Mapa 3D, Mascota, Pixel, Pizarra, Tinta, Terminal, Plano, Silueta, Recortes, Manguera, Low poly) need no images,
+ * Cinemático is a look over any montage, and Caricatura 3D, Ilustrado, 3D realista, Cómic, Afiche and Caricatura 2D bring their own
  * images (the playbook's needsSteps); only 2.5D and 3D work on the format's images.
  */
-export function styleAvailable(style: VisualStyle, shape: { skipSteps?: readonly string[]; template?: string }): boolean {
+export function styleAvailable(style: VisualStyle, shape: StyleShape): boolean {
   if (style === 'normal') return true;
+  if (shape.only && !shape.only.includes(style)) return false;
   if (shape.template) return false;
   return (style !== '25d' && style !== '3d') || !shape.skipSteps?.includes('images');
 }
@@ -41,14 +58,15 @@ export function styleAvailable(style: VisualStyle, shape: { skipSteps?: readonly
  * The styles to offer for a format with that shape. Once Preparación is approved (`locked`) only the
  * montage styles can still change, and none if the episode already uses one that changed its script.
  */
-export function stylesFor(shape: { skipSteps?: readonly string[]; template?: string }, opts: { locked?: boolean; current?: VisualStyle } = {}): VisualStyle[] {
+export function stylesFor(shape: StyleShape, opts: { locked?: boolean; current?: VisualStyle } = {}): VisualStyle[] {
   const ok = VISUAL_STYLES.map((s) => s.id).filter((id) => styleAvailable(id, shape));
   if (!opts.locked) return ok;
   if (opts.current && SCRIPT_STYLES.includes(opts.current)) return [];
   return ok.filter((id) => !SCRIPT_STYLES.includes(id));
 }
 /** Why a style is missing for a format with that shape (the «i» table of the style picker). */
-export function styleMissingWhy(shape: { skipSteps?: readonly string[]; template?: string }): string {
+export function styleMissingWhy(shape: StyleShape): string {
+  if (shape.only) return `Por ahora solo ${shape.only.map(styleLabel).join(' y ')}: los demás estilos son para los tipos de video.`;
   return shape.template ? 'Usa la plantilla del presentador: su propio look.' : 'Sin imágenes generadas: 2.5D y 3D trabajan sobre ellas.';
 }
 /** «Normal, 2.5D, 3D y Cinemático»: the styles that can still change after Preparación (the rest change the script). */

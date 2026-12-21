@@ -18,9 +18,12 @@ import { Button, cx, inputCls, Modal } from './ui';
 import { StyleChooser, StyleMatrix } from './StyleChooser';
 import { PreviewPicker } from './PreviewPicker';
 import informativoPreview from '../assets/formats/informativo.mp4';
+import rankingPreview from '../assets/formats/ranking.mp4';
+import presentadorPreview from '../assets/formats/presentador.mp4';
+import retoPreview from '../assets/formats/reto.mp4';
 
 // ponytail: samples bundled by format id; move them into the playbook if another brand ever uses AdFlow.
-const FORMAT_PREVIEW: Record<string, string> = { informativo: informativoPreview };
+const FORMAT_PREVIEW: Record<string, string> = { presentador: presentadorPreview, reto: retoPreview, informativo: informativoPreview, ranking: rankingPreview };
 /** The first sentence of a description, as a format card's short line when the playbook has no tagline. */
 const firstSentence = (t?: string) => t?.split(/(?<=[.:])\s/)[0];
 import { styleMissingWhy, stylesFor, type VisualStyle } from '@shared/visualStyles';
@@ -211,7 +214,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
               min={170}
               value={format}
               onChange={pickFormat}
-              items={videoFormats.map((f) => ({ id: f.id, label: f.label, text: f.tagline ?? firstSentence(f.description), detail: f.description, video: FORMAT_PREVIEW[f.id] }))}
+              items={videoFormats.map((f) => ({ id: f.id, label: f.label, text: f.tagline ?? firstSentence(f.description), detail: [f.description, ...f.options.map((o) => `${o.label}: ${o.choices.map((c) => c.label).join(', ')}.`)].join(' '), video: FORMAT_PREVIEW[f.id] }))}
             />
             {current?.options.map((o) => (
               <div key={o.id} className="flex flex-wrap items-center gap-2">
