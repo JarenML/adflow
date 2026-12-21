@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BriefcaseBusiness, Gauge, Library, Settings as SettingsIcon, WandSparkles } from 'lucide-react';
+import { Activity, BriefcaseBusiness, Gauge, Library, Settings as SettingsIcon, WandSparkles } from 'lucide-react';
 import type { AppInfo } from '@shared/api';
 import type { Settings, StepId } from '@shared/types';
 import { api, useQueue, useTeamIdentity } from './lib/api';
@@ -11,8 +11,9 @@ import { LibraryView } from './views/Library';
 import { EpisodeView } from './views/EpisodeView';
 import { SettingsView } from './views/SettingsView';
 import { UsageView } from './views/UsageView';
+import { MonitorView, unseenErrors, useMonitor } from './views/MonitorView';
 
-type Route = { view: 'create'; pick?: string } | { view: 'jobs' } | { view: 'library' } | { view: 'settings' } | { view: 'usage' } | { view: 'episode'; id: string; step?: StepId };
+type Route = { view: 'create'; pick?: string } | { view: 'jobs' } | { view: 'library' } | { view: 'settings' } | { view: 'usage' } | { view: 'monitor' } | { view: 'episode'; id: string; step?: StepId };
 
 /** The initial route can come from the URL hash (used by screenshot checks): episode:<id>[@step]. */
 function initialRoute(): Route {
@@ -22,7 +23,7 @@ function initialRoute(): Route {
     return { view: 'episode', id, step: step as StepId | undefined };
   }
   if (h.startsWith('create:')) return { view: 'create', pick: h.slice(7) };
-  if (h === 'jobs' || h === 'library' || h === 'settings' || h === 'usage') return { view: h };
+  if (h === 'jobs' || h === 'library' || h === 'settings' || h === 'usage' || h === 'monitor') return { view: h };
   if (h.startsWith('settings:')) return { view: 'settings' }; // the tab is read by SettingsView
 
   return { view: 'create' };
@@ -38,6 +39,8 @@ export default function App() {
   }, []);
   const [settings, setSettings] = useState<Settings>();
   const q = useQueue();
+  const monitorEntries = useMonitor();
+  const errors = route.view === 'monitor' ? 0 : unseenErrors(monitorEntries);
   const team = useTeamIdentity();
   const running = q ? Object.values(q.lanes).reduce((a, l) => a + l.running, 0) : 0;
   useEffect(() => {
@@ -55,6 +58,7 @@ export default function App() {
     { id: 'jobs', label: 'Jobs', icon: BriefcaseBusiness },
     { id: 'library', label: 'Biblioteca', icon: Library },
     { id: 'usage', label: 'Uso', icon: Gauge },
+    { id: 'monitor', label: 'Monitoreo', icon: Activity },
     { id: 'settings', label: 'Ajustes', icon: SettingsIcon },
   ] as const;
   const active = route.view === 'episode' ? 'jobs' : route.view;
@@ -87,6 +91,11 @@ export default function App() {
             >
               <n.icon className="size-4" />
               {n.label}
+              {n.id === 'monitor' && errors > 0 && (
+                <span className="ml-auto rounded-full bg-bad/15 px-1.5 text-[11px] font-semibold text-bad" title={`${errors} error${errors > 1 ? 'es' : ''} nuevo${errors > 1 ? 's' : ''}`}>
+                  {errors > 99 ? '99+' : errors}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -112,13 +121,14 @@ export default function App() {
         {route.view === 'episode' ? (
           <EpisodeView key={`${route.id}@${route.step ?? ''}`} id={route.id} initialStep={route.step} onBack={() => setRoute({ view: 'jobs' })} />
         ) : (
-          <div className={route.view === 'library' || route.view === 'jobs' || route.view === 'usage' ? 'flex h-full flex-col overflow-hidden' : 'h-full overflow-y-auto'}>
+          <div className={route.view === 'library' || route.view === 'jobs' || route.view === 'usage' || route.view === 'monitor' ? 'flex h-full flex-col overflow-hidden' : 'h-full overflow-y-auto'}>
             <div className="drag h-10 shrink-0" />
             {route.view === 'create' && <CreateView key={route.pick ?? ''} initialPick={route.pick} onOpen={open} onLibrary={() => setRoute({ view: 'library' })} onSettings={() => setRoute({ view: 'settings' })} />}
             {route.view === 'jobs' && <Dashboard onOpen={(id) => open(id)} onCreate={() => setRoute({ view: 'create' })} />}
             {route.view === 'library' && <LibraryView onOpen={(id) => open(id)} onCreate={(pick) => setRoute({ view: 'create', pick })} />}
             {route.view === 'settings' && <SettingsView />}
             {route.view === 'usage' && <UsageView />}
+            {route.view === 'monitor' && <MonitorView entries={monitorEntries} onOpen={open} />}
           </div>
         )}
       </main>

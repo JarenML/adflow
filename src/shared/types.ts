@@ -149,6 +149,8 @@ export interface EpisodeState {
   format?: string;
   /** The format's options this episode chose (who appears, the visual style…), by option id. */
   formatOptions?: Record<string, string>;
+  /** How the real images move (Normal, 2.5D…). Unset: Normal. Chosen in Preparación; used by the script and the render. */
+  visualStyle?: import('./visualStyles').VisualStyle;
   /** Which episode source it came from and its stable id there. */
   source?: { id: string; episodeId: string };
   publication?: Publication;
@@ -199,6 +201,8 @@ export interface EpisodeState {
   feed45?: boolean;
   costs: CostEntry[];
   versions: Partial<Record<StepId, number>>;
+  /** Modo automático: queued, running, done (waiting for your approval in Entrega) or stopped on an error. */
+  auto?: import('./auto').AutoState;
 }
 
 /** An episode as an episode source describes it (files of the playbook, the team admin…). */
@@ -489,7 +493,10 @@ export type PipelineAction =
   /** «Sí, aplicar» / «No» on the last change Claude proposed in the chat. */
   | { step: StepId; type: 'confirmChange'; accept: boolean }
   /** Stops the question being answered. */
-  | { step: StepId; type: 'cancelAsk' };
+  | { step: StepId; type: 'cancelAsk' }
+  /** Modo automático: puts the episode in the queue, or takes it out (stopping it if it is running). */
+  | { step: StepId; type: 'autoQueue'; coverStyle?: import('./covers').CoverStyle }
+  | { step: StepId; type: 'autoStop' };
 
 /** The last final render of an episode (.adflow/render.json). */
 export interface RenderReport {

@@ -157,3 +157,39 @@ export function coverItems(candidates: CoverCandidate[], state: CoverState | und
 export function coversPending(items: CoverItem[]): CoverItem[] {
   return items.filter((i) => i.complete && i.status !== 'sent');
 }
+
+/**
+ * Pure: the miniaturas to send in one go: every one still pending, with `preferred` last so it ends up as the
+ * panel's cover (the panel makes the last one sent the current one). `preferred` goes even when it is not
+ * pending, if it is not the panel's cover yet.
+ */
+export function coversToSend(items: CoverItem[], preferred?: CoverVariant): CoverItem[] {
+  const complete = items.filter((i) => i.complete);
+  const pick = complete.find((i) => i.variant === preferred) ?? complete.find((i) => i.current && i.status === 'sent') ?? coversPending(items)[0];
+  const others = coversPending(items).filter((i) => i !== pick);
+  const pickGoes = pick && (others.length > 0 || pick.status !== 'sent' || !pick.current);
+  return [...others, ...(pickGoes ? [pick] : [])];
+}
+
+/** Pure: the panel has the cover as it is now: one miniatura is its cover and was not made again since. */
+export const coverInPanel = (items: CoverItem[]) => items.some((i) => i.complete && i.current && i.status === 'sent');
+
+/**
+ * Pure: miniaturas the panel already has though AdFlow has no record (sent from another computer, or the record
+ * was lost), recognised by the size of both formats. `isCurrent`: that version is the panel's cover. Only adds:
+ * a miniatura already recorded is left as it is.
+ */
+export function coversInRemote(items: CoverItem[], sizes: Record<string, Partial<Record<VideoFormat, number>>>, remote: RemoteCover[]): { variant: CoverVariant; version: number; isCurrent: boolean }[] {
+  const out: { variant: CoverVariant; version: number; isCurrent: boolean }[] = [];
+  const versions = [...new Set(remote.map((r) => r.version))].sort((a, b) => b - a);
+  for (const item of items) {
+    if (!item.complete) continue;
+    const mine = sizes[item.variant] ?? {};
+    // A version is one upload: it belongs to one miniatura only.
+    const version = versions.find((v) => !out.some((o) => o.version === v) && COVER_FORMATS.every((f) => remote.some((r) => r.version === v && r.format === f && r.size === mine[f])));
+    if (version === undefined) continue;
+    const isCurrent = remote.some((r) => r.version === version && r.isCurrent);
+    if (item.status !== 'sent' || (isCurrent && !item.current)) out.push({ variant: item.variant, version, isCurrent });
+  }
+  return out;
+}

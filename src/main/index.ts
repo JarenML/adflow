@@ -8,7 +8,10 @@ import type { AdflowApi, NewEpisodeInput } from '@shared/api';
 import { checkScript, formatList } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
-import { COVER_FORMATS, type CoverVariant } from '@shared/covers';
+import { COVER_FORMATS, coversToSend, type CoverVariant } from '@shared/covers';
+import { uploadedAs } from '@shared/finalVideo';
+import { clearMonitor, errorDetail, monitor, monitorFile, onMonitor, readMonitor } from './monitor';
+import type { MonitorEntry } from '@shared/monitor';
 import { episodeConfig, loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
 import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
@@ -71,6 +74,8 @@ function serveFile(file: string, range: string | null): Response {
 
 let win: BrowserWindow | null = null;
 let pipeline: Pipeline;
+/** Modo automático's upload to the panel (set by registerIpc, where the uploads live). */
+let autoUpload: (id: string, variant: CoverVariant) => Promise<void> = async () => {};
 
 const broadcast = (channel: string, payload: unknown) => {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send(`adflow:event:${channel}`, payload);
@@ -127,8 +132,35 @@ function createWindow() {
   }
 }
 
+/** The episode an IPC call is about (its first argument is the id), for the log. */
+function episodeOf(args: unknown[]): { episodeId?: string; episodeTitle?: string } {
+  if (typeof args[0] !== 'string') return {};
+  try {
+    return { episodeId: args[0], episodeTitle: pipeline.get(args[0]).title };
+  } catch {
+    return {};
+  }
+}
+
+/** Calls that only read: their failures are logged as warnings (the screen shows them already). */
+const READS = /^(episode|episodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|playbookStatus|monitor\w*)$/;
+
 function handle<K extends keyof AdflowApi>(name: K, fn: (...args: any[]) => unknown) {
-  ipcMain.handle(`adflow:${name}`, (_e, ...args) => fn(...args));
+  ipcMain.handle(`adflow:${name}`, async (_e, ...args) => {
+    try {
+      return await fn(...args);
+    } catch (err) {
+      // Every failed call lands in Monitoreo with what was asked, then the screen gets the error as before.
+      monitor({
+        level: READS.test(name) ? 'warn' : 'error',
+        area: 'ipc',
+        message: `${name}: ${String((err as Error)?.message ?? err)}`,
+        ...episodeOf(args),
+        detail: `Argumentos: ${JSON.stringify(args).slice(0, 600)}\n${errorDetail(err)}`,
+      });
+      throw err;
+    }
+  });
 }
 
 function registerIpc() {
@@ -187,7 +219,27 @@ function registerIpc() {
       return { team: true, storage: false, videos: [], error: String((err as Error).message ?? err) };
     }
   });
-  handle('uploadFinalVideo', async (id: string) => {
+  handle('uploadFinalVideo', (id: string) => uploadVideo(id));
+  autoUpload = (id, variant) => sendAll(id, variant);
+  // «Enviar todo al panel»: what is missing of the video, the texts and the miniaturas, in one go (never delivered).
+  handle('sendAll', (id: string, preferred?: CoverVariant) => sendAll(id, preferred));
+  async function sendAll(id: string, preferred?: CoverVariant) {
+    const remote = teamEpisode(id);
+    if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay panel al que enviar.');
+    const video = pipeline.finalVideo(id);
+    const feed = pipeline.feedVideo(id);
+    const { videos } = await listFinalVideos(remote);
+    if (!video || !feed || !uploadedAs(video, videos) || !uploadedAs(feed, videos)) await uploadVideo(id);
+    if (pipeline.adCopy(id)) {
+      await pipeline.act(id, { step: 'publish', type: 'sendCaption' });
+      const c = pipeline.get(id).caption;
+      if (c?.error) throw new Error(`Los textos no llegaron al panel: ${c.error}`);
+    }
+    pipeline.reconcileCovers(id, (await listCovers(remote)).covers);
+    for (const i of coversToSend(pipeline.coverItems(id), preferred ?? pipeline.get(id).covers?.current)) await uploadCover(id, i.variant);
+    monitor({ level: 'info', area: 'panel', step: 'publish', message: 'Enviar todo al panel: completo.', ...episodeOf([id]) });
+  }
+  async function uploadVideo(id: string) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir el video final.');
     const video = pipeline.finalVideo(id);
@@ -206,8 +258,9 @@ function registerIpc() {
       }
     });
     // The video is in the bucket; the episode is Terminado only once it is marked delivered.
+    monitor({ level: 'info', area: 'panel', step: 'publish', message: `Video final subido (v${videos[0]?.version ?? '?'}, 9:16 y 4:5).`, ...episodeOf([id]) });
     return videos;
-  });
+  }
   // «Marcar como entregado»: the panel checks video, texts and covers and makes it Terminado.
   handle('deliver', async (id: string) => {
     const remote = teamEpisode(id);
@@ -221,13 +274,19 @@ function registerIpc() {
     if (!remote) return { ...base, team: false, storage: false, remote: [] };
     try {
       const r = await listCovers(remote);
+      // What the panel already has counts as sent, even if it went from another computer.
+      if (r.supported) {
+        pipeline.reconcileCovers(id, r.covers);
+        base.items = pipeline.coverItems(id);
+      }
       return { ...base, team: true, storage: r.storage, remote: r.covers, ...(r.supported ? {} : { error: 'El panel de administración aún no recibe miniaturas: actualízalo.' }) };
     } catch (err) {
       return { ...base, team: true, storage: false, remote: [], error: String((err as Error).message ?? err) };
     }
   });
   // One miniatura, both formats, as a new cover version: the panel makes it the current one.
-  handle('uploadCovers', async (id: string, variant: CoverVariant) => {
+  handle('uploadCovers', (id: string, variant: CoverVariant) => uploadCover(id, variant));
+  async function uploadCover(id: string, variant: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
     const item = pipeline.coverItems(id).find((i) => i.variant === variant);
@@ -236,8 +295,9 @@ function registerIpc() {
     const dir = pipeline.get(id).dir;
     const covers = await uploadCovers(remote, COVER_FORMATS.map((format) => ({ path: path.join(dir, item.files[format]!.file), format })));
     pipeline.markCoversUploaded(id, variant, covers[0]?.version ?? 0, item.hash);
+    monitor({ level: 'info', area: 'panel', step: 'publish', message: `Miniatura ${variant} subida (p${covers[0]?.version ?? '?'}).`, ...episodeOf([id]) });
     return covers;
-  });
+  }
   handle('renderReport', (id: string) => pipeline.renderReport(id));
   handle('library', () => pipeline.library());
   // «Nuevo episodio»: only Producción de redes has a panel where episodes are registered.
@@ -246,7 +306,12 @@ function registerIpc() {
   };
   handle('newEpisodeBusinessTypes', () => (needTeam(), teamBusinessTypes()));
   handle('suggestNewEpisode', (businessType: string, idea: string, format?: string) => (needTeam(), suggestTeamEpisode(businessType, idea, format)));
-  handle('createSourceEpisode', (input: NewEpisodeInput) => (needTeam(), createTeamEpisode(input)));
+  handle('createSourceEpisode', async ({ visualStyle, ...input }: NewEpisodeInput) => {
+    needTeam();
+    const id = await createTeamEpisode(input);
+    if (visualStyle && visualStyle !== 'normal') pipeline.rememberStyle(id, visualStyle);
+    return id;
+  });
   handle('sourceBrief', (id: string) => pipeline.sourceBrief(id));
   handle('episodes', () => pipeline.list());
   handle('episode', (id: string) => pipeline.get(id));
@@ -254,8 +319,16 @@ function registerIpc() {
   handle('patchEpisode', (id: string, patch) => pipeline.patch(id, patch));
   handle('act', (id: string, action) => {
     // Long actions run in the background; progress arrives as events.
-    pipeline.act(id, action).catch((err) => broadcast('activity', { episodeId: id, step: action.step, at: new Date().toISOString(), kind: 'error', text: String(err?.message ?? err) }));
+    pipeline.act(id, action).catch((err) => {
+      monitor({ level: 'error', area: 'paso', step: action.step, message: `${action.type}: ${String(err?.message ?? err)}`, ...episodeOf([id]), detail: `Acción: ${JSON.stringify(action).slice(0, 600)}\n${errorDetail(err)}` });
+      broadcast('activity', { episodeId: id, step: action.step, at: new Date().toISOString(), kind: 'error', text: String(err?.message ?? err) });
+    });
   });
+  handle('monitorEntries', () => readMonitor());
+  handle('monitorClear', () => clearMonitor());
+  handle('monitorFile', () => monitorFile());
+  // Errors of the window (React, a promise nobody caught), sent by the renderer.
+  handle('monitorLog', (e: Pick<MonitorEntry, 'level' | 'message' | 'detail'>) => monitor({ level: e.level, area: 'ventana', message: String(e.message).slice(0, 2000), detail: e.detail?.slice(0, 6000) }));
   handle('activity', (id: string) => pipeline.recentActivity(id));
   handle('queue', () => pipeline.queue.snapshot());
   handle('script', (id: string) => {
@@ -400,6 +473,8 @@ if (process.env.ADFLOW_DATA_DIR) app.setPath('userData', process.env.ADFLOW_DATA
 
 void app.whenReady().then(() => {
   initStore(app.getPath('userData'));
+  onMonitor((e) => broadcast('monitor', e));
+  monitor({ level: 'info', area: 'proceso', message: `AdFlow ${app.getVersion()} iniciado.` });
   initClaudeLimits(app.getPath('userData'), (u) => broadcast('claudeUsage', u));
   watchClaudeAccount();
 
@@ -420,6 +495,7 @@ void app.whenReady().then(() => {
       const r = await dialog.showOpenDialog(win!, { title, properties: ['openFile'], filters: [{ name: 'Video', extensions }] });
       return r.canceled ? null : r.filePaths[0];
     },
+    autoUpload: (id, variant) => autoUpload(id, variant),
   });
   registerIpc();
   createWindow();
@@ -429,3 +505,7 @@ void app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+
+// Whatever nobody caught in the main process goes to Monitoreo instead of being lost.
+process.on('uncaughtException', (err) => monitor({ level: 'error', area: 'proceso', message: `Error no controlado: ${err.message}`, detail: errorDetail(err) }));
+process.on('unhandledRejection', (err) => monitor({ level: 'error', area: 'proceso', message: `Promesa sin controlar: ${String((err as Error)?.message ?? err)}`, detail: errorDetail(err) }));

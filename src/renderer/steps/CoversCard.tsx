@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { CheckCircle2, ImageIcon, LayoutTemplate, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
-import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coversPending, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
+import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coverInPanel, coversPending, coversToSend, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
 import { MINIMAL_VARIANT_LABEL, MINIMAL_VARIANTS } from '@shared/minimalCover';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, inputCls, Tooltip } from '../components/ui';
@@ -157,7 +157,8 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
   // The miniatura to send: the one picked, or the first still to send, or the panel's.
   const complete = items.filter((i) => i.complete);
   const selected = complete.find((i) => i.variant === picked) ?? pending[0] ?? complete.find((i) => i.current) ?? complete[0];
-  const done = Boolean(state?.current) && pending.length === 0;
+  // Done once the panel's cover is a miniatura as it is now (the others need not go).
+  const done = coverInPanel(items);
   // The work in progress belongs to the style it was started with.
   const busyHere = working && (state?.style ?? 'ilustrada') === style;
 
@@ -168,12 +169,14 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
     void api.act(episode.id, { step: 'publish', type: 'coversFeedback', message: message.trim(), format: target === 'both' ? undefined : target, style });
     setMessage('');
   };
+  // One click sends every pending miniatura together; the selected one goes last, so it ends up as the panel's cover.
+  const queue = coversToSend(items, selected?.variant);
   const upload = async () => {
-    if (!selected) return;
+    if (!queue.length) return;
     setError(null);
     setUploading(true);
     try {
-      await api.uploadCovers(episode.id, selected.variant);
+      for (const i of queue) await api.uploadCovers(episode.id, i.variant);
       reload();
     } catch (err) {
       setError(errorText(err));
@@ -420,7 +423,11 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
                   </span>
                 )}
                 <span className="text-faint">
-                  {selected && <>Se envía la seleccionada: {COVER_VARIANT_LABEL[selected.variant]} (9:16 y 4:5). </>}
+                  {selected && queue.length > 0 && (
+                    <>
+                      Se envían {queue.length > 1 ? `las ${queue.length} pendientes` : 'la seleccionada'} (9:16 y 4:5); {COVER_VARIANT_LABEL[selected.variant]} va al final y queda como portada.{' '}
+                    </>
+                  )}
                   {state?.current
                     ? `La portada del panel es ${COVER_VARIANT_LABEL[state.current]}${state.uploaded ? ` (p${state.uploaded.version})` : ''}; la última que envíes pasa a serlo.`
                     : remoteCurrent
@@ -432,9 +439,9 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
           }
         >
           <SendToPanelButton
-            sent={selected?.status === 'sent' && selected.current}
+            sent={!queue.length && Boolean(selected)}
             sending={uploading}
-            disabled={working || !selected || Boolean(offline) || (selected.status === 'sent' && selected.current)}
+            disabled={working || !queue.length || Boolean(offline)}
             onClick={() => void upload()}
           />
         </SendBar>

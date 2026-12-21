@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, FolderOpen } from 'lucide-react';
+import { ArrowRight, FolderOpen, Info } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, Settings } from '@shared/types';
-import type { FormatInfo } from '@shared/playbookConfig';
+import { formatShape, type FormatInfo } from '@shared/playbookConfig';
+import { montageStylesText, stylesFor } from '@shared/visualStyles';
 import { api } from '../lib/api';
 import { Button, Card, cx, SectionTitle } from '../components/ui';
 import { PrepOptions, type PrepChoice } from '../components/PrepOptions';
+import { StyleChooser, StyleMatrix } from '../components/StyleChooser';
 
 export { billingTag, planTag, providerLabel } from '../components/PrepOptions';
 
@@ -17,6 +19,7 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
   const [settings, setSettings] = useState<Settings>();
   const [starting, setStarting] = useState(false);
   const [formats, setFormats] = useState<FormatInfo[]>([]);
+  const [matrix, setMatrix] = useState(false);
   useEffect(() => {
     api.providers().then(setProviders);
     api.getSettings().then(setSettings);
@@ -25,6 +28,7 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
   const locked = episode.steps.prep.status === 'approved';
   // A video picks among the video kinds (its options too); an episode is always an Episodio.
   const videoFormats = formats.filter((f) => f.id !== 'episodio');
+  const offerStyles = stylesFor(formatShape(formats.find((f) => f.id === (episode.format ?? 'episodio')), episode.formatOptions), { locked, current: episode.visualStyle });
 
   const choice: PrepChoice = { providers: episode.providers, account: episode.brain.account, model: episode.brain.model };
   const change = (patch: Partial<PrepChoice>) =>
@@ -115,6 +119,18 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
               );
             })}
         </Card>
+      )}
+
+      {offerStyles.length > 1 && (
+      <Card className="p-5">
+        <SectionTitle
+          title="Estilo visual"
+          hint={`${montageStylesText()} se pueden cambiar hasta el montaje. Los demás cambian el guion: se eligen antes de aprobar.`}
+          right={<Button variant="ghost" size="sm" onClick={() => setMatrix(true)}><Info className="size-4" aria-hidden="true" /> Qué estilo va con cada video</Button>}
+        />
+        <StyleChooser value={episode.visualStyle} offer={offerStyles} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+        {matrix && <StyleMatrix formats={formats} onClose={() => setMatrix(false)} />}
+      </Card>
       )}
 
       <PrepOptions value={choice} onChange={(p) => void change(p)} providers={providers} settings={settings} />

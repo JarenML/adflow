@@ -155,8 +155,15 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
+  /** Monitoreo: the app-wide log (oldest first), clearing it, its file, and an error of the window. */
+  monitorEntries(): Promise<import('./monitor').MonitorEntry[]>;
+  monitorClear(): Promise<void>;
+  monitorFile(): Promise<string>;
+  monitorLog(e: Pick<import('./monitor').MonitorEntry, 'level' | 'message' | 'detail'>): Promise<void>;
+  /** «Enviar todo al panel»: what is missing of the video, the texts and the miniaturas (`preferred` last: the cover). Never delivers. */
+  sendAll(id: string, preferred?: import('./covers').CoverVariant): Promise<void>;
   activity(id: string): Promise<ActivityEvent[]>;
   queue(): Promise<QueueSnapshot>;
 
@@ -232,6 +239,7 @@ export interface AdflowApi {
   on(channel: 'update', cb: (u: UpdateState) => void): () => void;
   on(channel: 'claudeUsage', cb: (u: ClaudeUsage) => void): () => void;
   on(channel: 'videoUpload', cb: (p: VideoUploadProgress) => void): () => void;
+  on(channel: 'monitor', cb: (e: import('./monitor').MonitorEntry) => void): () => void;
 }
 
 export const API_METHODS = [
@@ -274,6 +282,11 @@ export const API_METHODS = [
   'createEpisode',
   'patchEpisode',
   'act',
+  'sendAll',
+  'monitorEntries',
+  'monitorClear',
+  'monitorFile',
+  'monitorLog',
   'activity',
   'queue',
   'script',
@@ -328,4 +341,6 @@ export interface NewEpisodeInput {
   summary: string;
   /** format/options: the kind of video (a format of the playbook) and its chosen options. */
   details: { before: string; after: string; format?: string; options?: Record<string, string> };
+  /** The visual style chosen in the form; AdFlow keeps it until the episode is opened here. */
+  visualStyle?: import('./visualStyles').VisualStyle;
 }

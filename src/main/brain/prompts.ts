@@ -4,6 +4,17 @@
 import type { EpisodeState, StepId } from '@shared/types';
 import { MAX_CLIP_S, MAX_CLIPS, MAX_DIALOGUE_WORDS } from '@shared/schemas';
 
+/**
+ * «IA» or «AI» (owner's decision, Dec 2026): in Spanish the technology is «IA», like any Spanish speaker
+ * says it; «AI» only inside the brand's names. Spanglish («la AI está cambiando el Perú») sounds wrong.
+ */
+export const AI_RULE = `- «IA» y «AI»: en español la tecnología es «IA» («la IA está impulsando el futuro del Perú», «una
+  recepcionista con IA», #IA, #InteligenciaArtificial), en la locución, los textos en pantalla, los
+  títulos, los posts y los hashtags. «AI» solo dentro de los nombres de la marca: «Robles.AI» (y
+  #RoblesAI). Las ofertas van con su nombre exacto («Reporte Rápido IA», «Diagnóstico Detallado IA»).
+  Nunca mezcles: ni «la AI», ni «Robles.IA». En la locución también se escribe «IA»; la marca, «Robles.AI».
+  Esta regla reemplaza a la de «Siempre AI, nunca IA» si el playbook todavía la trae (decisión del 21 dic 2026).`;
+
 export function systemPrompt(opts: {
   episode: EpisodeState;
   step: StepId;
@@ -26,6 +37,7 @@ Reglas de AdFlow (además del playbook):
   el resultado, propón el valor más razonable según el caso y anótalo en "pendientes" de escenas.json.
 - Los JSON deben ser válidos (UTF-8, sin comentarios). Respeta los nombres de archivo exactos.
 - Escribe en español con ortografía impecable; los prompts para generadores van en inglés.
+${AI_RULE}
 - Al terminar responde en 1–3 líneas qué hiciste (sin repetir el contenido de los archivos).
 - Las rutas del playbook (creative/social/…, public/robly-avatar/…) están dentro de
   ${opts.playbookDir || 'la carpeta del playbook'}; puedes leerlas, nunca escribas ahí.
@@ -64,7 +76,8 @@ const SCENE_FORMAT = `Formato de escenas.json (el mismo de los episodios anterio
       "texto_pantalla": ["…"],
       "descripcion": "qué se ve, en español",
       "prompt_imagen": "solo tipos real_*: la escena en inglés (el estilo y los personajes van en sus bloques)",
-      "transicion_salida": "cómo nace el corte de un elemento en pantalla",
+      "rellenos": [{ "donde": "globo, nube, pantalla u hoja vacía de la imagen y dónde está", "que": "con qué se llena (texto corto, «?», ícono, mini ilustración, interfaz)", "palabra": "palabra de la locución en que entra" }],
+      "transicion_salida": "qué objeto une esta escena con la siguiente y cómo (nunca un fundido cruzado entre dos imágenes)",
       "motor": "Firefly Veo 3.1 Fast 4 s | Remotion: imagen con push-in | Remotion 2D",
       "motivo": "por qué ese motor"
     }
@@ -279,8 +292,7 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
 - Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
   2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
-- Siempre «AI», nunca «IA» («una recepcionista con AI», #AI), en el texto, los títulos y los hashtags.
-  Única excepción: los nombres exactos de las ofertas («Reporte Rápido IA», «Diagnóstico Detallado IA»).
+${AI_RULE}
 
 ## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
 - Pocos y precisos: el alcance hoy lo dan las palabras clave del texto; los hashtags clasifican.
@@ -321,7 +333,7 @@ Emojis: 1–3.)
 (Lo escribe una persona del equipo en primera persona, con criterio de negocio. 700–1.300 caracteres.
 Líneas 1–2 = gancho (≤ 210 caracteres) con una observación o tensión del sector, no un anuncio. Luego
 párrafos de 1–2 líneas con espacio entre ellos: el problema concreto en ese negocio, lo que cuesta,
-cómo se resuelve hoy con AI (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
+cómo se resuelve hoy con IA (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
 (máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y la línea exacta «👇 Enlace en el
 primer comentario». Al final, 3 hashtags profesionales. Emojis: 0–3, solo como viñetas.)
 
@@ -419,7 +431,9 @@ ${
 ${musicBlock(music)}
 - Escenas 2D: créalas en src/scenes/ reutilizando las piezas de ui.tsx, flat.tsx y los ejemplos.
 - Imágenes: staticFile('escenas/…'); clips: staticFile('clips/…'). Una escena real sin clip usa la
-  imagen con Still (acercamiento y paneo).
+  imagen con Still (acercamiento y paneo). Las imágenes no traen texto: cada globo, nube de pensamiento,
+  pantalla u hoja vacía se llena con los "rellenos" de su escena (pieza 2D dentro del mismo contenedor
+  que la imagen, en la palabra que la nombra). En el video final no queda ninguno en blanco.
 
 Puedes revisar tu trabajo con \`npx remotion still src/index.ts <composición> out/check.png --frame=N\`
 y \`npx tsc --noEmit\`. No ejecutes npm install ni el render completo: AdFlow lo hace después.
@@ -716,4 +730,67 @@ Ponlo en el proyecto antes de renderizar:
 4. Ajusta la duración de esas escenas para que la voz del clip no se corte (que la escena dure al menos
    hasta donde termina la voz) y que lo que sigue no se monte encima.
 No cambies nada más: el resto del video ya está aprobado.${keep}`;
+}
+
+/** What the script adds for a visual style other than Normal (empty for Normal). */
+export function styleScriptNote(style?: string): string {
+  if (style === '25d')
+    return `
+
+Estilo visual de este video: 2.5D. AdFlow convierte cada escena real_imagen en un clip con profundidad
+(la cámara se mueve dentro de la imagen). En cada escena real_imagen agrega "movimiento_25d" con uno de:
+"empuje" (la cámara se acerca al sujeto), "paneo" (lateral: lo cercano se mueve más que el fondo),
+"orbita" (pequeño arco alrededor del sujeto), "subida" (la cámara sube) o "alejar" (se aleja; para cerrar).
+Elige según lo que pasa en la escena y no repitas el mismo en dos escenas seguidas. Para que la
+profundidad se note, las imágenes tienen un sujeto claro en primer plano y un fondo con distancia.`;
+  if (style === '3d')
+    return `
+
+Estilo visual de este video: 3D. Las escenas reales se montan como paneles en un espacio 3D que la cámara
+recorre, y las escenas 2D pueden tener piezas 3D (el logo como bloque que gira, tarjetas en profundidad).
+En cada escena agrega "camara_3d" con uno de: "acercar", "orbitar", "recorrer" (pasa entre varias
+imágenes) o "fijo", y describe en "descripcion" qué se ve en 3D. Al menos una escena usa "recorrer" con
+2 o 3 imágenes. El estilo no cambia el guion ni la voz.`;
+  if (style === 'cine')
+    return `
+
+Estilo visual de este video: Cinemático. El montaje suma destellos de luz en los cortes importantes, grano,
+viñeta y color de cine. En las escenas donde un corte es un giro de la historia (el problema, la solución,
+el resultado), marca "corte_destello": true en la escena que empieza ahí (2 a 4 en todo el video, no más).
+El estilo no cambia el guion ni la voz.`;
+  return '';
+}
+
+/** What the montage adds for the chosen style (empty for Normal). `clips25d`: scenes that got their 2.5D clip. */
+export function styleRenderNote(style: string | undefined, clips25d: string[] = []): string {
+  if (style === '25d' && clips25d.length)
+    return `
+
+Estilo visual 2.5D: AdFlow ya generó un clip con profundidad para ${clips25d.join(', ')} en
+public/escenas-25d/<id>.mp4 (720×1280, 24 fps, la cámara ya se mueve). En esas escenas usa el clip en lugar
+de la imagen fija: <OffthreadVideo muted src={staticFile('escenas-25d/<id>.mp4')} /> a pantalla completa, sin
+acercamiento ni paneo encima (el movimiento ya está en el clip). Si la escena dura más que el clip, baja su
+playbackRate para que llene la escena; si dura menos, se corta. Sello, subtítulos y transiciones, igual que siempre.`;
+  if (style === '3d')
+    return `
+
+Estilo visual 3D: usa las piezas de src/estilos/tresd.tsx (léelas antes; no las edites: AdFlow las
+reemplaza en cada render). Cada escena real_imagen va dentro de <Escena3D camino={…}> con su imagen como
+<Panel3D src="escenas/<archivo>" /> (camino según "camara_3d" del guion), y las de "recorrer" con
+<Tarjetas3D imagenes={[…]} />. Detrás del lienzo 3D pon un fondo de la marca (degradado azul oscuro), no
+negro plano. Para el gancho o un momento de marca puedes usar <Logo3D /> (el isotipo oficial). Todo se
+anima con useCurrentFrame (nunca useFrame de React Three Fiber) y un <Sequence> dentro de <Escena3D>
+lleva layout="none". Los paneles quedan dentro de la zona segura y el aire de §6. Revisa con
+npx remotion still varios cuadros de cada escena 3D: la imagen se ve (no un panel blanco) y nada se sale.
+Subtítulos, sello y escena final, igual que siempre (2D encima del lienzo).`;
+  if (style === 'cine')
+    return `
+
+Estilo visual Cinemático: usa las piezas de src/estilos/cine.tsx (léelas antes; no las edites: AdFlow las
+reemplaza en cada render). Envuelve todas las escenas menos la final en <Gradacion>, y encima de ellas
+<Vineta /> y <Grano />. En cada escena con "corte_destello" pon <Destello desde={cuadro del corte} /> (si el
+guion no los marca, elige 2 a 4 cortes de giro). Usa <Barrido> solo en uno o dos movimientos de cámara
+rápidos, porque multiplica el tiempo de render. La escena final y el logo van limpios, sin grano ni
+destello. Subtítulos legibles por encima del grano.`;
+  return '';
 }

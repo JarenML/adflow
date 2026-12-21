@@ -8,6 +8,7 @@ import { TEAM_STATUSES, TEAM_STATUS_LABEL } from '@shared/progress';
 import { api } from '../lib/api';
 import { Button, cx, Empty, inputCls, Tag, TeamStatusPill } from '../components/ui';
 import { WatchView } from './WatchView';
+import { AutoQueue } from '../components/AutoMode';
 
 type Tab = TeamStatus | 'todos';
 const TABS: Tab[] = ['todos', ...TEAM_STATUSES];
@@ -186,6 +187,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
         <div className="px-4 pb-8 @min-[64rem]:px-8">
           {loadError && <div className="selectable mb-4 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">No se pudo cargar la fuente de episodios: {loadError}</div>}
           {error && <div className="selectable mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-[12.5px] text-bad">{error}</div>}
+          <AutoQueue onOpen={onOpen} />
 
           {!items ? (
             <LibrarySkeleton />

@@ -9,12 +9,24 @@
 // episode it proposes (title, what it is about, the problem and the solution), which the person reviews
 // or writes by hand. The panel registers it as Pendiente, numbered inside its type of business.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clapperboard, Film, Loader2, Plus, Sparkles } from 'lucide-react';
+import { CheckCircle2, Clapperboard, Film, Info, Loader2, Palette, Plus, Sparkles } from 'lucide-react';
 import type { LibraryItem } from '@shared/types';
 import type { NewEpisodeBusinessType } from '@shared/api';
-import type { FormatInfo } from '@shared/playbookConfig';
+import { formatShape, type FormatInfo } from '@shared/playbookConfig';
 import { api } from '../lib/api';
 import { Button, cx, inputCls, Modal } from './ui';
+import { StyleChooser, StyleMatrix } from './StyleChooser';
+import { PreviewPicker } from './PreviewPicker';
+import informativoPreview from '../assets/formats/informativo.mp4';
+import rankingPreview from '../assets/formats/ranking.mp4';
+import presentadorPreview from '../assets/formats/presentador.mp4';
+import retoPreview from '../assets/formats/reto.mp4';
+
+// ponytail: samples bundled by format id; move them into the playbook if another brand ever uses AdFlow.
+const FORMAT_PREVIEW: Record<string, string> = { presentador: presentadorPreview, reto: retoPreview, informativo: informativoPreview, ranking: rankingPreview };
+/** The first sentence of a description, as a format card's short line when the playbook has no tagline. */
+const firstSentence = (t?: string) => t?.split(/(?<=[.:])\s/)[0];
+import { styleMissingWhy, stylesFor, type VisualStyle } from '@shared/visualStyles';
 
 const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -58,6 +70,8 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
   /** «Que la IA elija el tipo de video»: the proposal also picks the format and its options. */
   const [auto, setAuto] = useState(false);
   const [why, setWhy] = useState('');
+  const [style, setStyle] = useState<VisualStyle>('normal');
+  const [matrix, setMatrix] = useState(false);
 
   useEffect(() => {
     api.newEpisodeBusinessTypes().then(setTypes).catch((err) => setTypesError(clean(err)));
@@ -73,6 +87,9 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
   const noun = video ? 'video' : 'episodio';
   /** The choice of each option of the format (the first one until the person picks another). */
   const picked = Object.fromEntries((current?.options ?? []).map((o) => [o.id, choices[o.id] && o.choices.some((c) => c.id === choices[o.id]) ? choices[o.id] : o.choices[0].id]));
+  /** The visual styles this kind of video can use; a style it cannot use falls back to Normal. */
+  const offerStyles = stylesFor(formatShape(current, picked));
+  const effStyle = offerStyles.includes(style) ? style : 'normal';
   const pickFormat = (id: string) => {
     setFormat(id);
     setChoices({});
@@ -146,6 +163,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
         title: title.trim(),
         summary: summary.trim(),
         details: { before: before.trim(), after: after.trim(), ...(video && { format, ...(current?.options.length && { options: picked }) }) },
+        visualStyle: effStyle,
       });
       onCreated(id);
     } catch (err) {
@@ -168,7 +186,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
       subtitle={video ? 'Presentador, reto, informativo… Se registra como pendiente en Producción de redes, en la serie de su tipo.' : 'El caso de un tipo de negocio. Se registra como pendiente en Producción de redes, igual que desde el panel.'}
       icon={video ? <Film className="size-4" /> : <Clapperboard className="size-4" />}
       onClose={close}
-      maxWidth={1180}
+      maxWidth={1360}
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="min-w-0 text-[12px]">{error ? <span className="text-bad">{error}</span> : <span className="text-faint">{video ? '* El título es obligatorio.' : '* El tipo de negocio y el título son obligatorios.'}</span>}</span>
@@ -182,57 +200,49 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
       }
     >
       <form className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2" onSubmit={(ev) => { ev.preventDefault(); void create(); }}>
-        <div className="min-w-0 space-y-6">
-        {/* 1 · Kind of video (videos only) */}
+        {/* 1 · Kind of video (videos only): its own block, each kind shown by a sample */}
         {video && !videoFormats.length && (
-          <p className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">
+          <p className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn lg:col-span-2">
             El playbook todavía no tiene tipos de video. Llegan cuando se despliegue robles.ai con ellos; después, Ajustes → «Actualizar ahora» los trae.
           </p>
         )}
         {video && videoFormats.length > 0 && (
-          <section className="space-y-2.5">
+          <section className="space-y-3 border-b border-line pb-6 lg:col-span-2">
             <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">{step(1, true)}Tipo de video</h3>
-            <div className="grid grid-cols-1 gap-2 pl-8 sm:grid-cols-2">
-              {videoFormats.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  aria-pressed={format === f.id}
-                  onClick={() => pickFormat(f.id)}
-                  className={cx('rounded-xl border px-3.5 py-2.5 text-left transition-colors', format === f.id ? 'border-brand/50 bg-brand/[0.08]' : 'border-line bg-panel-2/40 hover:border-line-2')}
-                >
-                  <span className="block text-[13px] font-medium text-ink">{f.label}</span>
-                  {f.description && <span className="mt-0.5 block text-[11.5px] leading-snug text-mute">{f.description}</span>}
-                </button>
-              ))}
-            </div>
+            <PreviewPicker
+              label="Tipo de video"
+              min={170}
+              value={format}
+              onChange={pickFormat}
+              items={videoFormats.map((f) => ({ id: f.id, label: f.label, text: f.tagline ?? firstSentence(f.description), detail: [f.description, ...f.options.map((o) => `${o.label}: ${o.choices.map((c) => c.label).join(', ')}.`)].join(' '), video: FORMAT_PREVIEW[f.id] }))}
+            />
             {current?.options.map((o) => (
-              <div key={o.id} className="space-y-1.5 pl-8">
-                <p className={label}>{o.label}</p>
-                <div className="flex flex-wrap gap-2">
-                  {o.choices.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      title={c.description}
-                      aria-pressed={picked[o.id] === c.id}
-                      onClick={() => setChoices((x) => ({ ...x, [o.id]: c.id }))}
-                      className={cx('rounded-full border px-3 py-1 text-[12px] transition-colors', picked[o.id] === c.id ? 'border-brand/60 bg-brand/15 text-ink' : 'border-line text-mute hover:border-line-2')}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[11.5px] text-faint">{o.choices.find((c) => c.id === picked[o.id])?.description}</p>
+              <div key={o.id} className="flex flex-wrap items-center gap-2">
+                <span className={label}>{o.label}:</span>
+                {o.choices.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    title={c.description}
+                    aria-pressed={picked[o.id] === c.id}
+                    onClick={() => setChoices((x) => ({ ...x, [o.id]: c.id }))}
+                    className={cx('rounded-full border px-3 py-1 text-[12px] transition-colors', picked[o.id] === c.id ? 'border-brand/60 bg-brand/15 text-ink' : 'border-line text-mute hover:border-line-2')}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+                <span className="text-[11.5px] text-faint">{o.choices.find((c) => c.id === picked[o.id])?.description}</span>
               </div>
             ))}
             {why && (
-              <p className="ml-8 inline-flex items-start gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-[12px] text-brand-2">
+              <p className="inline-flex items-start gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-[12px] text-brand-2">
                 <Sparkles className="mt-0.5 size-3 shrink-0" />La IA recomienda {current?.label ?? format}: {why}
               </p>
             )}
           </section>
         )}
+
+        <div className="min-w-0 space-y-6">
 
         {/* 1 · Type of business (episodes only) */}
         {!video && (
@@ -314,6 +324,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
           </div>
         </section>
 
+
         </div>
 
         {/* 4 · The episode */}
@@ -366,6 +377,23 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
             )}
           </div>
         </section>
+
+        {/* Visual style: its own block too (changeable later in Preparación and Render final); a format without images keeps its own look */}
+        <section className="space-y-3 border-t border-line pt-6 lg:col-span-2">
+          <h3 className="flex items-center gap-2 text-[13.5px] font-semibold">
+            <Palette className="size-4 text-brand" aria-hidden="true" />
+            Estilo visual <span className="font-normal text-faint">· cómo se mueven las imágenes</span>
+            <button type="button" onClick={() => setMatrix(true)} className="ml-1 inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11.5px] font-normal text-muted hover:border-brand hover:text-ink" title="Qué estilo puede usar cada tipo de video">
+              <Info className="size-3.5" aria-hidden="true" /> Qué estilo va con cada video
+            </button>
+          </h3>
+          {offerStyles.length > 1 ? (
+            <StyleChooser value={effStyle} onChange={setStyle} min={150} offer={offerStyles} />
+          ) : (
+            <p className="text-[12.5px] text-faint">Este tipo de video solo usa el estilo Normal. {styleMissingWhy(formatShape(current, picked))}</p>
+          )}
+        </section>
+        {matrix && <StyleMatrix formats={formats} onClose={() => setMatrix(false)} />}
       </form>
     </Modal>
   );
