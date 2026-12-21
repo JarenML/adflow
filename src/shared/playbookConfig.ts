@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import type { StepId } from './types';
 import { sceneDuration, sceneKind, type Script, type ScriptCheck, type SceneKind } from './schemas';
-import { styleAvailable, type VisualStyle } from './visualStyles';
+import { EPISODE_STYLES, styleAvailable, type StyleShape, type VisualStyle } from './visualStyles';
 
 const range = z.tuple([z.number(), z.number()]);
 
@@ -123,12 +123,12 @@ export interface FormatInfo {
   template?: string;
 }
 
-/** What decides which visual styles a format can use: the steps it skips and its own template, if any. */
-export interface FormatShape { skipSteps?: string[]; template?: string }
+/** What decides which visual styles a format can use (the Episodio: only EPISODE_STYLES). */
+export type FormatShape = StyleShape;
 
 /** Pure: the shape of a format with those choices (a chosen option's values replace the format's, as in formatOf). */
 export function formatShape(f: FormatInfo | undefined, picked: FormatChoices = {}): FormatShape {
-  if (!f) return {};
+  if (!f || f.id === DEFAULT_FORMAT) return { only: EPISODE_STYLES };
   return f.options.reduce<FormatShape>((s, o) => {
     const c = o.choices.find((x) => x.id === picked[o.id]) ?? o.choices[0];
     return { skipSteps: c.skipSteps ?? s.skipSteps, template: c.template ?? s.template };
@@ -139,7 +139,7 @@ export function formatShape(f: FormatInfo | undefined, picked: FormatChoices = {
 export function effectiveStyle(cfg: PlaybookConfig, id?: string, choices?: FormatChoices, style?: VisualStyle): VisualStyle | undefined {
   if (!style || style === 'normal') return undefined;
   const f = formatOf(cfg, id, choices);
-  return styleAvailable(style, { skipSteps: f?.skipSteps, template: f?.template }) ? style : undefined;
+  return styleAvailable(style, f ? { skipSteps: f.skipSteps, template: f.template } : { only: EPISODE_STYLES }) ? style : undefined;
 }
 
 /** The steps an episode skips: its format's and its style's, minus what the style needs. */

@@ -50,7 +50,7 @@ import { ensureTeamPlaybook } from './teamPlaybook';
 import { toTeamStatus } from '@shared/progress';
 import { adLinkData, adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
-import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverItems, coverRaw, illustratedFile, type CoverCandidate, type CoverItem, type CoverPlan, type CoverState, type CoverStyle, type CoverVariant, type LocalCover } from '@shared/covers';
+import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverItems, coverRaw, illustratedFile, type CoverCandidate, type CoverItem, type CoverPlan, type CoverState, type CoverStyle, type CoverVariant, type LocalCover, type RemoteCover, coversInRemote } from '@shared/covers';
 import { MINIMAL_DIR, MINIMAL_LAYOUT, MINIMAL_PLAN, MINIMAL_VARIANTS, minimalCoverHtml, minimalFile, minimalPlanProblems, minimalPlanSchema, variantSpecs, type MinimalPicture, type MinimalPlan } from '@shared/minimalCover';
 import { htmlToJpeg } from './htmlStill';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
@@ -66,14 +66,15 @@ import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/
 import { heygenSpeech } from './providers/heygenMcp';
 import { plainText, synthesize } from './providers/voices';
 
-/** «a i» spelled for a Spanish voice reads as the Spanish letters: the voice gets «ei ai», the English «AI».
- * Only the audio changes; subtitles and stale checks keep the playbook's text. */
-export const spoken = (text: string) => text.replace(/\b(punto) a i\b/gi, '$1 ei ai');
+import { spoken } from '@shared/spoken';
 import { has25d, INSTALL_25D, make25dClips } from './depth25d';
 import { CLIPS_25D_DIR, plan25d, SCRIPT_STYLES, STYLE_NEEDS, styleLabel, type VisualStyle } from '@shared/visualStyles';
 
 const PENDING_STYLES = 'estilos-pendientes.json';
 import { WorkQueue } from './queue';
+import { errorDetail, monitor } from './monitor';
+import type { MonitorArea, MonitorLevel } from '@shared/monitor';
+import { AUTO_STEPS, autoBlock, nextAuto, sendsToPanel, type AutoState } from '@shared/auto';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
 import {
@@ -96,6 +97,8 @@ export interface PipelineEvents {
   activity: (a: ActivityEvent) => void;
   queue: (q: QueueSnapshot) => void;
   pickFile: (title: string, extensions: string[]) => Promise<string | null>;
+  /** Modo automático: sends what is missing of the video (9:16 and 4:5), the texts and the miniaturas, `variant` last. Not delivered. */
+  autoUpload: (id: string, variant: CoverVariant) => Promise<void>;
 }
 
 const now = () => new Date().toISOString();
@@ -216,6 +219,7 @@ export class Pipeline {
       for (const id of STEP_IDS) {
         if (e.steps[id].status === 'working') {
           e.steps[id] = { ...e.steps[id], status: 'error', error: 'Se interrumpió porque AdFlow se cerró.' };
+          monitor({ level: 'warn', area: 'paso', step: id, episodeId: e.id, episodeTitle: e.title, message: 'Quedó a medias porque AdFlow se cerró mientras trabajaba.' });
           changed = true;
         }
       }
@@ -225,8 +229,14 @@ export class Pipeline {
         changed = true;
       }
       if (migrateCovers(e, dir)) changed = true;
+      // Modo automático cut by a closed app: it goes back to the queue, first in line (same queuedAt).
+      if (e.auto?.state === 'running') {
+        e.auto = { ...e.auto, state: 'queued' };
+        changed = true;
+      }
       if (changed) saveEpisode(e);
     }
+    setTimeout(() => void this.pumpAuto(), 3000);
   }
 
   // ── Episodes ──────────────────────────────────────────────────────────────────────────────
@@ -430,6 +440,142 @@ export class Pipeline {
     return e;
   }
 
+  /** Monitoreo: a line in the app-wide log, with the episode's name. */
+  private log(id: string, level: MonitorLevel, area: MonitorArea, message: string, step?: StepId, detail?: string) {
+    let episodeTitle: string | undefined;
+    try {
+      episodeTitle = this.get(id).title;
+    } catch {
+      /* removed meanwhile */
+    }
+    monitor({ level, area, message, episodeId: id, episodeTitle, step, detail });
+  }
+
+  // ── Modo automático ───────────────────────────────────────────────────────────────────────
+
+  /** An automático run is going (only one at a time: renders share the computer). */
+  private autoBusy = false;
+  /** Episodes asked to stop while running. */
+  private autoStopped = new Set<string>();
+
+  private setAuto(id: string, auto: AutoState | undefined) {
+    this.update(id, (e) => (e.auto = auto));
+  }
+
+  private queueAuto(id: string, coverStyle?: CoverStyle): void {
+    const e = this.get(id);
+    if (e.auto?.state === 'queued' || e.auto?.state === 'running') return;
+    const blocked = autoBlock(e, this.clipScenes(id).length);
+    if (blocked) {
+      this.log(id, 'warn', 'automático', `No se pudo poner en cola: ${blocked}`);
+      return void this.setAuto(id, { state: 'error', queuedAt: now(), error: blocked });
+    }
+    this.log(id, 'info', 'automático', 'Puesto en cola.');
+    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle: coverStyle ?? e.covers?.style ?? 'ilustrada' });
+    this.activity(id, e.current, 'info', 'En cola del modo automático: seguirá solo hasta Entrega, lo subirá al panel y esperará tu aprobación.');
+    void this.pumpAuto();
+  }
+
+  private stopAuto(id: string): void {
+    const e = this.get(id);
+    this.log(id, 'info', 'automático', e.auto?.state === 'running' ? `Detenido a mano en ${e.auto.step ?? '?'}.` : 'Quitado de la cola.', e.auto?.step);
+    if (e.auto?.state === 'running') {
+      this.autoStopped.add(id);
+      if (e.auto.step) this.queue.cancel(id, e.auto.step);
+    }
+    this.setAuto(id, undefined);
+  }
+
+  private async pumpAuto(): Promise<void> {
+    if (this.autoBusy) return;
+    this.autoBusy = true;
+    try {
+      // ponytail: one episode at a time, in queue order; parallel runs would fight for the CPU.
+      for (let next = nextAuto(this.list()); next; next = nextAuto(this.list())) await this.runAuto(next.id);
+    } finally {
+      this.autoBusy = false;
+    }
+  }
+
+  /** The action that does what a step still lacks (only what is missing: nothing done is made again). */
+  private autoAction(id: string, step: (typeof AUTO_STEPS)[number]): PipelineAction | null {
+    if (step === 'images') return this.images(id).length ? { step, type: 'generate' } : { step, type: 'prepare' };
+    if (step === 'videos') {
+      const clips = this.clips(id);
+      if (!clips.length) return { step, type: 'generate' };
+      const pending = clips.filter((c) => c.status !== 'done').map((c) => c.sceneId);
+      return pending.length ? { step, type: 'generate', sceneIds: pending } : null;
+    }
+    if (step === 'voice') {
+      const pending = this.narration(id).filter(needsTake).map((l) => l.id);
+      return pending.length ? { step, type: 'generate', lineIds: pending } : null;
+    }
+    return { step, type: 'build' };
+  }
+
+  private async runAuto(id: string): Promise<void> {
+    this.autoStopped.delete(id);
+    const { queuedAt = now(), coverStyle = 'ilustrada' } = this.get(id).auto ?? {};
+    const set = (patch: Partial<AutoState>) => this.setAuto(id, { state: 'running', queuedAt, coverStyle, ...patch });
+    const stopped = () => this.autoStopped.has(id) || this.get(id).auto?.state !== 'running';
+    const fail = (step: StepId, error: string, detail?: string) => {
+      this.log(id, 'error', 'automático', `Se detuvo: ${error}`, step, detail);
+      set({ state: 'error', step, error });
+      this.activity(id, step, 'error', `Modo automático detenido: ${error}`);
+    };
+    try {
+      for (const step of AUTO_STEPS) {
+        if (this.get(id).steps[step].status === 'approved') continue;
+        set({ step });
+        this.log(id, 'info', 'automático', 'Sigue con este paso.', step);
+        if (this.get(id).steps[step].status !== 'review') {
+          const action = this.autoAction(id, step);
+          if (action) await this.act(id, action);
+        }
+        if (stopped()) return;
+        const s = this.get(id).steps[step];
+        if (s.status === 'error' || s.status === 'working') return fail(step, s.error ?? 'el paso no terminó.');
+        // The same approval as the button, with its checks (takes missing, a render without the changes…).
+        await this.act(id, { step, type: 'approve' });
+        const after = this.get(id).steps[step];
+        if (after.status !== 'approved') return fail(step, after.error ?? 'no se pudo aprobar.');
+      }
+      // Entrega: the ad texts and the miniatura are made and sent with the video; it is never marked delivered.
+      set({ step: 'publish' });
+      if (!this.adCopy(id)) {
+        await this.act(id, { step: 'publish', type: 'adCopy' });
+        if (stopped()) return;
+        if (this.get(id).steps.publish.status === 'error') return fail('publish', this.get(id).steps.publish.error ?? 'no se escribieron los textos.');
+      }
+      const covers = this.get(id).covers;
+      if (covers?.status !== 'review' || covers.style !== coverStyle) {
+        await this.act(id, { step: 'publish', type: 'covers', style: coverStyle });
+        if (stopped()) return;
+        if (this.get(id).covers?.status === 'error') return fail('publish', this.get(id).covers?.error ?? 'no se hicieron las miniaturas.');
+      }
+      let uploaded = false;
+      if (sendsToPanel(this.get(id))) {
+        try {
+          await this.ev.autoUpload(id, coverStyle === 'minimalista' ? 'A' : 'ilustrada');
+        } catch (err) {
+          return fail('publish', `no se pudo subir al panel: ${String((err as Error)?.message ?? err)}`, errorDetail(err));
+        }
+        if (stopped()) return;
+        uploaded = true;
+      }
+      set({ state: 'review', step: 'publish', uploaded });
+      this.log(id, 'info', 'automático', `Terminó${uploaded ? ' y subió todo al panel' : ''}: espera tu aprobación.`, 'publish');
+      this.activity(
+        id,
+        'publish',
+        'info',
+        `Modo automático terminado${uploaded ? ': video, textos y miniatura en el panel' : ''}. Revísalo y márcalo como entregado tú.`,
+      );
+    } catch (err) {
+      fail(this.get(id).auto?.step ?? 'images', String((err as Error)?.message ?? err), errorDetail(err));
+    }
+  }
+
   // ── Actions ───────────────────────────────────────────────────────────────────────────────
 
   async act(id: string, a: PipelineAction): Promise<unknown> {
@@ -438,6 +584,8 @@ export class Pipeline {
     if (a.type === 'ask') return this.ask(id, a.step, a.message, a.target);
     if (a.type === 'confirmChange') return this.confirmChange(id, a.accept);
     if (a.type === 'cancelAsk') return void this.asking.get(id)?.abort();
+    if (a.type === 'autoQueue') return this.queueAuto(id, a.coverStyle);
+    if (a.type === 'autoStop') return this.stopAuto(id);
     // «Comenzar con el guion» sends the approval and the script right after: the script waits until
     // the episode is ours in its source.
     if (a.step === 'script' && this.claiming.has(id) && !(await this.claiming.get(id))) return;
@@ -647,6 +795,7 @@ export class Pipeline {
   }
 
   private approve(id: string, step: StepId): EpisodeState {
+    this.log(id, 'info', 'paso', 'Paso aprobado.', step);
     if (step === 'script') void this.shareScript(id);
     const skip = step === 'prep' ? episodeSkips(activePlaybook(loadSettings()), this.get(id)) : [];
     // Videos goes in order: the person picks the model first, then asks for the prompts (they are
@@ -757,6 +906,7 @@ export class Pipeline {
 
   /** «Marcar como entregado» worked (or the panel already has it Terminado): the episode is Terminado. */
   markDelivered(id: string, version?: number): EpisodeState {
+    this.log(id, 'info', 'panel', 'Marcado como entregado.', 'publish');
     return this.update(id, (e) => {
       e.delivered = { version, at: now() };
       e.steps.publish = { ...e.steps.publish, status: 'approved', updatedAt: now(), error: undefined };
@@ -905,10 +1055,12 @@ export class Pipeline {
   }
 
   private coversStatus(id: string, style: CoverStyle) {
-    return (patch: { status: 'working' | 'review' | 'error'; error?: string }) =>
-      this.update(id, (x) => {
+    return (patch: { status: 'working' | 'review' | 'error'; error?: string }) => {
+      if (patch.status === 'error') this.log(id, 'error', 'paso', `Miniaturas (${style}): ${patch.error ?? 'fallaron'}`, 'publish');
+      return this.update(id, (x) => {
         x.covers = { ...x.covers, ...patch, style, error: patch.error };
       });
+    };
   }
 
   /** What Claude chose for the minimalist miniaturas, or null. */
@@ -1042,6 +1194,27 @@ export class Pipeline {
   }
 
   /**
+   * Miniaturas the panel already has that AdFlow had not recorded (sent from another computer, a lost record):
+   * recognised by the size of both formats and recorded as sent, so they never ask to be sent again.
+   */
+  reconcileCovers(id: string, remote: RemoteCover[]): void {
+    const e = this.get(id);
+    const items = this.coverItems(id);
+    const size = (rel?: string) => (rel && fs.existsSync(path.join(e.dir, rel)) ? fs.statSync(path.join(e.dir, rel)).size : undefined);
+    const sizes = Object.fromEntries(items.map((i) => [i.variant, Object.fromEntries(COVER_FORMATS.map((f) => [f, size(i.files[f]?.file)]))]));
+    const found = coversInRemote(items, sizes, remote);
+    for (const m of found.filter((x) => !x.isCurrent)) {
+      const hash = items.find((i) => i.variant === m.variant)!.hash;
+      this.update(id, (x) => {
+        x.covers = { status: 'review', ...x.covers, sent: { ...x.covers?.sent, [m.variant]: { version: m.version, at: now(), hash } } };
+      });
+    }
+    // The panel's cover last: it is the current one.
+    const cur = found.find((x) => x.isCurrent);
+    if (cur) this.markCoversUploaded(id, cur.variant, cur.version, items.find((i) => i.variant === cur.variant)!.hash);
+  }
+
+  /**
    * «Recortar a 4:5» of an episode made outside AdFlow: cuts the final 9:16 to the window
    * over the safe zone. The 9:16 and the step's status are not touched.
    */
@@ -1084,6 +1257,7 @@ export class Pipeline {
     const e = this.get(id);
     fs.appendFileSync(path.join(e.dir, '.adflow', 'activity.jsonl'), `${JSON.stringify(a)}\n`);
     this.ev.activity(a);
+    if (kind === 'error') this.log(id, 'error', mode === 'ask' ? 'ventana' : 'paso', text, step, mode === 'ask' ? 'En el chat de Claude.' : undefined);
   }
 
   recentActivity(id: string, limit = 200): ActivityEvent[] {
@@ -1114,6 +1288,10 @@ export class Pipeline {
   }
 
   private setStatus(id: string, step: StepId, status: EpisodeState['steps'][StepId]['status'], extra: { error?: string; note?: string; outdated?: undefined; unrendered?: undefined; upstream?: string[] } = {}) {
+    const before = this.get(id).steps[step].status;
+    if (status === 'error') this.log(id, 'error', 'paso', extra.error ?? 'El paso falló sin decir por qué.', step, `Estaba en «${before}».`);
+    else if (status === 'working' && before !== 'working') this.log(id, 'info', 'paso', 'Empezó a trabajar.', step);
+    else if (status === 'review' && before === 'working') this.log(id, 'info', 'paso', 'Terminó: espera revisión.', step);
     this.update(id, (e) => {
       e.steps[step] = { ...e.steps[step], status, updatedAt: now(), ...extra };
       if (status === 'working' || status === 'review') e.current = step;
@@ -2178,7 +2356,9 @@ export class Pipeline {
       if (!l || !/narrador/i.test(l.who)) continue;
       const lineId = kind === 'final' ? 'cierre' : `n${String(++n).padStart(2, '0')}`;
       const file = ['wav', 'mp3'].map((ext) => path.join(e.dir, 'voces', `${lineId}.${ext}`)).find((f) => fs.existsSync(f));
-      const stale = isStale(l.text, !!file, takes[lineId]);
+      // A take is compared with what the voice was given: a take of «punto a i» (before the voice spelled
+      // the brand «ei ai») is out of date even though the playbook's text did not change.
+      const stale = isStale(spoken(l.text), !!file, takes[lineId]);
       lines.push({
         id: lineId,
         sceneId: s.id,
@@ -2227,12 +2407,12 @@ export class Pipeline {
     if (blocked) return { error: blocked };
     if (e.voice.provider === 'heygen-voice') {
       // One line through the HeyGen MCP (one call, never repeated).
-      const r = await heygenSpeech({ dir: e.dir, outDir: path.join(e.dir, '.adflow', 'preview'), voiceId: e.voice.voiceId, lines: [{ id: `muestra-${Date.now()}`, text }], creditLimit: heygenLineCredits(text) });
+      const r = await heygenSpeech({ dir: e.dir, outDir: path.join(e.dir, '.adflow', 'preview'), voiceId: e.voice.voiceId, lines: [{ id: `muestra-${Date.now()}`, text: spoken(text) }], creditLimit: heygenLineCredits(text) });
       const file = Object.values(r.files)[0];
       return file ? { url: fileUrl(file) } : { error: Object.values(r.errors)[0] ?? r.error ?? 'HeyGen no devolvió audio.' };
     }
     const out = path.join(e.dir, '.adflow', 'preview', `muestra-${Date.now()}.wav`);
-    const res = await synthesize(e.voice.provider, e.voice.voiceId, text, out, keys());
+    const res = await synthesize(e.voice.provider, e.voice.voiceId, spoken(text), out, keys());
     return res.ok ? { url: fileUrl(res.file) } : { error: res.error };
   }
 
@@ -2258,7 +2438,7 @@ export class Pipeline {
         const line = lines[next++];
         const out = path.join(dir, previewFileName(voiceId, line.text, sha1));
         if (!fs.existsSync(out)) {
-          const res = await synthesize('edge-tts', voiceId, line.text, out);
+          const res = await synthesize('edge-tts', voiceId, spoken(line.text), out);
           if (!res.ok) {
             line.error = res.error;
             if (notInstalled(res.error)) missingEdge = true;
@@ -2319,7 +2499,7 @@ export class Pipeline {
           // A new take replaces the old one in either format.
           for (const ext of ['wav', 'mp3']) fs.rmSync(path.join(e.dir, 'voces', `${l.id}.${ext}`), { force: true });
           fs.renameSync(file, path.join(e.dir, 'voces', `${l.id}.mp3`));
-          this.recordTake(id, l.id, l.text);
+          this.recordTake(id, l.id, spoken(l.text));
         } else {
           failed++;
           this.activity(id, 'voice', 'error', `${l.id}: ${r.errors[l.id] ?? 'sin audio'}`);
@@ -2388,7 +2568,7 @@ export class Pipeline {
           for (const ext of ['wav', 'mp3']) fs.rmSync(path.join(e.dir, 'voces', `${l.id}.${ext}`), { force: true });
           if (paid) spent += lineCredits(l.text);
           const res = await synthesize(e.voice!.provider, e.voice!.voiceId, spoken(l.text), path.join(e.dir, 'voces', `${l.id}.wav`), keys());
-          if (res.ok) this.recordTake(id, l.id, l.text);
+          if (res.ok) this.recordTake(id, l.id, spoken(l.text));
           else this.activity(id, 'voice', 'error', `${l.id}: ${res.error}`);
         }),
       ),

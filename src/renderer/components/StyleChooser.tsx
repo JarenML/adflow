@@ -15,11 +15,22 @@ import desarme from '../assets/styles/desarme.mp4';
 import mapa from '../assets/styles/mapa.mp4';
 import realista from '../assets/styles/realista.mp4';
 import mascota from '../assets/styles/mascota.mp4';
-import ranking from '../assets/styles/ranking.mp4';
+import pixel from '../assets/styles/pixel.mp4';
+import pizarra from '../assets/styles/pizarra.mp4';
+import comic from '../assets/styles/comic.mp4';
+import afiche from '../assets/styles/afiche.mp4';
+import caricatura2d from '../assets/styles/caricatura2d.mp4';
+import tinta from '../assets/styles/tinta.mp4';
+import terminal from '../assets/styles/terminal.mp4';
+import plano from '../assets/styles/plano.mp4';
+import silueta from '../assets/styles/silueta.mp4';
+import recortes from '../assets/styles/recortes.mp4';
+import manguera from '../assets/styles/manguera.mp4';
+import lowpoly from '../assets/styles/lowpoly.mp4';
 import { PreviewPicker } from './PreviewPicker';
 
 /** A 6 s looping sample of each style, each made to show what that style does best. */
-const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, ranking };
+const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly };
 
 /** «Estilo visual»: each style shown by its preview, with one short line. */
 /** `offer`: the styles this video can use (stylesFor); all of them by default. */

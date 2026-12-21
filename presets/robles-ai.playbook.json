@@ -36,7 +36,7 @@
       "brief": {
         "summary": {
           "label": "De qué trata",
-          "placeholder": "Javier cuenta en 25 s cómo la AI lee facturas."
+          "placeholder": "Javier cuenta en 25 s cómo la IA lee facturas."
         },
         "before": {
           "label": "El gancho (dolor o pregunta)",
@@ -202,7 +202,7 @@
     },
     "informativo": {
       "label": "Informativo",
-      "tagline": "Un concepto de AI, explicado fácil.",
+      "tagline": "Un concepto de IA, explicado fácil.",
       "description": "Explica un concepto de IA (qué es un agente, MCP, RAG…) con palabras simples, para alguien que no es del rubro. 30–60 s.",
       "sections": {
         "script": [
@@ -326,6 +326,82 @@
           ]
         }
       ]
+    },
+    "ranking": {
+      "label": "Ranking",
+      "tagline": "Top 3, de la tercera a la primera.",
+      "description": "Una cuenta regresiva de tres cosas (herramientas, tareas que la IA ya hace, errores que cuestan clientes), de la tercera a la primera, con un aviso antes del número uno y una pregunta para los comentarios. 25–45 s. Se ve con el estilo que elijas; en Normal, cajas misterio sobre un escritorio oscuro.",
+      "brief": {
+        "summary": {
+          "label": "De qué es el top",
+          "placeholder": "Tres tareas que tu clínica ya puede automatizar."
+        },
+        "before": {
+          "label": "La promesa del gancho",
+          "placeholder": "¿Sigues confirmando citas a mano? Tres cosas que la IA ya hace por ti."
+        },
+        "after": {
+          "label": "El número uno y la pregunta del cierre",
+          "placeholder": "La uno: el asistente que agenda solo. ¿Cuál quieres que probemos?"
+        }
+      },
+      "sections": {
+        "script": [
+          "23",
+          "1-D"
+        ],
+        "render": [
+          "23",
+          "1-D"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "durationS": [
+          24,
+          46
+        ],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "puestos",
+            "label": "Los tres puestos",
+            "pattern": "\"momento\":\\s*\"puesto_3\"[\\s\\S]*\"momento\":\\s*\"puesto_2\"[\\s\\S]*\"momento\":\\s*\"puesto_1\"",
+            "missing": "Faltan las escenas puesto_3, puesto_2 y puesto_1 en ese orden (§23)"
+          },
+          {
+            "id": "retencion",
+            "label": "Aviso antes del número uno",
+            "pattern": "\"momento\":\\s*\"retencion\"",
+            "missing": "Ninguna escena con momento \"retencion\" antes del número uno (§23)"
+          },
+          {
+            "id": "comentarios",
+            "label": "Pregunta para los comentarios",
+            "pattern": "coment",
+            "missing": "El cierre no pregunta nada para los comentarios (§23)"
+          }
+        ]
+      },
+      "scriptNote": "Este video es formato Ranking (§23 del playbook), no un episodio: sigue §23-A. Un Top 3, de la tercera a la primera: gancho con la promesa y las tres cajas misterio cerradas; después puesto_3, puesto_2, una escena corta de retención («guárdate esto, que viene la mejor») y puesto_1; cierra con la pregunta para los comentarios y la invitación a robles punto ei ai. Cada puesto dice qué es y un dato concreto que lo hace valer. Con el estilo Normal todas las escenas, salvo la escena_final, son 2d_ranking (si hay un estilo visual, sus tipos de escena mandan); sin real_imagen, real_clip, prompts de imagen ni logo intermedio, salvo que el estilo traiga sus propias imágenes. En texto_pantalla, solo lo que se lee (número del puesto, título, etiquetas de 1 a 3 palabras).",
+      "renderNote": "El proyecto es una copia de plantilla-proyecto. Sigue §23-B. Con el estilo Normal arma las escenas con las piezas de src/estilos/mascota.tsx sin Robly (FondoEscritorio, TituloDoble, Pastilla, CajasMisterio, COLOR_PUESTO); con otro estilo usa sus piezas. En cualquier estilo cada puesto tiene su color (3 azul, 2 verde, 1 ámbar) en su título, su caja y sus etiquetas, y el número del puesto va grande arriba; las tres cajas (o los tres objetos tapados) aparecen en el gancho y se destapan en su puesto. Subtítulos de voz.tsx abajo. Cortes secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre."
     }
   },
   "styles": {
@@ -532,8 +608,8 @@
           }
         ]
       },
-      "scriptNote": "sigue §19-A. Cuenta lo que pide este formato como una caricatura de monitos de palitos: todas las escenas, salvo la escena_final, son 2d_palitos; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Los personajes son monitos con cuerpo de color (uno por persona, siempre el mismo color) y la historia la cuentan sus caras (normal, triste, llora, sorpresa, feliz): en cambios, qué cara pone cada uno y en qué palabra; en texto_pantalla, lo que dicen los globos o el celular (corto). En guion.md describe el decorado de cada escena (una parada, un mostrador, una cocina) con formas simples.",
-      "renderNote": "sigue §19-B. Arma las escenas con las piezas de src/estilos/palitos.tsx (Escenario, Monito, Burbuja, saltito) y el decorado con rect y line de trazo negro de 5 dentro del svg: cada cara cambia en la palabra de la voz que lo pide. Cortes secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+      "scriptNote": "sigue §19-A. Cuenta lo que pide este formato como una caricatura de monitos de palitos: todas las escenas, salvo la escena_final, son 2d_palitos; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Los personajes son monitos con cuerpo de color (uno por persona, siempre el mismo color). Cada momento es una cadena detonante → reacción del cuerpo → acción con un objeto → consecuencia visible → nueva reacción, y se entiende sin subtítulos. En cambios, la pose (parado, desesperado, piensa, celebra, senala, encoge, sentado, escribe, celular), la cara (normal, feliz, triste, llora, sorpresa, enojado) y la señal (sudor, exclama, pregunta, idea, zzz, enojo) de cada uno y en qué palabra; una pose fija por idea. Los objetos que importan son de la lista de §19-A y cambian (el celular muestra el mensaje, el reloj avanza). En texto_pantalla, el título con su palabra clave, lo que dicen los globos o la pantalla (corto) y la hora que avanza si el tiempo importa. En guion.md, el fondo (cielo, interior o papel) y dónde va cada objeto. Para el esfuerzo, acciones que se repiten (cavar, caminar, martillar, teclear) con su inicio y fin en cambios; para comparar dos caminos, una pantalla dividida con un personaje, un rótulo y un número que avanza por lado, y un final con revelación (el agua, el check, la venta) en el lado que gana.",
+      "renderNote": "sigue §19-B. Arma las escenas con las piezas de src/estilos/palitos.tsx: Escenario con su tipo, y dentro del svg los Objeto y los Monito con su guion de poses, caras y señales en las palabras de la voz, y la Flecha que cae justo en el objeto que se nombra; fuera del svg Titulo, Hora y Burbuja. Lo que está detrás de un mueble va antes en el svg; ninguna pantalla ni globo vacío; cortes que unen con un objeto o en la acción (§1-E); sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo. Para comparar, Mitad izq y der (cada una con su Escenario y su svg), Contador arriba de cada lado, accion en el Monito con Particulas en cada repetición, Hoyo, Regla y la cámara que baja cuando algo se profundiza, y Revelacion al final con el personaje encima."
     },
     "desarme": {
       "sections": {
@@ -698,15 +774,13 @@
       "scriptNote": "sigue §24-A. Cuenta lo que pide este formato con Robly chibi como presentador sobre el escritorio oscuro: todas las escenas, salvo la escena_final, son 2d_mascota; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Cada escena dice en cambios la pose de Robly (cruzado, pulgar, senala, saluda: cambia en cada frase), el título en dos niveles (palabra chica + palabra grande y su color) y los objetos que entran (etiquetas neón, celular con chat, tarjeta de producto) en la palabra que los nombra; en texto_pantalla, solo lo que se lee (títulos, etiquetas de 1 a 3 palabras, mensajes del chat).",
       "renderNote": "sigue §24-B. Arma las escenas con las piezas de src/estilos/mascota.tsx (FondoEscritorio en todas, RoblyChibi, TituloDoble, Pastilla, CajasMisterio, CelularChat, TarjetaProducto, COLOR_PUESTO): Robly salta al cambiar de pose y el fondo no cambia nunca. Subtítulos de voz.tsx abajo (top 1060), chicos. Cortes secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre."
     },
-    "ranking": {
+    "pixel": {
       "sections": {
         "script": [
-          "23",
-          "1-D"
+          "25"
         ],
         "render": [
-          "23",
-          "1-D"
+          "25"
         ]
       },
       "skipSteps": [
@@ -714,10 +788,6 @@
         "videos"
       ],
       "script": {
-        "durationS": [
-          24,
-          46
-        ],
         "hookTipoIncludes": "",
         "requiredKinds": [],
         "kindCount": {
@@ -734,36 +804,456 @@
             0
           ]
         },
-        "lastKind": "final",
         "mentions": [
           {
-            "id": "puestos",
-            "label": "Los tres puestos",
-            "pattern": "\"momento\":\\s*\"puesto_3\"[\\s\\S]*\"momento\":\\s*\"puesto_2\"[\\s\\S]*\"momento\":\\s*\"puesto_1\"",
-            "missing": "Faltan las escenas puesto_3, puesto_2 y puesto_1 en ese orden (§23)"
-          },
-          {
-            "id": "retencion",
-            "label": "Aviso antes del número uno",
-            "pattern": "\"momento\":\\s*\"retencion\"",
-            "missing": "Ninguna escena con momento \"retencion\" antes del número uno (§23)"
-          },
-          {
-            "id": "comentarios",
-            "label": "Pregunta para los comentarios",
-            "pattern": "coment",
-            "missing": "El cierre no pregunta nada para los comentarios (§23)"
-          },
-          {
-            "id": "2d_ranking",
-            "label": "Escenas Ranking",
-            "pattern": "2d_ranking",
-            "missing": "Las escenas no son 2d_ranking (estilo Ranking, §23-A)"
+            "id": "2d_pixel",
+            "label": "Escenas Pixel",
+            "pattern": "2d_pixel",
+            "missing": "Las escenas no son 2d_pixel (estilo Pixel, §25-A)"
           }
         ]
       },
-      "scriptNote": "sigue §23-A. Cuenta lo que pide este formato como un Top 3, de la tercera a la primera: gancho con la promesa y las tres cajas misterio cerradas; después puesto_3, puesto_2, una escena corta de retención («guárdate esto, que viene la mejor») y puesto_1; cierra con la pregunta para los comentarios y la invitación a robles punto ei ai. Cada puesto dice qué es y un dato concreto que lo hace valer. Todas las escenas, salvo la escena_final, son 2d_ranking; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. En texto_pantalla, solo lo que se lee (número del puesto, título, etiquetas de 1 a 3 palabras).",
-      "renderNote": "sigue §23-B. Arma las escenas con las piezas de src/estilos/mascota.tsx sin Robly (FondoEscritorio, TituloDoble, Pastilla, CajasMisterio, COLOR_PUESTO): cada puesto con su color (3 azul, 2 verde, 1 ámbar) en su título, su caja y sus etiquetas; las tres cajas aparecen en el gancho y se destapan en su puesto. Subtítulos de voz.tsx abajo. Cortes secos; sin logo intermedio y la escena final estándar al cierre."
+      "scriptNote": "sigue §25-A. Cuenta lo que pide este formato como un videojuego de 8 bits: todas las escenas, salvo la escena_final, son 2d_pixel; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. El protagonista es un personaje en pixel art (siempre el mismo color de ropa) que avanza por niveles: el problema es un obstáculo o una vida que se pierde, cada logro una moneda que suma o puntos que suben. En cambios, qué pasa en cada palabra (camina, salta, cara feliz o triste, moneda, barra que se llena); en texto_pantalla, lo que se lee: el título de cada NIVEL, el texto de la caja de diálogo (corto) y lo que suma cada moneda («+1 cita»).",
+      "renderNote": "sigue §25-B. Arma las escenas con las piezas de src/estilos/pixel.tsx (FondoPixel, Personaje, Sprite y SPRITES, HUD, Moneda, Barra, Dialogo, Nivel, Scanlines, paso): todo se mueve a saltos con paso() y Scanlines va encima de todo. Los objetos que no estén en SPRITES se dibujan con Sprite (filas de letras y su paleta). Cada cambio cae en la palabra de la voz que lo pide; ninguna caja de diálogo ni pantalla vacía; cortes con la pantalla de Nivel o en la acción (§1-E); sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, fuera de la caja de diálogo."
+    },
+    "pizarra": {
+      "sections": {
+        "script": [
+          "26"
+        ],
+        "render": [
+          "26"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_pizarra",
+            "label": "Escenas Pizarra",
+            "pattern": "2d_pizarra",
+            "missing": "Las escenas no son 2d_pizarra (estilo Pizarra, §26-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §26-A. Cuenta lo que pide este formato como una clase en la pizarra: todas las escenas, salvo la escena_final, son 2d_pizarra; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. La primera escena escribe el título de la clase («Citas 101»). Cada escena dibuja a tiza una idea simple (monigotes, el celular, la caja, la flecha) y escribe lo importante: en texto_pantalla, lo que se escribe (palabras sueltas o frases de 2 a 5 palabras, el número grande); en cambios, qué se dibuja, se escribe o se encierra en cada palabra. Un solo color de tiza para lo importante; el resto en blanco.",
+      "renderNote": "sigue §26-B. Arma las escenas con las piezas de src/estilos/pizarra.tsx: FondoPizarra en todas y, dentro de su svg, TituloClase, Tiza, Trazo, Flecha, Circulo y Monigote, cada uno trazado en la palabra de la voz que lo nombra (desde); los dibujos que no tengan pieza se hacen con Trazo (un path). Nada aparece de golpe ni queda un recuadro vacío; el corte entre escenas es Borrado o en la acción (§1-E); sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+    },
+    "comic": {
+      "sections": {
+        "script": [
+          "27"
+        ],
+        "images": [
+          "27"
+        ],
+        "render": [
+          "27"
+        ]
+      },
+      "needsSteps": [
+        "images"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            1
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": []
+      },
+      "scriptNote": "sigue §27-A. Cuenta lo que pide este formato como un cómic pop: escenas real_imagen (cada imagen es una viñeta, sin texto ni globos) y la escena_final; sin real_clip ni logo intermedio. Las personas del negocio son personajes de cómic que se repiten entre escenas (referencias). Cada prompt de imagen termina con el bloque de estilo de §27-A, deja calmo el cuarto de arriba y pide un ángulo de cómic (contrapicado, primer plano, plano general). En texto_pantalla, lo que se lee: la cartela del narrador (como mucho 6 palabras), lo que dice cada globo (como mucho 6 palabras, y de quién es) y la onomatopeya del giro («¡DING!», «¡ZAS!»); en cambios, en qué palabra entra cada globo, cartela, onomatopeya o viñeta nueva.",
+      "renderNote": "sigue §27-B. Arma cada escena con las piezas de src/estilos/comic.tsx: Papel de fondo, la imagen en una Vineta (una a pantalla completa o dos o tres por página, como un cómic), Globo con la cola hacia la boca de quien habla, Cartela arriba para el narrador y Onomatopeya en el giro; cada pieza entra en la palabra de la voz que la nombra y ningún globo queda vacío. Cortes: la viñeta siguiente entra de golpe sobre la página o la cámara entra en una viñeta (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, fuera de los globos."
+    },
+    "afiche": {
+      "sections": {
+        "script": [
+          "28"
+        ],
+        "images": [
+          "28"
+        ],
+        "render": [
+          "28"
+        ]
+      },
+      "needsSteps": [
+        "images"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            1
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": []
+      },
+      "scriptNote": "sigue §28-A. Cuenta lo que pide este formato como un afiche ilustrado: escenas real_imagen (ilustración plana, sin texto) y la escena_final; sin real_clip ni logo intermedio. Las personas del negocio se repiten entre escenas (referencias). Cada prompt de imagen termina con el bloque de estilo de §28-A y deja el tercio de arriba como una zona lisa de color para el título. En texto_pantalla de cada escena, el título (1 a 3 palabras por línea, como mucho 2 líneas), el dato si lo hay (número y 1 a 2 palabras) y las etiquetas (1 a 3 palabras); en cambios, en qué palabra entra cada uno.",
+      "renderNote": "sigue §28-B. Arma cada escena con las piezas de src/estilos/afiche.tsx: la imagen con Lamina, TituloAfiche en la zona lisa de arriba, Dato y Etiqueta en la palabra que los nombra, Forma para un adorno geométrico y Grano encima de todo; solo los colores de AFICHE, sin contornos ni sombras, movimientos rectos sin rebote. Cortes con Bloque (un color plano que barre la pantalla: al final de la escena y con salir al inicio de la siguiente) o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+    },
+    "caricatura2d": {
+      "sections": {
+        "script": [
+          "29"
+        ],
+        "images": [
+          "29"
+        ],
+        "videos": [
+          "29"
+        ],
+        "render": [
+          "29"
+        ]
+      },
+      "needsSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            1
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": []
+      },
+      "scriptNote": "sigue §29-A. Cuenta lo que pide este formato como un sketch de comedia en dibujo animado plano: dos personajes fijos (la persona del negocio y su cliente, descritos completos en la primera escena y luego en referencias), escenas real_imagen y de 2 a 4 real_clip de 4 s sin diálogo para que se muevan (caminan, gesticulan, reaccionan), y la escena_final; sin logo intermedio. La historia es un chiste en tres tiempos: la situación (alguien pide algo normal), el giro (la respuesta absurda que muestra el problema del negocio) y el remate (primer plano de la cara de susto, real_imagen con estallido de fondo); después, la solución en una o dos escenas. Cada prompt de imagen termina con el bloque de estilo de §29-A y deja calmo el 20 % de arriba. En texto_pantalla, cada línea de diálogo (como mucho 7 palabras, y quién la dice), el grito del remate (como mucho 3 palabras) y las marcas (sudor, !, ?, vapor); en cambios, en qué palabra entra cada globo.",
+      "renderNote": "sigue §29-B. Cada imagen o clip con Plano (src/estilos/caricatura2d.tsx; video para los clips), los diálogos con Dice (la cola hacia la boca de quien habla, encima de la cabeza sin tapar caras), las marcas con Marca junto a la cabeza y el remate con Reaccion más Dice grito arriba y Marca vapor; los globos de la imagen no existen (las imágenes no traen texto), pero las pantallas, pizarras y letreros vacíos se rellenan (§1-E). Cortes en la acción o con el golpe de Reaccion, nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx arriba (top 150) solo para la voz en off; lo que dicen los personajes va en los globos."
+    },
+    "tinta": {
+      "sections": {
+        "script": [
+          "30"
+        ],
+        "render": [
+          "30"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_tinta",
+            "label": "Escenas Tinta",
+            "pattern": "2d_tinta",
+            "missing": "Las escenas no son 2d_tinta (estilo Tinta, §30-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §30-A. Cuenta lo que pide este formato como un dibujo a tinta de una calle de barrio que pasa de la tarde a la noche: todas las escenas, salvo la escena_final, son 2d_tinta; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. La calle es siempre la misma (2 a 4 locales con su letrero, el del negocio siempre igual y con su color de acento) y el tiempo avanza con la historia: el problema pasa con luz de tarde y la noche llega con el giro (los otros locales cierran o se apagan, el del negocio sigue encendido gracias a lo que ofrece). Las personas son figuras sin cara que caminan, se detienen y miran (quién es cada una se dice por su ropa, su peinado o lo que lleva). En cambios, qué pasa en cada palabra (alguien entra, se enciende una ventana, baja una persiana, llega la noche); en texto_pantalla, la frase escrita a mano de cada escena (como mucho 7 palabras).",
+      "renderNote": "sigue §30-B. Arma las escenas con las piezas de src/estilos/tinta.tsx: Hoja con el tau del frame (tiempo()), Cielo, Fachada por cada local (cierra para los que bajan la persiana), Farol, Calle y Caminante (para en el frame en que se detiene frente a algo), y Letra para la frase a mano arriba; la escena puede acercarse al local con un transform lento en un g. Uno o dos colores de acento en áreas chicas; todo lo demás tinta y papel. Cada cambio cae en la palabra de la voz que lo pide; cortes en la acción, con la cámara que se acerca a una ventana o con la noche que cae (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre la calle."
+    },
+    "terminal": {
+      "sections": {
+        "script": [
+          "31"
+        ],
+        "render": [
+          "31"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_terminal",
+            "label": "Escenas Terminal",
+            "pattern": "2d_terminal",
+            "missing": "Las escenas no son 2d_terminal (estilo Terminal, §31-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §31-A. Cuenta lo que pide este formato como una consola: todas las escenas, salvo la escena_final, son 2d_terminal; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Cada escena es un comando que se escribe («robly --atender whatsapp») y lo que la consola responde: una figura hecha de caracteres (un emoji o una palabra corta: 🤖, 📱, «24/7»), un registro de 2 a 5 líneas con hora y lo que pasó («[ok] 23:14 cita agendada»; [!] para lo que espera, [x] para lo que se pierde) o una barra de progreso. El problema sale en rojo o ámbar ([x] mensajes sin responder) y la solución en verde. En cambios, en qué palabra se escribe cada comando, aparece cada figura o línea, o se llena la barra; en texto_pantalla, el comando y las líneas tal como se leen (cortas, en minúsculas).",
+      "renderNote": "sigue §31-B. Arma las escenas con las piezas de src/estilos/terminal.tsx: Pantalla de fondo, Escribe para el comando, Ascii para la figura (de = un emoji o una palabra), Registro para el log, Barra para el progreso, Caja para enmarcar y Glitch para los cortes; solo los colores VERDE, AMBAR, ROJO y TENUE. Cada cambio cae en la palabra de la voz que lo pide; cortes con Glitch o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, fuera del registro."
+    },
+    "plano": {
+      "sections": {
+        "script": [
+          "32"
+        ],
+        "render": [
+          "32"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_plano",
+            "label": "Escenas Plano",
+            "pattern": "2d_plano",
+            "missing": "Las escenas no son 2d_plano (estilo Plano, §32-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §32-A. Cuenta lo que pide este formato como un plano técnico que se dibuja: todas las escenas, salvo la escena_final, son 2d_plano; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. El video es UN plano que crece escena a escena: cada escena agrega piezas (un celular, Robly, la agenda, la caja, el cliente: cajas con nombre en mayúsculas y un contorno simple), los flujos que las conectan (qué va de dónde a dónde), una cota con un dato que importa («24 h», «3 s», «S/ 0») y notas numeradas que dicen qué pasa en cada paso (como mucho 4 palabras). En cambios, en qué palabra se traza cada pieza, flujo, cota o nota; en texto_pantalla, las etiquetas, las cotas, las notas y el título del rótulo (2 a 3 palabras).",
+      "renderNote": "sigue §32-B. Arma las escenas con las piezas de src/estilos/plano.tsx: Lamina de fondo (todo lo demás dentro, como SVG), Caja y Trazo para las piezas, Flujo para lo que va de una a otra, Cota para el dato, Nota para cada paso numerado, Lapiz para el eje donde nace el dibujo y Rotulo abajo a la derecha desde la primera escena; solo líneas blancas sobre el azul. Cada cambio cae en la palabra de la voz que lo pide; el plano no se borra entre escenas: la cámara se mueve por él o se acerca a la pieza nueva (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, encima del rótulo."
+    },
+    "silueta": {
+      "sections": {
+        "script": [
+          "33"
+        ],
+        "render": [
+          "33"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_silueta",
+            "label": "Escenas Silueta",
+            "pattern": "2d_silueta",
+            "missing": "Las escenas no son 2d_silueta (estilo Silueta, §33-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §33-A. Cuenta lo que pide este formato como sombras chinescas contra un atardecer: todas las escenas, salvo la escena_final, son 2d_silueta; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Figuras negras sin cara (quién es cada una se dice por el peinado, el sombrero o lo que lleva) en un lugar simple (campo, ciudad o mar) con 1 o 2 objetos (la tienda con su letrero, un árbol, un farol, una banca); la luz cuenta la historia: el sol baja con el problema y una ventana o la puerta del negocio se enciende con la solución. Poses claras: camina, saluda, celebra, señala, cabizbajo. Tono emotivo y pausado. En cambios, qué pasa en cada palabra (alguien entra, cambia de pose, se enciende la luz, cruzan las aves); en texto_pantalla, la frase de cada escena (como mucho 6 palabras).",
+      "renderNote": "sigue §33-B. Arma las escenas con las piezas de src/estilos/silueta.tsx: Atardecer (tono y sol, que baja entre escenas), Horizonte, Objeto, Figura (con a y hasta para caminar; para cambiar de pose, una Figura por tramo), Aves, Frase arriba y Destello al final. Toda figura se recorta contra algo claro (el sol, el cielo o una puerta encendida), nunca negro sobre negro. Cada cambio cae en la palabra de la voz que lo pide; cortes en la acción o con el cielo que cambia de tono (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre el suelo negro."
+    },
+    "recortes": {
+      "sections": {
+        "script": [
+          "34"
+        ],
+        "render": [
+          "34"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_recortes",
+            "label": "Escenas Recortes",
+            "pattern": "2d_recortes",
+            "missing": "Las escenas no son 2d_recortes (estilo Recortes, §34-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §34-A. Cuenta lo que pide este formato como una animación de papel recortado: todas las escenas, salvo la escena_final, son 2d_recortes; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Un muñeco de papel (la persona del negocio o su cliente, siempre con la misma ropa) en un escenario de papel tapiz o cartón, con objetos recortados que entran a saltos: cada objeto es un emoji (📱 💬 ✅ ☕ 🪴 📦 🛵), y el título de la escena se arma con letras de colores. Tono cálido y casero. En cambios, en qué palabra entra cada objeto, el muñeco camina, saluda o celebra, o se arma el título; en texto_pantalla, el título (como mucho 5 palabras) y qué emoji es cada objeto.",
+      "renderNote": "sigue §34-B. Arma las escenas con las piezas de src/estilos/recortes.tsx: Escenario (fondo y piso), Muneco (con a y hasta para caminar), Recorte para cada objeto (emoji o hijos; entra desde abajo, un lado o cayendo) y Letras para el título; todo lo que se mueve va a saltos con paso() (stop-motion de a 2 frames) y nada se desliza suave. Cada cambio cae en la palabra de la voz que lo pide; cortes con un recorte grande que cruza la pantalla o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre el piso."
+    },
+    "manguera": {
+      "sections": {
+        "script": [
+          "35"
+        ],
+        "render": [
+          "35"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_manguera",
+            "label": "Escenas Manguera",
+            "pattern": "2d_manguera",
+            "missing": "Las escenas no son 2d_manguera (estilo Manguera, §35-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §35-A. Cuenta lo que pide este formato como un dibujo animado de los años 30 en blanco y negro: todas las escenas, salvo la escena_final, son 2d_manguera; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. El protagonista es Robly en versión años 30 (cabeza de caja con antena, brazos de manguera, guantes blancos), con personajes propios de sombrero o moño; nunca personajes conocidos de esa época. Objetos que bailan al compás (cada uno un emoji: 📱 ☎️ 💬 📦 ☕) y un cartel de cine mudo al inicio y en los momentos clave. Tono alegre y travieso. En cambios, en qué palabra Robly baila, camina, saluda o se sorprende, y cuándo entra cada cartel u objeto; en texto_pantalla, el texto de cada cartel (como mucho 6 palabras) y qué emoji baila.",
+      "renderNote": "sigue §35-B. Arma las escenas con las piezas de src/estilos/manguera.tsx: todo dentro de Pelicula (grano, rayas, parpadeo); Escena (cuarto, telon o campo) de fondo; Personaje dentro de un <svg> del tamaño del video (cabeza robly para Robly, sombrero o moño para los demás; pose baila, camina, saluda, sorpresa o parado; a y hasta para caminar); Baila para los objetos, Golpe para la sorpresa, Cartel para los carteles y Iris para cerrar. Todo baila al mismo bpm y se anima de a 2 frames. Cada cambio cae en la palabra de la voz que lo pide; cortes con un Iris o un Cartel (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, en blanco con borde negro."
+    },
+    "lowpoly": {
+      "sections": {
+        "script": [
+          "36"
+        ],
+        "render": [
+          "36"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": [
+          {
+            "id": "2d_lowpoly",
+            "label": "Escenas Low poly",
+            "pattern": "2d_lowpoly",
+            "missing": "Las escenas no son 2d_lowpoly (estilo Low poly, §36-A)"
+          }
+        ]
+      },
+      "scriptNote": "sigue §36-A. Cuenta lo que pide este formato como un juego 3D de los 90 en polígonos planos: todas las escenas, salvo la escena_final, son 2d_lowpoly; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Robly en bloques recorre un mundo de colinas, árboles, rocas y el local del negocio (con su letrero), y cada logro aparece como un objeto que gira (moneda, estrella, corazón o check). Tono de videojuego: misión, nivel, logro desbloqueado. En cambios, por dónde camina Robly, en qué palabra saluda o salta y cuándo aparece cada objeto; en texto_pantalla, el título cromado (como mucho 4 palabras) y el texto del letrero del local (como mucho 10 letras).",
+      "renderNote": "sigue §36-B. Arma las escenas con las piezas de src/estilos/lowpoly.tsx: Mundo (con la cámara de la escena: de, a y mira) y dentro Terreno, Arbol, Roca, Nube, Tienda (letrero), Robly (pose parado, camina, saluda o salta; a y hasta para caminar) y Gira para cada logro; Titulo90 va fuera del Mundo, encima. Necesita three, @react-three/fiber y @remotion/three (ya en package.json). Cada cambio cae en la palabra de la voz que lo pide; cortes con la cámara volando a la siguiente escena o con un objeto que gira (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
     }
   }
 }

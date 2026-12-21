@@ -38,21 +38,25 @@ test('stylesFor / forFormat: which styles a format can use and what a style adds
   const cfg = playbookConfigSchema.parse(JSON.parse(fs.readFileSync('presets/robles-ai.playbook.json', 'utf8')));
   const list = formatList(cfg);
   const f = (id: string) => list.find((x) => x.id === id);
-  expect(stylesFor(formatShape(f('episodio')))).toEqual(['normal', '25d', '3d', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'ranking']);
+  expect(stylesFor(formatShape(f('episodio')))).toEqual(['normal', 'cine']);
   expect(stylesFor(formatShape(f('presentador')))).toEqual(['normal']);
-  // Informativo «Solo 2D» has no images: Isométrico draws, Cinemático is a look over any montage, Caricatura 3D brings its own images.
-  expect(stylesFor(formatShape(f('informativo')))).toEqual(['normal', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'ranking']);
+  // Informativo «Solo 2D» has no images: Isométrico draws, Cinemático is a look over any montage, Caricatura 3D, Cómic and Afiche bring their own images.
+  expect(stylesFor(formatShape(f('informativo')))).toEqual(['normal', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly']);
   // Caricatura 3D brings its own images to a «Solo 2D»: only the clips stay skipped.
   expect(skippedSteps(cfg, 'informativo', {}, 'caricatura')).toEqual(['videos']);
+  expect(skippedSteps(cfg, 'informativo', {}, 'comic')).toEqual(['videos']);
+  expect(skippedSteps(cfg, 'informativo', {}, 'caricatura2d')).toEqual([]);
   // After Preparación only the montage styles stay; none if the script was written for Isométrico.
   expect(stylesFor({}, { locked: true })).toEqual(['normal', '25d', '3d', 'cine']);
   expect(stylesFor({}, { locked: true, current: 'iso' })).toEqual([]);
-  // Isométrico adds its section, drops images and videos, and lifts the Episodio's logo and clip rules.
-  const iso = forFormat(cfg, 'episodio', {}, 'iso');
+  // Isométrico adds its section and drops images and videos in a video format…
+  const iso = forFormat(cfg, 'informativo', { visual: 'mixto' }, 'iso');
   expect(iso.sections.script).toContain('15');
-  expect(iso.script.requiredKinds).toEqual([]);
   expect(iso.script.kindCount.logo).toEqual([0, 0]);
-  expect(skippedSteps(cfg, 'episodio', {}, 'iso')).toEqual(['images', 'videos']);
+  expect(skippedSteps(cfg, 'informativo', { visual: 'mixto' }, 'iso')).toEqual(['images', 'videos']);
+  // …but the Episodio only takes Normal and Cinemático for now: Isométrico changes nothing there.
+  expect(forFormat(cfg, 'episodio', {}, 'iso')).toEqual(forFormat(cfg, 'episodio'));
+  expect(skippedSteps(cfg, 'episodio', {}, 'iso')).toEqual([]);
   // A style the format cannot use changes nothing.
   expect(forFormat(cfg, 'presentador', {}, 'caricatura')).toEqual(forFormat(cfg, 'presentador'));
 });

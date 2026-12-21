@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Maximize2 } from 'lucide-react';
+import { Check, Info } from 'lucide-react';
 import { Button, Modal, cx } from './ui';
 
 export interface PreviewItem {
@@ -7,7 +7,7 @@ export interface PreviewItem {
   label: string;
   /** One short line under the name. */
   text?: string;
-  /** The longer explanation, shown when the preview is enlarged. */
+  /** The longer explanation, shown by the card's «i» button with the enlarged preview. */
   detail?: string;
   /** A looping sample; without one the card shows a colour poster with the name. */
   video?: string;
@@ -15,7 +15,7 @@ export interface PreviewItem {
 
 /**
  * A choice shown by its look: one card per item, the preview first (playing), then the name and one short
- * line. The corner button enlarges the preview, with «Usar este» to pick it from there.
+ * line. The corner «i» opens the preview enlarged with the whole explanation, and «Usar este» to pick it from there.
  */
 export function PreviewPicker({ items, value, onChange, label, min = 150 }: { items: PreviewItem[]; value?: string; onChange: (id: string) => void; label: string; min?: number }) {
   const [big, setBig] = useState<string | null>(null);
@@ -56,25 +56,23 @@ export function PreviewPicker({ items, value, onChange, label, min = 150 }: { it
                   {it.text && <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-mute">{it.text}</span>}
                 </span>
               </button>
-              {it.video && (
-                <button
-                  type="button"
-                  title="Ver en grande"
-                  aria-label={`Ver en grande: ${it.label}`}
-                  onClick={() => setBig(it.id)}
-                  className="absolute right-2 top-2 grid size-7 place-items-center rounded-lg bg-black/55 text-white opacity-0 backdrop-blur transition-opacity hover:bg-black/75 focus-visible:opacity-100 group-hover:opacity-100"
-                >
-                  <Maximize2 className="size-3.5" aria-hidden="true" />
-                </button>
-              )}
+              <button
+                type="button"
+                title="De qué trata"
+                aria-label={`De qué trata: ${it.label}`}
+                onClick={() => setBig(it.id)}
+                className="absolute right-2 top-2 grid size-7 place-items-center rounded-full bg-black/55 text-white backdrop-blur transition-colors hover:bg-black/80"
+              >
+                <Info className="size-4" aria-hidden="true" />
+              </button>
             </div>
           );
         })}
       </div>
-      {shown?.video && (
+      {shown && (
         <Modal
           title={shown.label}
-          subtitle={shown.detail ?? shown.text}
+          subtitle={shown.text}
           onClose={() => setBig(null)}
           maxWidth={440}
           footer={
@@ -83,7 +81,8 @@ export function PreviewPicker({ items, value, onChange, label, min = 150 }: { it
             </Button>
           }
         >
-          <video src={shown.video} autoPlay loop muted playsInline controls className="mx-auto h-[min(64vh,640px)] rounded-xl bg-black" />
+          {shown.video && <video src={shown.video} autoPlay loop muted playsInline controls className="mx-auto h-[min(56vh,560px)] rounded-xl bg-black" />}
+          {shown.detail && <p className="mt-4 text-[13px] leading-relaxed text-mute">{shown.detail}</p>}
         </Modal>
       )}
     </>
