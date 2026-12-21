@@ -2,6 +2,7 @@
 // (.github/workflows/release.yml); installed copies download it in the background and install it on quit,
 // or right away when the person clicks «Reiniciar ahora» in the sidebar or in Ajustes → Acerca de.
 // What happened is written to updater.log in AdFlow's data folder.
+import { monitor } from './monitor';
 import { app } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import fs from 'node:fs';
@@ -106,6 +107,7 @@ export function startAutoUpdates(onChange: (s: UpdateState) => void, autoUpdate:
   autoUpdater.on('error', (err) => {
     const message = String(err?.message ?? err);
     log(`error: ${message}`);
+    monitor({ level: 'warn', area: 'actualizador', message: message.split('\n')[0].slice(0, 300), detail: message.slice(0, 4000) });
     // Only the first line: electron-updater appends the whole HTTP response.
     set({ status: 'error', error: message.split('\n')[0].slice(0, 300), checkedAt: new Date().toISOString() });
   });

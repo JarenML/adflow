@@ -5,6 +5,7 @@ import type { StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { api, useEpisode } from '../lib/api';
 import { BrainPanel, type ChatTarget } from '../components/BrainPanel';
+import { AutoButton } from '../components/AutoMode';
 import { EpisodeClaudeUsage } from '../components/ClaudeUsage';
 import { CompactTimeline, STEP_ICONS } from '../components/Timeline';
 import { StepNavContext } from '../components/ApproveButton';
@@ -136,6 +137,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2 pr-36">
           <EpisodeClaudeUsage episode={episode} />
+          <AutoButton episode={episode} goTo={goTo} />
           <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)}>
             Carpeta
           </Button>
@@ -217,3 +219,4 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
     </div>
   );
 }
+

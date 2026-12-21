@@ -36,7 +36,7 @@
       "brief": {
         "summary": {
           "label": "De qué trata",
-          "placeholder": "Javier cuenta en 25 s cómo la AI lee facturas."
+          "placeholder": "Javier cuenta en 25 s cómo la IA lee facturas."
         },
         "before": {
           "label": "El gancho (dolor o pregunta)",
@@ -202,7 +202,7 @@
     },
     "informativo": {
       "label": "Informativo",
-      "tagline": "Un concepto de AI, explicado fácil.",
+      "tagline": "Un concepto de IA, explicado fácil.",
       "description": "Explica un concepto de IA (qué es un agente, MCP, RAG…) con palabras simples, para alguien que no es del rubro. 30–60 s.",
       "sections": {
         "script": [

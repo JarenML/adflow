@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, uploadedAs, versionsOf, type FinalVideoUploads } from '@shared/finalVideo';
-import { coversPending, type CoversView } from '@shared/covers';
+import { coverInPanel, type CoversView } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Modal, Tooltip } from '../components/ui';
 import { PostMockup, type PostMedia } from '../components/PostMockup';
@@ -862,8 +862,22 @@ function DeliveryChecklist({ items }: { items: { label: string; done: boolean; h
  * the panel. The panel checks them again and makes the episode Terminado (Entrega aprobada), which puts
  * it in its publishing queue.
  */
-function DeliverCard({ episode, items }: { episode: EpisodeState; items: { label: string; done: boolean }[] }) {
+function DeliverCard({ episode, items, onSent }: { episode: EpisodeState; items: { label: string; done: boolean }[]; onSent: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const sendAll = async () => {
+    setSendError(null);
+    setSending(true);
+    try {
+      await api.sendAll(episode.id);
+      onSent();
+    } catch (err) {
+      setSendError(String((err as Error).message ?? err).replace(/^.*?Error: /, ''));
+    } finally {
+      setSending(false);
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const ready = items.every((i) => i.done);
   const delivered = episode.delivered;
@@ -893,9 +907,16 @@ function DeliverCard({ episode, items }: { episode: EpisodeState; items: { label
           </div>
         </div>
         {!delivered && (
-          <Button variant="primary" size="lg" icon={<PackageCheck className="size-4" />} disabled={!ready} loading={busy} onClick={() => void deliver()}>
-            Marcar como entregado
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {episode.source && !ready && (
+              <Button size="lg" icon={<CloudUpload className="size-4" />} loading={sending} onClick={() => void sendAll()}>
+                Enviar todo al panel
+              </Button>
+            )}
+            <Button variant="primary" size="lg" icon={<PackageCheck className="size-4" />} disabled={!ready || sending} loading={busy} onClick={() => void deliver()}>
+              Marcar como entregado
+            </Button>
+          </div>
         )}
       </div>
       {!delivered && (
@@ -911,6 +932,11 @@ function DeliverCard({ episode, items }: { episode: EpisodeState; items: { label
       {error && (
         <p className="selectable mt-3 text-[12px] leading-snug text-bad" role="alert">
           No se pudo marcar como entregado: {error}
+        </p>
+      )}
+      {sendError && !sending && (
+        <p className="selectable mt-3 text-[12px] leading-snug text-bad" role="alert">
+          No se pudo enviar todo: {sendError}
         </p>
       )}
     </Card>
@@ -937,8 +963,8 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
   const textsReady = Boolean(copy) && (team ? sync.sent : true);
   // 3 · Both miniaturas, uploaded as they are now.
   const made = (covers?.items ?? []).filter((i) => i.complete);
-  // With the panel: the post's cover is in it and every miniatura made is too. Without: one is made.
-  const coversReady = made.length > 0 && (team ? Boolean(episode.covers?.current) && coversPending(made).length === 0 : true);
+  // With the panel: its cover is one of the miniaturas as it is now (the other variations need not go). Without: one is made.
+  const coversReady = made.length > 0 && (team ? coverInPanel(made) : true);
   // The post shows the panel's cover (the last one sent), or else the first one made.
   const shown = made.find((i) => i.current) ?? made[0];
 
@@ -976,7 +1002,7 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
 
       <CoversCard episode={episode} step={3} locked={copy ? null : 'Primero escribe los textos de las redes (paso 2): la miniatura parte de ellos.'} />
 
-      <DeliverCard episode={episode} items={items} />
+      <DeliverCard episode={episode} items={items} onSent={reload} />
     </div>
   );
 }

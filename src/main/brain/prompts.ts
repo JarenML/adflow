@@ -4,6 +4,17 @@
 import type { EpisodeState, StepId } from '@shared/types';
 import { MAX_CLIP_S, MAX_CLIPS, MAX_DIALOGUE_WORDS } from '@shared/schemas';
 
+/**
+ * «IA» or «AI» (owner's decision, Dec 2026): in Spanish the technology is «IA», like any Spanish speaker
+ * says it; «AI» only inside the brand's names. Spanglish («la AI está cambiando el Perú») sounds wrong.
+ */
+export const AI_RULE = `- «IA» y «AI»: en español la tecnología es «IA» («la IA está impulsando el futuro del Perú», «una
+  recepcionista con IA», #IA, #InteligenciaArtificial), en la locución, los textos en pantalla, los
+  títulos, los posts y los hashtags. «AI» solo dentro de los nombres de la marca: «Robles.AI» (y
+  #RoblesAI). Las ofertas van con su nombre exacto («Reporte Rápido IA», «Diagnóstico Detallado IA»).
+  Nunca mezcles: ni «la AI», ni «Robles.IA». En la locución también se escribe «IA»; la marca, «Robles.AI».
+  Esta regla reemplaza a la de «Siempre AI, nunca IA» si el playbook todavía la trae (decisión del 21 dic 2026).`;
+
 export function systemPrompt(opts: {
   episode: EpisodeState;
   step: StepId;
@@ -26,6 +37,7 @@ Reglas de AdFlow (además del playbook):
   el resultado, propón el valor más razonable según el caso y anótalo en "pendientes" de escenas.json.
 - Los JSON deben ser válidos (UTF-8, sin comentarios). Respeta los nombres de archivo exactos.
 - Escribe en español con ortografía impecable; los prompts para generadores van en inglés.
+${AI_RULE}
 - Al terminar responde en 1–3 líneas qué hiciste (sin repetir el contenido de los archivos).
 - Las rutas del playbook (creative/social/…, public/robly-avatar/…) están dentro de
   ${opts.playbookDir || 'la carpeta del playbook'}; puedes leerlas, nunca escribas ahí.
@@ -280,8 +292,7 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
 - Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
   2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
-- Siempre «AI», nunca «IA» («una recepcionista con AI», #AI), en el texto, los títulos y los hashtags.
-  Única excepción: los nombres exactos de las ofertas («Reporte Rápido IA», «Diagnóstico Detallado IA»).
+${AI_RULE}
 
 ## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
 - Pocos y precisos: el alcance hoy lo dan las palabras clave del texto; los hashtags clasifican.
@@ -322,7 +333,7 @@ Emojis: 1–3.)
 (Lo escribe una persona del equipo en primera persona, con criterio de negocio. 700–1.300 caracteres.
 Líneas 1–2 = gancho (≤ 210 caracteres) con una observación o tensión del sector, no un anuncio. Luego
 párrafos de 1–2 líneas con espacio entre ellos: el problema concreto en ese negocio, lo que cuesta,
-cómo se resuelve hoy con AI (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
+cómo se resuelve hoy con IA (sin tecnicismos) y una lección o criterio propio. Si listas, usa → o ✅
 (máx. 3 puntos). Cierra con una pregunta abierta a otros profesionales del sector y la línea exacta «👇 Enlace en el
 primer comentario». Al final, 3 hashtags profesionales. Emojis: 0–3, solo como viñetas.)
 
