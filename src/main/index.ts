@@ -1,5 +1,5 @@
 // Electron main process: window, local file protocol and the IPC handlers behind window.adflow.
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -74,6 +74,48 @@ function serveFile(file: string, range: string | null): Response {
 
 let win: BrowserWindow | null = null;
 let pipeline: Pipeline;
+/**
+ * Windows must not sleep while AdFlow works (a render, a generation or an upload cut in half is lost): the
+ * computer stays awake while the queue has jobs, an automático run is going or something is being sent to
+ * the panel. The screen can still turn off. Idle, Windows sleeps as usual.
+ */
+const awake = { queue: false, auto: new Set<string>(), uploads: 0 };
+let blocker: number | null = null;
+let release: NodeJS.Timeout | null = null;
+/** The queue empties for a moment between one job and the next: it is let go only after a minute idle. */
+const RELEASE_AFTER_MS = 60_000;
+function keepAwake(now = false) {
+  const busy = awake.queue || awake.auto.size > 0 || awake.uploads > 0;
+  if (busy) {
+    if (release) clearTimeout(release);
+    release = null;
+  }
+  if (busy && blocker === null) {
+    blocker = powerSaveBlocker.start('prevent-app-suspension');
+    monitor({ level: 'info', area: 'proceso', message: 'Trabajando: Windows no suspenderá el equipo hasta que termine.' });
+  } else if (!busy && blocker !== null && !now) {
+    release ??= setTimeout(() => {
+      release = null;
+      keepAwake(true);
+    }, RELEASE_AFTER_MS);
+  } else if (!busy && blocker !== null) {
+    powerSaveBlocker.stop(blocker);
+    blocker = null;
+    monitor({ level: 'info', area: 'proceso', message: 'Sin trabajo en curso: Windows puede suspender el equipo otra vez.' });
+  }
+}
+/** Runs `fn` with the computer kept awake. */
+async function awakeWhile<T>(fn: () => Promise<T>): Promise<T> {
+  awake.uploads++;
+  keepAwake();
+  try {
+    return await fn();
+  } finally {
+    awake.uploads--;
+    keepAwake();
+  }
+}
+
 /** Modo automático's upload to the panel (set by registerIpc, where the uploads live). */
 let autoUpload: (id: string, variant: CoverVariant) => Promise<void> = async () => {};
 
@@ -219,10 +261,10 @@ function registerIpc() {
       return { team: true, storage: false, videos: [], error: String((err as Error).message ?? err) };
     }
   });
-  handle('uploadFinalVideo', (id: string) => uploadVideo(id));
+  handle('uploadFinalVideo', (id: string) => awakeWhile(() => uploadVideo(id)));
   autoUpload = (id, variant) => sendAll(id, variant);
   // «Enviar todo al panel»: what is missing of the video, the texts and the miniaturas, in one go (never delivered).
-  handle('sendAll', (id: string, preferred?: CoverVariant) => sendAll(id, preferred));
+  handle('sendAll', (id: string, preferred?: CoverVariant) => awakeWhile(() => sendAll(id, preferred)));
   async function sendAll(id: string, preferred?: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay panel al que enviar.');
@@ -285,7 +327,7 @@ function registerIpc() {
     }
   });
   // One miniatura, both formats, as a new cover version: the panel makes it the current one.
-  handle('uploadCovers', (id: string, variant: CoverVariant) => uploadCover(id, variant));
+  handle('uploadCovers', (id: string, variant: CoverVariant) => awakeWhile(() => uploadCover(id, variant)));
   async function uploadCover(id: string, variant: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
@@ -488,9 +530,18 @@ void app.whenReady().then(() => {
   });
 
   pipeline = new Pipeline({
-    episode: (e) => broadcast('episode', e),
+    episode: (e) => {
+      broadcast('episode', e);
+      if (e.auto?.state === 'running') awake.auto.add(e.id);
+      else awake.auto.delete(e.id);
+      keepAwake();
+    },
     activity: (a) => broadcast('activity', a),
-    queue: (q) => broadcast('queue', q),
+    queue: (q) => {
+      broadcast('queue', q);
+      awake.queue = q.jobs.length > 0;
+      keepAwake();
+    },
     pickFile: async (title, extensions) => {
       const r = await dialog.showOpenDialog(win!, { title, properties: ['openFile'], filters: [{ name: 'Video', extensions }] });
       return r.canceled ? null : r.filePaths[0];
