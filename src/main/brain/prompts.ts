@@ -3,6 +3,7 @@
 // in which format, so the app can show them.
 import { SCRIPT_STYLES, VISUAL_STYLES, type VisualStyle } from '@shared/visualStyles';
 import type { EpisodeState, StepId } from '@shared/types';
+import { INVITE_RULE } from '@shared/invite';
 import { lifeFile, MAX_LIFE } from '@shared/life';
 import { MAX_CLIP_S, MAX_CLIPS, MAX_DIALOGUE_WORDS } from '@shared/schemas';
 
@@ -40,6 +41,7 @@ Reglas de AdFlow (además del playbook):
 - Los JSON deben ser válidos (UTF-8, sin comentarios). Respeta los nombres de archivo exactos.
 - Escribe en español con ortografía impecable; los prompts para generadores van en inglés.
 ${AI_RULE}
+${INVITE_RULE}
 - Al terminar responde en 1–3 líneas qué hiciste (sin repetir el contenido de los archivos).
 - Las rutas del playbook (creative/social/…, public/robly-avatar/…) están dentro de
   ${opts.playbookDir || 'la carpeta del playbook'}; puedes leerlas, nunca escribas ahí.
@@ -453,14 +455,14 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Donde vaya el enlace escribe exactamente [ENLACE]. AdFlow pone el enlace correcto de robles.ai para
   cada red (con su variante y su seguimiento). No escribas ninguna URL ni «robles.ai/…» a mano.
 - Instagram y TikTok: el enlace del texto no se puede pulsar → NO pongas [ENLACE]; invita a ir al
-  enlace del perfil («🔗 Pruébalo gratis: enlace en el perfil»).
+  enlace del perfil («🔗 Más información: enlace en el perfil»; si hay demo, «🔗 Prueba la demo: enlace en el perfil»).
 - LinkedIn y Facebook: un enlace en el texto les baja el alcance → NO pongas [ENLACE] en el post; el
   post cierra con la línea EXACTA «👇 Enlace en el primer comentario» (sola, sin nada más en esa línea)
   y el enlace va en su sección «primer comentario». Si la red no deja comentar por su API, el panel
   cambia esa línea por el comentario: por eso tiene que ser exacta.
 - Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
-- Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
-  2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
+- Llamada a la acción real y sin exagerar, la misma del video (ver «Invitación final»): conocer más, probar la
+  demo solo si existe, o pedir el Reporte Rápido IA (gratis, 2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
 ${AI_RULE}
 
 ## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
@@ -895,7 +897,7 @@ ${look}
     "gancho": "la pregunta o el problema, 5–9 palabras, en palabras del cliente",
     "destacado": "el trozo FINAL del gancho que va en color (copiado exacto del gancho)",
     "cierre": "el resultado en dos partes: Primera frase. *Segunda frase en color.*",
-    "subtitulo": "línea gris corta: nombre de la demo o del producto · dónde probarlo"
+    "subtitulo": "línea gris corta: de qué trata · robles.ai"
   },
   "referencias": ["imágenes del episodio con la persona (0–3)", "un Robly oficial"],
   "estilo": [${frames.length ? '"2 o 3 de los cuadros del video"' : ''}],
@@ -965,7 +967,7 @@ de imágenes de escena y los clips que haya) antes de elegir.
     "gancho": "la pregunta o el problema, 6–9 palabras, en palabras del cliente",
     "destacado": "el trozo FINAL del gancho que va en color (copiado exacto del gancho)",
     "cierre": "el resultado en dos partes: Primera frase. *Segunda frase en color.*",
-    "subtitulo": "línea gris corta: nombre de la demo o del producto · dónde probarlo"
+    "subtitulo": "línea gris corta: de qué trata · robles.ai"
   },
   "personas": [
     { "imagen": "ruta/escena.png", "cara": { "x": 0.32, "y": 0.27, "ancho": 0.17 } }
