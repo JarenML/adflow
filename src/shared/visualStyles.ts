@@ -1,3 +1,4 @@
+import { LIFE_STYLES } from './life';
 import { sceneDuration, type Scene } from './schemas';
 
 /**
@@ -36,6 +37,14 @@ export const VISUAL_STYLES = [
 ] as const;
 export type VisualStyle = (typeof VISUAL_STYLES)[number]['id'];
 export const DEFAULT_STYLE: VisualStyle = 'normal';
+/** How the picker shows them: similar looks together, in this order. Every style is in exactly one group. */
+export const STYLE_GROUPS: readonly { label: string; hint: string; styles: readonly VisualStyle[] }[] = [
+  { label: 'Clásicos', hint: 'El video de siempre: solo cambian la cámara y el acabado.', styles: ['normal', '25d', '3d', 'cine'] },
+  { label: 'Personajes con vida', hint: 'Dibujos cuyo personaje respira, parpadea y puede saludar. Viene activado; se quita en Preparación.', styles: LIFE_STYLES },
+  { label: 'Personajes en 3D', hint: 'Imágenes 3D hechas con IA.', styles: ['caricatura', 'realista', 'maniqui'] },
+  { label: 'Dibujos animados', hint: 'Los dibuja y anima AdFlow, sin imágenes de IA.', styles: ['palitos', 'mascota', 'manguera', 'recortes', 'silueta', 'tinta', 'pixel', 'lowpoly'] },
+  { label: 'Para explicar', hint: 'Diagramas, datos, mapas y pasos.', styles: ['pizarra', 'minimal', 'plano', 'terminal', 'iso', 'desarme', 'mapa', 'mural'] },
+];
 /** Styles that change the script and the images, not only the montage: chosen before Preparación is approved. */
 export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly', 'maniqui', 'mural'];
 
