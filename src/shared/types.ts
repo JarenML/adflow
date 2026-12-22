@@ -477,14 +477,14 @@ export type PipelineAction =
   | { step: 'publish'; type: 'feedback'; message: string }
   /**
    * Entrega → Miniaturas. ilustrada (default): Claude writes the copy and prompts, Codex draws the 9:16
-   * and the 4:5. minimalista: Claude picks the texts and the episode's pictures, AdFlow composes 4
-   * variations per format.
+   * and the 4:5. intermedia: Codex draws one scene without text, AdFlow sets the texts.
+   * minimalista: Claude picks the texts and the episode's pictures, AdFlow composes it.
    */
   | { step: 'publish'; type: 'covers'; style?: import('./covers').CoverStyle }
   /** A change to the miniaturas (both, or only one format): Claude rewrites, they are made again. */
   | { step: 'publish'; type: 'coversFeedback'; message: string; format?: '9x16' | '4x5'; style?: import('./covers').CoverStyle }
   /** Codex draws again with the same prompts. */
-  | { step: 'publish'; type: 'coversRedraw'; format?: '9x16' | '4x5' }
+  | { step: 'publish'; type: 'coversRedraw'; format?: '9x16' | '4x5'; style?: 'ilustrada' | 'intermedia' }
   | { step: 'publish'; type: 'markPublished'; publication: Publication }
   | { step: 'publish'; type: 'unpublish' }
   | { step: StepId; type: 'approve' }

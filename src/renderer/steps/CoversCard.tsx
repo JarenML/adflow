@@ -1,15 +1,15 @@
-// Entrega, step 3 (after the final video and the texts): the miniaturas (covers), made in one of two
+// Entrega, step 3 (after the final video and the texts): the miniaturas (covers), made in one of three
 // styles: «Ilustrada» (Claude writes the copy and one image prompt per format, Codex draws the 9:16 and
-// the 4:5) or «Minimalista» (AdFlow composes 2 variations from the episode's own pictures). Each miniatura
+// the 4:5), «Intermedia» (Codex draws one scene, AdFlow sets the texts) or «Minimalista» (AdFlow composes it
+// from the episode's own pictures). One miniatura per style. Each miniatura
 // is one design in both formats: the person picks one and sends it whole to the team's panel, which makes
 // the last one sent the post's cover on Instagram and Facebook (LinkedIn and TikTok take it by hand). The
 // send bar keeps asking while a miniatura made is not in the panel.
 import { useState, type ReactNode } from 'react';
-import { CheckCircle2, ImageIcon, LayoutTemplate, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
+import { CheckCircle2, ImageIcon, LayoutTemplate, Layers, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
-import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coverInPanel, coversPending, coversToSend, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
-import { MINIMAL_VARIANT_LABEL, MINIMAL_VARIANTS } from '@shared/minimalCover';
+import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coverInPanel, coversPending, coversToSend, STYLE_VARIANT, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, inputCls, Tooltip } from '../components/ui';
 import { SendBar, SendToPanelButton } from '../components/SendToPanel';
@@ -38,15 +38,22 @@ function Hook({ text, marked }: { text: string; marked: string[] }) {
 const STYLE: Record<CoverStyle, { label: string; hint: string; working: string }> = {
   ilustrada: {
     label: 'Ilustrada · Codex',
-    hint: 'Claude escribe un gancho corto, tres beneficios y el cierre a partir del guion; Codex dibuja un afiche con la persona del episodio y la marca.',
+    hint: 'Claude escribe el titular y el cierre a partir del guion; Codex dibuja una sola escena, limpia y con el mismo estilo visual del video.',
     working: 'Claude escribe el texto de la miniatura y Codex la dibuja en los dos formatos…',
+  },
+  intermedia: {
+    label: 'Intermedia',
+    hint: 'Entre las dos: Codex dibuja una sola escena sin letras y AdFlow le pone encima el logo, el título y el cierre, siempre nítidos.',
+    working: 'Claude escribe los textos y la escena, Codex la dibuja y AdFlow compone los dos formatos…',
   },
   minimalista: {
     label: 'Minimalista',
-    hint: 'Sin dibujar con IA: AdFlow compone la miniatura con la persona y la pantalla del propio episodio, el título y el cierre. Salen 2 variaciones por formato y eliges una.',
-    working: 'Claude elige los textos y las imágenes del episodio; AdFlow compone las 2 variaciones de cada formato…',
+    hint: 'Sin dibujar con IA: AdFlow compone la miniatura con la persona y la pantalla del propio episodio, el título y el cierre.',
+    working: 'Claude elige los textos y las imágenes del episodio; AdFlow compone los dos formatos…',
   },
 };
+
+const STYLE_ICON = { ilustrada: Wand2, intermedia: Layers, minimalista: LayoutTemplate };
 
 /** A miniatura at its real shape, opening the file on click, with what is on top of it. */
 function Thumb({ episode, file, url, format, width, label, children }: { episode: EpisodeState; file?: string; url?: string; format: VideoFormat; width: number; label: string; children?: ReactNode }) {
@@ -111,7 +118,6 @@ function Miniatura({
             {selected && <span className="size-1.5 rounded-full bg-brand" />}
           </span>
           {label}
-          {variant !== 'ilustrada' && <span className="font-normal text-faint">· {MINIMAL_VARIANT_LABEL[variant]}</span>}
         </button>
         {item && <SentBadge item={item} />}
       </div>
@@ -148,12 +154,15 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
   const [style, setStyle] = useState<CoverStyle>(state?.style ?? 'ilustrada');
   const working = state?.status === 'working';
   const plan = view?.plan ?? null;
-  const minimal = view?.minimal ?? null;
+  // The «intermedia» and the «minimalista» say the same things.
+  const composed = (style === 'intermedia' ? view?.mid : style === 'minimalista' ? view?.minimal : null)?.texto ?? null;
   const items = view?.items ?? [];
   const pending = coversPending(items);
   const remoteCurrent = (view?.remote ?? []).find((c) => c.isCurrent);
   const ofStyle = items.filter((i) => variantStyle(i.variant) === style);
-  const has = style === 'ilustrada' ? Boolean(plan) || ofStyle.length > 0 : Boolean(minimal) || ofStyle.length > 0;
+  const written = style === 'ilustrada' ? Boolean(plan) : Boolean(composed);
+  const has = written || ofStyle.length > 0;
+  const StyleIcon = STYLE_ICON[style];
   // The miniatura to send: the one picked, or the first still to send, or the panel's.
   const complete = items.filter((i) => i.complete);
   const selected = complete.find((i) => i.variant === picked) ?? pending[0] ?? complete.find((i) => i.current) ?? complete[0];
@@ -163,7 +172,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
   const busyHere = working && (state?.style ?? 'ilustrada') === style;
 
   const create = () => api.act(episode.id, { step: 'publish', type: 'covers', style });
-  const redraw = (format?: VideoFormat) => api.act(episode.id, { step: 'publish', type: 'coversRedraw', format });
+  const redraw = (format?: VideoFormat) => api.act(episode.id, { step: 'publish', type: 'coversRedraw', format, style: style === 'intermedia' ? 'intermedia' : 'ilustrada' });
   const change = () => {
     if (!message.trim()) return;
     void api.act(episode.id, { step: 'publish', type: 'coversFeedback', message: message.trim(), format: target === 'both' ? undefined : target, style });
@@ -225,9 +234,11 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
         )}
       </div>
 
-      {/* The two ways to make them. */}
+      {/* The three ways to make them. */}
       <div className="mt-4 inline-flex rounded-lg border border-line-2 p-0.5 text-[12px]" role="tablist" aria-label="Estilo de la miniatura">
-        {COVER_STYLES.map((s) => (
+        {COVER_STYLES.map((s) => {
+          const Icon = STYLE_ICON[s];
+          return (
           <button
             key={s}
             type="button"
@@ -236,11 +247,12 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
             className={cx('no-drag flex items-center gap-1.5 rounded-md px-3 py-1', style === s ? 'bg-panel-2 font-medium text-ink' : 'text-faint hover:text-ink')}
             onClick={() => setStyle(s)}
           >
-            {s === 'ilustrada' ? <Wand2 className="size-3.5" /> : <LayoutTemplate className="size-3.5" />}
+            <Icon className="size-3.5" />
             {STYLE[s].label}
             {working && (state?.style ?? 'ilustrada') === s && style !== s && <span className="size-1.5 animate-pulse rounded-full bg-brand-2" />}
           </button>
-        ))}
+          );
+        })}
       </div>
 
       {!has ? (
@@ -256,13 +268,13 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
             </p>
           )}
           {!busyHere && (
-            <Button variant="primary" icon={style === 'ilustrada' ? <Wand2 className="size-4" /> : <LayoutTemplate className="size-4" />} disabled={Boolean(locked) || working} onClick={() => void create()}>
-              {style === 'ilustrada' ? 'Crear miniaturas' : 'Crear miniaturas minimalistas'}
+            <Button variant="primary" icon={<StyleIcon className="size-4" />} disabled={Boolean(locked) || working} onClick={() => void create()}>
+              Crear miniatura {COVER_VARIANT_LABEL[STYLE_VARIANT[style]].toLowerCase()}
             </Button>
           )}
           {working && !busyHere && (
             <p className="flex items-center gap-1.5 text-[12px] text-faint">
-              <Loader2 className="size-3.5 shrink-0 animate-spin" /> Se están creando las miniaturas {style === 'ilustrada' ? 'minimalistas' : 'ilustradas'}: espera a que terminen.
+              <Loader2 className="size-3.5 shrink-0 animate-spin" /> Se está creando la miniatura {state?.style ?? 'ilustrada'}: espera a que termine.
             </p>
           )}
           {!busyHere && locked && (
@@ -275,7 +287,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
         <div className="mt-4 grid gap-5 @3xl:grid-cols-[auto_minmax(0,1fr)]">
           {/* The miniaturas of this style, each with its two formats: one is picked to send. */}
           <div className="flex flex-col gap-3" role="radiogroup" aria-label="Miniatura para enviar">
-            {(style === 'ilustrada' ? (['ilustrada'] as const) : MINIMAL_VARIANTS).map((v) => (
+            {[STYLE_VARIANT[style], ...ofStyle.map((i) => i.variant).filter((v) => v !== STYLE_VARIANT[style])].map((v) => (
               <Miniatura
                 key={v}
                 episode={episode}
@@ -285,7 +297,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
                 onSelect={() => setPicked(v)}
                 spinner={spinner}
                 footer={
-                  v === 'ilustrada' && plan
+                  (v === 'ilustrada' || v === 'intermedia') && written
                     ? (format) => (
                         <Tooltip content="Codex la dibuja otra vez con el mismo texto">
                           <button
@@ -322,26 +334,22 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
                 <p className="inline-block rounded-full bg-brand/15 px-2.5 py-0.5 text-[12px] font-medium text-ink">{plan.texto.cierre}</p>
               </div>
             )}
-            {style === 'minimalista' && minimal && (
+            {composed && (
               <div className="grid gap-2 rounded-xl border border-line bg-panel-2/50 p-3.5 text-[12.5px] @xl:grid-cols-2">
                 <div>
-                  <p className="text-[11px] text-faint">Gancho (A)</p>
+                  <p className="text-[11px] text-faint">Gancho</p>
                   <p className="text-[14px] font-semibold leading-snug text-ink">
-                    <Hook text={minimal.texto.gancho} marked={minimal.texto.destacado ? [minimal.texto.destacado] : []} />
+                    <Hook text={composed.gancho} marked={composed.destacado ? [composed.destacado] : []} />
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-faint">Cierre (A) · título de B</p>
-                  <p className="font-medium text-ink">{minimal.texto.cierre.replace(/\*/g, '')}</p>
+                  <p className="text-[11px] text-faint">Cierre</p>
+                  <p className="font-medium text-ink">{composed.cierre.replace(/\*/g, '')}</p>
                 </div>
-                <div>
-                  <p className="text-[11px] text-faint">Llamada a la acción (B)</p>
-                  <p className="text-ink">{minimal.texto.cta.join(' ')}</p>
-                </div>
-                {minimal.texto.subtitulo && (
+                {composed.subtitulo && (
                   <div>
                     <p className="text-[11px] text-faint">Línea gris</p>
-                    <p className="text-mute">{minimal.texto.subtitulo}</p>
+                    <p className="text-mute">{composed.subtitulo}</p>
                   </div>
                 )}
               </div>
@@ -354,7 +362,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
             )}
 
             {/* Ask for a change. */}
-            {(style === 'ilustrada' ? plan : minimal) && (
+            {written && (
               <div className="space-y-2">
                 <label htmlFor={`cover-change-${episode.id}`} className="text-[12px] font-medium text-ink">
                   ¿Qué cambiarías?
@@ -363,7 +371,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
                   id={`cover-change-${episode.id}`}
                   className={cx(inputCls, 'min-h-[64px] resize-y')}
                   placeholder={
-                    style === 'ilustrada'
+                    style !== 'minimalista'
                       ? 'Ej.: el gancho más corto, el personaje más grande, que la persona sonría…'
                       : 'Ej.: otra imagen de la persona, la pantalla más cerca, el gancho más corto…'
                   }

@@ -311,7 +311,7 @@ function registerIpc() {
   });
   // Miniaturas: the plan, the local images and the cover versions the panel keeps.
   handle('coversView', async (id: string) => {
-    const base = { plan: pipeline.coverPlan(id), minimal: pipeline.minimalPlan(id), local: pipeline.covers(id), items: pipeline.coverItems(id) };
+    const base = { plan: pipeline.coverPlan(id), minimal: pipeline.minimalPlan(id), mid: pipeline.midPlan(id), local: pipeline.covers(id), items: pipeline.coverItems(id) };
     const remote = teamEpisode(id);
     if (!remote) return { ...base, team: false, storage: false, remote: [] };
     try {

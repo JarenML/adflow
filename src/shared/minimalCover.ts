@@ -1,6 +1,6 @@
 // Minimalist miniaturas: composed from the episode's own material, with no AI-drawn image.
 // Claude writes miniaturas/minimalista.json (texts, the person's images, the product screen); AdFlow lays
-// out 2 variations per format (9:16 and 4:5) as HTML and renders each to a JPEG.
+// out one miniatura per format (9:16 and 4:5) as HTML and renders each to a JPEG.
 //
 // The design, top to bottom: a small brand logo; the title (heavy sans, white, with its key part in the
 // accent color, 3 lines at most); the person, with the face just below the title (where the photo does not
@@ -17,14 +17,8 @@ import { COVERS_DIR } from './covers';
 
 export const MINIMAL_DIR = `${COVERS_DIR}/minimalista`;
 export const MINIMAL_PLAN = `${COVERS_DIR}/minimalista.json`;
-export const MINIMAL_VARIANTS = ['A', 'B'] as const;
-export type MinimalVariant = (typeof MINIMAL_VARIANTS)[number];
-export const minimalFile = (f: VideoFormat, v: MinimalVariant) => `${MINIMAL_DIR}/miniatura-${f}-${v}.jpg`;
-
-export const MINIMAL_VARIANT_LABEL: Record<MinimalVariant, string> = {
-  A: 'Pregunta',
-  B: 'Resultado',
-};
+/** 'B': the old second variation, only read for the episodes that sent it. */
+export const minimalFile = (f: VideoFormat, v: 'A' | 'B' = 'A') => `${MINIMAL_DIR}/miniatura-${f}-${v}.jpg`;
 
 export const DEFAULT_ACCENT = '#22D3EE';
 
@@ -39,20 +33,21 @@ const pictureSchema = z
   .refine((p) => Boolean(p.imagen) !== Boolean(p.video), { message: 'usa "imagen" o "video" (uno de los dos)' })
   .refine((p) => !p.video || p.t !== undefined, { message: 'con "video" hace falta "t" (el segundo)' });
 
+export const coverTextSchema = z.object({
+  /** The hook (question or problem), ≈ 6–9 words: the title. */
+  gancho: z.string().min(1),
+  /** The final part of the hook that goes in the accent color (exactly as written in the hook). */
+  destacado: z.string().default(''),
+  /** The result in two parts, the second between asterisks: «Pide a tiempo. *Ni te falta ni te sobra.*». */
+  cierre: z.string().min(1),
+  /** The grey line under the closing (the demo or product, and where to try it). */
+  subtitulo: z.string().default(''),
+});
+export type CoverText = z.infer<typeof coverTextSchema>;
+
 export const minimalPlanSchema = z.object({
-  texto: z.object({
-    /** The hook (question or problem), ≈ 6–9 words: the title of A and C. */
-    gancho: z.string().min(1),
-    /** The final part of the hook that goes in the accent color (exactly as written in the hook). */
-    destacado: z.string().default(''),
-    /** The result in two parts, the second between asterisks: «Pide a tiempo. *Ni te falta ni te sobra.*». */
-    cierre: z.string().min(1),
-    /** The closing of B and D, in two lines. */
-    cta: z.tuple([z.string().min(1), z.string().min(1)]),
-    /** The grey line under the closing (the demo or product, and where to try it). */
-    subtitulo: z.string().default(''),
-  }),
-  /** One or two images of the person; with two, each variation uses one. */
+  texto: coverTextSchema,
+  /** The image of the person: the first is used (plans from when there were 2 variations may have two). */
   personas: z
     .array(
       pictureSchema.and(
@@ -92,26 +87,13 @@ export function splitTitle(text: string, highlight: string): { pre: string; hl: 
   return pre ? { pre, hl } : { pre: hl, hl: '' };
 }
 
-export interface VariantSpec {
-  variant: MinimalVariant;
+export interface CoverSpec {
   title: { pre: string; hl: string };
   bottom: [string, string];
-  /** Index into plan.personas. */
-  persona: number;
 }
 
-/** The 2 variations: A the hook with the closing; B the closing as title with the call to action. */
-export function variantSpecs(plan: MinimalPlan): VariantSpec[] {
-  const [c1, c2] = splitClosing(plan.texto.cierre);
-  const question = splitTitle(plan.texto.gancho, plan.texto.destacado);
-  const result = splitTitle(`${c1} ${c2}`.trim(), c2);
-  const n = plan.personas.length;
-  const rows: [MinimalVariant, VariantSpec['title'], [string, string], number][] = [
-    ['A', question, [c1, c2], 0],
-    ['B', result, plan.texto.cta, 1],
-  ];
-  return rows.map(([variant, title, bottom, k]) => ({ variant, title, bottom, persona: k % n }));
-}
+/** The hook as title, the closing below. */
+export const coverSpec = (t: CoverText): CoverSpec => ({ title: splitTitle(t.gancho, t.destacado), bottom: splitClosing(t.cierre) });
 
 /** Heights of the design per format: logo, title, bottom shade, screen base, closing, face width and its distance to the title. */
 export const MINIMAL_LAYOUT: Record<VideoFormat, { W: number; H: number; L: number; T: number; SH: number; SB: number; BT: number; face: number; dy: number }> = {
@@ -122,10 +104,12 @@ export const MINIMAL_LAYOUT: Record<VideoFormat, { W: number; H: number; L: numb
 /** What one miniatura needs, with every picture already a URL the page can load. */
 export interface MinimalCoverInput {
   format: VideoFormat;
-  spec: VariantSpec;
+  spec: CoverSpec;
   subtitle: string;
   accent: string;
   persona: { src: string; cara: { x: number; y: number; ancho: number } | null };
+  /** The picture is a whole scene drawn for this format: it fills the frame, with lighter shades. */
+  full?: boolean;
   screen: string | null;
   sticker: string | null;
   logo: string | null;
@@ -205,7 +189,9 @@ window.__layout = (async () => {
     // The person: the face on the left just below the title; without a face, full width under the title.
     const iw = P.naturalWidth, ih = P.naturalHeight, c = persona.cara;
     let s, ox, oy;
-    if (c) {
+    if (D.full) {
+      s = Math.max(W / iw, H / ih); ox = (W - iw * s) / 2; oy = (H - ih * s) / 2;
+    } else if (c) {
       s = Y.face / (c.ancho * iw);
       ox = 330 - c.x * iw * s;
       oy = tb + Y.dy - c.y * ih * s;
@@ -218,11 +204,11 @@ window.__layout = (async () => {
     if (ox + fw < W) masks.push('linear-gradient(to left, transparent, #000 110px)');
     if (oy > 0) masks.push('linear-gradient(to bottom, transparent, #000 110px)');
     const photo = el('div', { left: px(ox), top: px(oy), width: px(fw), height: px(fh), overflow: 'hidden' });
-    if (masks.length) Object.assign(photo.style, { maskImage: masks.join(','), maskComposite: 'intersect', webkitMaskImage: masks.join(','), webkitMaskComposite: 'source-in' });
+    if (masks.length && !D.full) Object.assign(photo.style, { maskImage: masks.join(','), maskComposite: 'intersect', webkitMaskImage: masks.join(','), webkitMaskComposite: 'source-in' });
     el('img', { left: 0, top: 0, width: '100%', height: '100%' }, photo).src = P.src;
 
-    shade(0, Math.min(H, tb + 260), 250 / 255, true);
-    shade(0, tb + 60, 170 / 255, true);
+    shade(0, Math.min(H, tb + (D.full ? 160 : 260)), D.full ? 0.8 : 250 / 255, true);
+    shade(0, tb + 60, D.full ? 0.5 : 170 / 255, true);
 
     // Logo, or the brand name.
     if (LG) el('img', { left: '80px', top: px(Y.L), height: '56px', width: 'auto', maxWidth: '460px', objectFit: 'contain' }).src = LG.src;
@@ -275,6 +261,10 @@ window.__layout = (async () => {
 })();
 `;
 
+/** Pure: the highlighted part has to be in the hook. */
+export const highlightProblem = (t: CoverText): string[] =>
+  t.destacado && !t.gancho.toLowerCase().includes(t.destacado.toLowerCase()) ? ['texto.destacado tiene que ser un trozo exacto de texto.gancho'] : [];
+
 /** Pure: what is wrong with a plan beyond its shape (files that are not there). */
 export function minimalPlanProblems(plan: MinimalPlan, exists: (rel: string) => boolean): string[] {
   const out: string[] = [];
@@ -286,7 +276,5 @@ export function minimalPlanProblems(plan: MinimalPlan, exists: (rel: string) => 
   if (plan.pantalla) pic('pantalla', plan.pantalla);
   if (plan.logo && !exists(plan.logo)) out.push(`logo: no existe ${plan.logo}`);
   if (plan.sticker && !exists(plan.sticker)) out.push(`sticker: no existe ${plan.sticker}`);
-  if (plan.texto.destacado && !plan.texto.gancho.toLowerCase().includes(plan.texto.destacado.toLowerCase()))
-    out.push('texto.destacado tiene que ser un trozo exacto de texto.gancho');
-  return out;
+  return [...out, ...highlightProblem(plan.texto)];
 }

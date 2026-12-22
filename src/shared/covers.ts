@@ -15,25 +15,30 @@ export const COVER_SHAPE: Record<VideoFormat, string> = {
 export const COVERS_DIR = 'miniaturas';
 export const COVERS_PLAN = `${COVERS_DIR}/miniaturas.json`;
 /** Codex's raw image, and the JPEG of each format the panel has as its current cover (the last one sent). */
+export const COVER_FRAMES_DIR = `${COVERS_DIR}/cuadros`;
 export const coverRaw = (f: VideoFormat) => `${COVERS_DIR}/miniatura-${f}.png`;
 export const coverFile = (f: VideoFormat) => `${COVERS_DIR}/miniatura-${f}.jpg`;
 /** Codex's miniatura fitted to its size. */
 export const illustratedFile = (f: VideoFormat) => `${COVERS_DIR}/ilustrada/miniatura-${f}.jpg`;
 
 /**
- * Two ways to make them: «ilustrada» (Claude writes a prompt, Codex draws a finished poster) and
- * «minimalista» (composed by AdFlow from the episode's own images, 2 variations; see minimalCover.ts).
+ * Three ways to make them, one miniatura each (owner's decision, Dec 2026): «ilustrada» (Codex draws a finished
+ * poster), «intermedia» (Codex draws one scene without text, AdFlow sets the texts; see midCover.ts) and
+ * «minimalista» (composed by AdFlow from the episode's own images; see minimalCover.ts).
  */
-export type CoverStyle = 'ilustrada' | 'minimalista';
-export const COVER_STYLES: CoverStyle[] = ['ilustrada', 'minimalista'];
+export type CoverStyle = 'ilustrada' | 'intermedia' | 'minimalista';
+export const COVER_STYLES: CoverStyle[] = ['ilustrada', 'intermedia', 'minimalista'];
 /**
- * A miniatura: Codex's, or one of the 2 minimalist variations. Each is one design in both formats, and it
- * is chosen and sent as a whole (never the 9:16 of one with the 4:5 of another).
+ * A miniatura: one design in both formats, chosen and sent as a whole (never the 9:16 of one with the 4:5
+ * of another). 'A' is the minimalist one; 'B' was its second variation, no longer made and only kept for
+ * the episodes that already sent it to the panel.
  */
-export type CoverVariant = 'ilustrada' | 'A' | 'B';
-export const COVER_VARIANTS: CoverVariant[] = ['ilustrada', 'A', 'B'];
-export const COVER_VARIANT_LABEL: Record<CoverVariant, string> = { ilustrada: 'Ilustrada', A: 'Minimalista A', B: 'Minimalista B' };
-export const variantStyle = (v: CoverVariant): CoverStyle => (v === 'ilustrada' ? 'ilustrada' : 'minimalista');
+export type CoverVariant = 'ilustrada' | 'intermedia' | 'A' | 'B';
+export const COVER_VARIANTS: CoverVariant[] = ['ilustrada', 'intermedia', 'A', 'B'];
+export const COVER_VARIANT_LABEL: Record<CoverVariant, string> = { ilustrada: 'Ilustrada', intermedia: 'Intermedia', A: 'Minimalista', B: 'Minimalista B (anterior)' };
+/** The miniatura each style makes. */
+export const STYLE_VARIANT = { ilustrada: 'ilustrada', intermedia: 'intermedia', minimalista: 'A' } as const satisfies Record<CoverStyle, CoverVariant>;
+export const variantStyle = (v: CoverVariant): CoverStyle => (v === 'A' || v === 'B' ? 'minimalista' : v);
 
 /** One format of a miniatura on disk. */
 export interface CoverCandidate {
@@ -75,6 +80,8 @@ export const coverPlanSchema = z.object({
   }),
   /** Images given to Codex: the episode's (relative) or the playbook's brand files (absolute). */
   referencias: z.array(z.string()).max(6).default([]),
+  /** Frames of the final video (COVER_FRAMES_DIR) that show its visual style: Codex draws in that look. */
+  estilo: z.array(z.string()).max(3).default([]),
   prompts: z.object({ '9x16': z.string().min(40), '4x5': z.string().min(40) }),
 });
 export type CoverPlan = z.infer<typeof coverPlanSchema>;
@@ -118,8 +125,10 @@ export interface CoversView {
   plan: CoverPlan | null;
   /** What Claude chose for the minimalist ones (texts and pictures), or null. */
   minimal: import('./minimalCover').MinimalPlan | null;
+  /** The texts and scene prompts of the «intermedia», or null. */
+  mid: import('./midCover').MidPlan | null;
   local: LocalCover[];
-  /** Every miniatura on disk (both styles), with its two formats and its state with the panel. */
+  /** Every miniatura on disk (every style), with its two formats and its state with the panel. */
   items: CoverItem[];
   /** false: not an episode of Producción de redes. */
   team: boolean;

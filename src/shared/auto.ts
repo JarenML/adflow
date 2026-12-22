@@ -2,7 +2,7 @@
 // Videos → Voz → Render final on its own, writes the ad texts and the miniatura, and sends them to the panel
 // with the video. It never marks the episode delivered nor approves Entrega: that is the person's. Queued
 // episodes run one after another, never at the same time (renders share the computer).
-import { COVER_STYLES, COVER_VARIANTS, variantStyle, type CoverItem, type CoverState, type CoverStyle } from './covers';
+import { COVER_STYLES, STYLE_VARIANT, type CoverItem, type CoverState, type CoverStyle } from './covers';
 import type { EpisodeState, StepId } from './types';
 
 /** queued: waiting its turn · running: on `step` · review: done, waiting for your approval · error: stopped on `error`. */
@@ -11,7 +11,7 @@ export interface AutoState {
   queuedAt: string;
   step?: StepId;
   error?: string;
-  /** The miniaturas it makes and sends (chosen when it was queued; none: both). */
+  /** The miniaturas it makes and sends (chosen when it was queued; none or «ambas»: every style). */
   coverStyle?: CoverStyle | 'ambas';
   /** Video, texts and miniatura are in the panel (not delivered). */
   uploaded?: boolean;
@@ -68,11 +68,11 @@ export function autoBlock(e: AutoEpisode, clipScenes: number): string | null {
 
 /**
  * Pure: the miniatura styles still to make, one after another. The ilustrada goes last: it is the one that needs
- * Codex, and Entrega shows the last style made. A style with all its miniaturas is not made again.
+ * Codex, and Entrega shows the last style made. A style already made is not made again.
  */
 export function autoCovers(choice: CoverStyle | 'ambas', items: Pick<CoverItem, 'variant' | 'complete'>[], state?: Pick<CoverState, 'status' | 'style'>): CoverStyle[] {
   const done = (s: CoverStyle) =>
-    !(state?.style === s && state.status !== 'review') && COVER_VARIANTS.filter((v) => variantStyle(v) === s).every((v) => items.some((i) => i.variant === v && i.complete));
+    !(state?.style === s && state.status !== 'review') && items.some((i) => i.variant === STYLE_VARIANT[s] && i.complete);
   return [...COVER_STYLES].reverse().filter((s) => (choice === 'ambas' || choice === s) && !done(s));
 }
 

@@ -13,8 +13,8 @@ export interface ImageJob {
   /** Relative to cwd, or absolute (brand files of the playbook). */
   references: string[];
   /**
-   * Finished pieces of the same brand to match in finish and style only (the miniaturas of the
-   * playbook): their text, people and business are never copied. Absolute paths.
+   * Frames of the video this image is the cover of: it must look drawn by the same hand, without
+   * their text or layout. Absolute paths.
    */
   styleReferences?: string[];
   /** The official Robly (absolute path), for an image where the robot appears. */
@@ -97,7 +97,7 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
       ? `Attached image ${refs.length + 1} is Robly, the brand's official robot: draw the robot exactly like it (head and visor shape, cyan eyes, blue ear discs, «R» badge on the chest, colors), as a 3D character lit like the scene; only its pose may change.`
       : '',
     styles.length
-      ? `The last ${styles.length} attached image(s) are STYLE references only: finished thumbnails of the same brand. Match their level of finish (photorealistic, cinematic light, glow, depth), the 3D look of the robot, the typography treatment and how full and layered the layout is. Never copy their text, people, business, devices or exact composition.`
+      ? `The last ${styles.length} attached image(s) are frames of the video this image is the cover of. Their visual style wins over every other reference: same drawing or rendering technique, line, palette, texture, light and character design, for everything in the image (people and the robot included; only the brand logo stays as it is). Never copy their subtitles, text, watermark or layout.`
       : '',
     'Do not create, edit or delete any other file. Reply with the saved path only.',
     '',

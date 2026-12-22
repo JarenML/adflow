@@ -34,17 +34,19 @@ describe('autoBlock', () => {
 });
 
 describe('autoCovers', () => {
-  const made = (...v: ('ilustrada' | 'A' | 'B')[]) => v.map((variant) => ({ variant, complete: true }));
-  it('makes both unless one was picked', () => {
-    expect(autoCovers('ambas', [])).toEqual(['minimalista', 'ilustrada']);
+  const made = (...v: ('ilustrada' | 'intermedia' | 'A' | 'B')[]) => v.map((variant) => ({ variant, complete: true }));
+  it('makes the three unless one was picked', () => {
+    expect(autoCovers('ambas', [])).toEqual(['minimalista', 'intermedia', 'ilustrada']);
+    expect(autoCovers('intermedia', [])).toEqual(['intermedia']);
     expect(autoCovers('minimalista', [])).toEqual(['minimalista']);
     expect(autoCovers('ilustrada', [])).toEqual(['ilustrada']);
   });
   it('makes only what is missing or failed', () => {
-    expect(autoCovers('ambas', made('ilustrada'), { status: 'review', style: 'ilustrada' })).toEqual(['minimalista']);
-    expect(autoCovers('ambas', made('ilustrada', 'A'))).toEqual(['minimalista']);
-    expect(autoCovers('ambas', made('ilustrada', 'A', 'B'), { status: 'error', style: 'ilustrada' })).toEqual(['ilustrada']);
-    expect(autoCovers('ambas', made('ilustrada', 'A', 'B'), { status: 'review', style: 'ilustrada' })).toEqual([]);
+    expect(autoCovers('ambas', made('ilustrada'), { status: 'review', style: 'ilustrada' })).toEqual(['minimalista', 'intermedia']);
+    // The old B does not count as the minimalist one.
+    expect(autoCovers('ambas', made('ilustrada', 'intermedia', 'B'))).toEqual(['minimalista']);
+    expect(autoCovers('ambas', made('ilustrada', 'intermedia', 'A'), { status: 'error', style: 'ilustrada' })).toEqual(['ilustrada']);
+    expect(autoCovers('ambas', made('ilustrada', 'intermedia', 'A'), { status: 'review', style: 'ilustrada' })).toEqual([]);
   });
 });
 
