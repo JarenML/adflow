@@ -35,9 +35,10 @@ export function AutoButton({ episode, goTo }: { episode: EpisodeState; goTo: (s:
 }
 
 const COVER_HINT = {
-  ambas: 'Hace la ilustrada y las minimalistas; la ilustrada queda como portada.',
+  ambas: 'Hace las tres; la ilustrada queda como portada.',
   ilustrada: 'Codex la dibuja (9:16 y 4:5).',
-  minimalista: 'AdFlow las compone con las imágenes del episodio; la A queda como portada.',
+  intermedia: 'Codex dibuja la escena y AdFlow le pone los textos (9:16 y 4:5).',
+  minimalista: 'AdFlow la compone con las imágenes del episodio (9:16 y 4:5).',
 } as const;
 
 function AutoSetup({ episode, onClose, goTo }: { episode: EpisodeState; onClose: () => void; goTo: (s: StepId) => void }) {
@@ -107,9 +108,9 @@ function AutoSetup({ episode, onClose, goTo }: { episode: EpisodeState; onClose:
             <span className="block text-[12px] text-mute">{COVER_HINT[coverStyle]}</span>
           </span>
           <div className="flex gap-1 rounded-lg border border-line bg-panel p-1 text-[12px]">
-            {(['ambas', 'ilustrada', 'minimalista'] as const).map((s) => (
+            {(['ambas', 'ilustrada', 'intermedia', 'minimalista'] as const).map((s) => (
               <button key={s} className={cx('no-drag rounded-md px-2.5 py-1 font-medium capitalize', coverStyle === s ? 'bg-panel-2 text-ink' : 'text-mute hover:text-ink')} onClick={() => setCoverStyle(s)}>
-                {s}
+                {s === 'ambas' ? 'todas' : s}
               </button>
             ))}
           </div>

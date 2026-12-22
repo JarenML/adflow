@@ -154,7 +154,7 @@ export function adReference(raw: string, ep: EpisodeRef): string {
     ['Solución', ep.solution],
     ['Tipo de negocio', ep.businessType],
     ['Demo', p.demo],
-    ['Página de destino', link.variant ? `robles.ai/get-started, variante «${link.variant}»` : link.demo ? `robles.ai${link.demo} (la demo: invita a probarla)` : 'robles.ai/get-started (landing general)'],
+    ['Página de destino', link.variant ? `robles.ai/get-started, variante «${link.variant}»` : link.demo ? `robles.ai${link.demo} (una demo que existe: invita a probarla si el video trata de eso)` : 'robles.ai/get-started (landing general)'],
     ['FRASE', p.phrase],
     ['PALABRAS_CLAVE', p.keywords],
     ['ETIQUETAS', p.tags],

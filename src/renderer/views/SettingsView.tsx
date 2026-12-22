@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, CheckCircle2, ChevronRight, FileText, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
+import { BookOpen, Bot, CheckCircle2, ChevronRight, FileText, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
 import { MAX_RENDERS } from '@shared/types';
 import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
 import { api } from '../lib/api';
 import { Button, Card, cx, Field, inputCls, Modal, SectionTitle, Select, Tag } from '../components/ui';
 import { ProviderConnections } from '../components/ProviderConnections';
 import { providerLabel } from '../steps/PrepStep';
+import { McpCard } from '../components/McpCard';
 import { AboutTab } from './AboutTab';
 import { looksLikeMarkdown, Markdown } from '../components/Markdown';
 
-type Tab = 'playbook' | 'providers' | 'queue' | 'diagnostics' | 'about';
-const TABS: Tab[] = ['playbook', 'providers', 'queue', 'diagnostics', 'about'];
+type Tab = 'playbook' | 'providers' | 'mcp' | 'queue' | 'diagnostics' | 'about';
+const TABS: Tab[] = ['playbook', 'providers', 'mcp', 'queue', 'diagnostics', 'about'];
 
 const CAP_LABEL: Record<Capability, string> = { brain: 'Agente', image: 'Imágenes', video: 'Videos', voice: 'Voz', music: 'Música' };
 
@@ -99,6 +100,7 @@ export function SettingsView() {
   const tabs: [Tab, string, typeof BookOpen][] = [
     ['playbook', 'Playbook', BookOpen],
     ['providers', 'Proveedores', Plug],
+    ['mcp', 'MCP', Bot],
     ['queue', 'Cola y lotes', Gauge],
     ['diagnostics', 'Diagnóstico', Stethoscope],
     ['about', 'Acerca de', Info],
@@ -315,6 +317,8 @@ export function SettingsView() {
             {showAccounts && <AccountsModal s={s} save={save} onClose={() => setShowAccounts(false)} />}
           </div>
         )}
+
+        {tab === 'mcp' && <McpCard />}
 
         {tab === 'queue' && (
           <Card className="p-5">

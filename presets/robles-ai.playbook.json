@@ -122,8 +122,8 @@
           {
             "id": "invitacion",
             "label": "Invitación final a Robles.AI",
-            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
-            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§13, cierre)"
+            "pattern": "(pru[eé]ba|con[oó]ce|saber m[aá]s|informaci[oó]n|[uú]nete|descubre|aprende|visita|encuentra|encontrar[aá]s|entra a|conversemos|escr[ií]benos|p[ií]de|si quieres|quieres ver)[^\"]{0,120}robles(\\.| punto)",
+            "missing": "La última frase del narrador no invita a Robles.AI (conocer más, o probar la demo si existe) (§13, cierre)"
           },
           {
             "id": "cambios",
@@ -230,8 +230,8 @@
           {
             "id": "invitacion",
             "label": "Invitación final a Robles.AI",
-            "pattern": "pru[eé]ba[^\"]{0,60}robles punto",
-            "missing": "La última frase del narrador no invita a probarlo en robles punto ei ai (§14, cierre)"
+            "pattern": "(pru[eé]ba|con[oó]ce|saber m[aá]s|informaci[oó]n|[uú]nete|descubre|aprende|visita|encuentra|encontrar[aá]s|entra a|conversemos|escr[ií]benos|p[ií]de|si quieres|quieres ver)[^\"]{0,120}robles(\\.| punto)",
+            "missing": "La última frase del narrador no invita a Robles.AI (conocer más, o probar la demo si existe) (§14, cierre)"
           },
           {
             "id": "analogia",

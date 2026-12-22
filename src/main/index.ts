@@ -1,5 +1,5 @@
 // Electron main process: window, local file protocol and the IPC handlers behind window.adflow.
-import { app, BrowserWindow, dialog, ipcMain, net, powerSaveBlocker, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, powerSaveBlocker, protocol, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -8,6 +8,7 @@ import type { AdflowApi, NewEpisodeInput } from '@shared/api';
 import { checkScript, formatList } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
 import { fileUrl, Pipeline } from './pipeline';
+import { mcpSetup, mcpState, runMcp, setMcp } from './mcp';
 import { COVER_FORMATS, coversToSend, type CoverVariant } from '@shared/covers';
 import { uploadedAs } from '@shared/finalVideo';
 import { clearMonitor, errorDetail, monitor, monitorFile, onMonitor, readMonitor } from './monitor';
@@ -311,7 +312,7 @@ function registerIpc() {
   });
   // Miniaturas: the plan, the local images and the cover versions the panel keeps.
   handle('coversView', async (id: string) => {
-    const base = { plan: pipeline.coverPlan(id), minimal: pipeline.minimalPlan(id), local: pipeline.covers(id), items: pipeline.coverItems(id) };
+    const base = { plan: pipeline.coverPlan(id), minimal: pipeline.minimalPlan(id), mid: pipeline.midPlan(id), local: pipeline.covers(id), items: pipeline.coverItems(id) };
     const remote = teamEpisode(id);
     if (!remote) return { ...base, team: false, storage: false, remote: [] };
     try {
@@ -431,6 +432,10 @@ function registerIpc() {
     }
     return { elevenlabs, heygen };
   });
+  // AdFlow's own MCP server, for other AIs to create videos here.
+  handle('mcpState', () => mcpState());
+  handle('mcpEnable', (on: boolean) => setMcp(on, pipeline, app.getVersion()));
+  handle('mcpCopy', (client: 'claude' | 'codex' | 'json') => clipboard.writeText(mcpSetup(client)));
   handle('mcpServers', () => mcpServers());
   handle('mcpBalances', () => cachedMcpBalances(getDataDir()));
   handle('refreshMcpBalances', () => readMcpBalances(getDataDir()));
@@ -551,6 +556,7 @@ void app.whenReady().then(() => {
     autoUpload: (id, variant) => autoUpload(id, variant),
   });
   registerIpc();
+  void runMcp(pipeline, app.getVersion());
   createWindow();
   startAutoUpdates((u) => broadcast('update', u), loadSettings().autoUpdate);
   // The team playbook is refreshed in the background at every start.

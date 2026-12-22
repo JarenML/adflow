@@ -1,7 +1,9 @@
 // What the brain is asked to do in each step. The rules come from the playbook (the slice of the
 // master prompt for the step); these texts only add AdFlow's contract: which files to write and
 // in which format, so the app can show them.
+import { SCRIPT_STYLES, VISUAL_STYLES, type VisualStyle } from '@shared/visualStyles';
 import type { EpisodeState, StepId } from '@shared/types';
+import { INVITE_RULE } from '@shared/invite';
 import { lifeFile, MAX_LIFE } from '@shared/life';
 import { MAX_CLIP_S, MAX_CLIPS, MAX_DIALOGUE_WORDS } from '@shared/schemas';
 
@@ -39,6 +41,7 @@ Reglas de AdFlow (además del playbook):
 - Los JSON deben ser válidos (UTF-8, sin comentarios). Respeta los nombres de archivo exactos.
 - Escribe en español con ortografía impecable; los prompts para generadores van en inglés.
 ${AI_RULE}
+${INVITE_RULE}
 - Al terminar responde en 1–3 líneas qué hiciste (sin repetir el contenido de los archivos).
 - Las rutas del playbook (creative/social/…, public/robly-avatar/…) están dentro de
   ${opts.playbookDir || 'la carpeta del playbook'}; puedes leerlas, nunca escribas ahí.
@@ -452,14 +455,14 @@ red tiene el suyo, escrito para esa red; nunca copies uno en otro.
 - Donde vaya el enlace escribe exactamente [ENLACE]. AdFlow pone el enlace correcto de robles.ai para
   cada red (con su variante y su seguimiento). No escribas ninguna URL ni «robles.ai/…» a mano.
 - Instagram y TikTok: el enlace del texto no se puede pulsar → NO pongas [ENLACE]; invita a ir al
-  enlace del perfil («🔗 Pruébalo gratis: enlace en el perfil»).
+  enlace del perfil («🔗 Más información: enlace en el perfil»; si hay demo, «🔗 Prueba la demo: enlace en el perfil»).
 - LinkedIn y Facebook: un enlace en el texto les baja el alcance → NO pongas [ENLACE] en el post; el
   post cierra con la línea EXACTA «👇 Enlace en el primer comentario» (sola, sin nada más en esa línea)
   y el enlace va en su sección «primer comentario». Si la red no deja comentar por su API, el panel
   cambia esa línea por el comentario: por eso tiene que ser exacta.
 - Nunca escribas «comentario fijado» ni «fijé»: ninguna API deja fijar comentarios.
-- Llamada a la acción real y sin exagerar: probar la demo gratis o pedir el Reporte Rápido IA (gratis,
-  2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
+- Llamada a la acción real y sin exagerar, la misma del video (ver «Invitación final»): conocer más, probar la
+  demo solo si existe, o pedir el Reporte Rápido IA (gratis, 2 minutos) si encaja; nunca digas que el Diagnóstico Detallado IA es gratis.
 ${AI_RULE}
 
 ## Hashtags (al final, en una línea, en CamelCase: #EstudiosDeAbogados)
@@ -745,13 +748,17 @@ Corrige el proyecto para que renderice sin cambiar el contenido creativo.`;
 
 /**
  * Entrega → Miniaturas: the copy and one image prompt per format (9:16 and 4:5) in
- * miniaturas/miniaturas.json. Codex draws them afterwards with the playbook's reference miniaturas as
- * a style guide; the rules are §11 of the master prompt.
+ * miniaturas/miniaturas.json. Codex draws them afterwards. With a visual style, the miniatura looks like
+ * the video: Claude picks the frames (`frames`, taken by AdFlow from the final video) Codex gets as a guide.
  */
 export function coversPrompt(
-  opts: { brandFiles: string[]; styleFiles?: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] },
+  opts: { brandFiles: string[]; style?: VisualStyle; frames?: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] },
 ): string {
   const list = (files: string[], none: string) => (files.length ? files.map((f) => `  - ${f}`).join('\n') : `  (${none})`);
+  const frames = opts.frames ?? [];
+  const style = VISUAL_STYLES.find((s) => s.id === opts.style && s.id !== 'normal');
+  // The montage styles (2.5D, 3D, Cinemático) work on photos; the rest have a drawn world of their own.
+  const drawn = !!style && SCRIPT_STYLES.includes(style.id);
   const change = opts.feedback
     ? `
 ## Cambio pedido (manda sobre lo de arriba)
@@ -759,69 +766,85 @@ Lee miniaturas/miniaturas.json (ya existe) y cámbialo según esto${opts.format 
 «${opts.feedback}»
 Si cambia el texto, cámbialo en "texto" y en los dos prompts para que digan lo mismo.`
     : '';
-  return `Paso de entrega: las MINIATURAS del video (portadas), según la sección 11 del prompt maestro.
+  const look = style
+    ? `
+## El estilo manda: ${style.label}
+El video es de estilo ${style.label}: ${style.description}
+La miniatura tiene que parecer del MISMO video: quien la vea y luego lo abra reconoce el mismo mundo.
+${frames.length ? `Estos son cuadros del video final. Ábrelos TODOS y elige 2 o 3 para "estilo": los que mejor muestren la
+técnica, los colores y los personajes, con el dibujo completo (ni a medio trazar ni en plena transición).
+AdFlow se los pasa al generador como guía de estilo; no los repitas en "referencias":
+${list(frames, '')}` : 'Mira las escenas del episodio para describir su técnica, colores y personajes; deja "estilo" vacío.'}
+${drawn ? `- Todo se dibuja con esa técnica: la persona, el lugar, la pantalla, Robly y también las letras del titular
+  (p. ej. tiza en Pizarra, rótulo de cómic en Cómic). Prohibido lo fotorrealista y prohibido mezclar
+  técnicas: ni una persona de foto ni un robot 3D brillante pegados sobre un dibujo. Solo el logo queda igual.
+- La persona es el personaje del video tal como sale ahí. Si el estilo no usa personas, el protagonista es
+  lo que use el video (un objeto, un diagrama, Robly): no inventes una persona.
+- Colores: los del estilo, también para la palabra destacada.` : '- Es sobre fotos reales: conserva el acabado fotográfico y el color de esos cuadros.'}
+`
+    : '';
+  return `Paso de entrega: las MINIATURAS del video (portadas). De la sección 11 del prompt maestro toma el gancho y
+las reglas de contenido; en todo lo visual (cuántos elementos, acabado, estilo) manda lo que dice aquí.
 
 La miniatura decide si alguien ve el video: tiene que detener el pulgar en medio segundo y hacer que
-el dueño de ese negocio sienta «eso me pasa a mí». El nivel exigido es el de estas miniaturas de
-referencia (ábrelas y míralas antes de escribir; AdFlow también se las pasa al generador como guía
-de estilo, así que NO las pongas en "referencias"):
-${list(opts.styleFiles ?? [], 'no hay miniaturas de referencia en el playbook')}
+el dueño de ese negocio sienta «eso me pasa a mí». Lo logra con UNA escena clara y aire alrededor, no
+sumando elementos: se tiene que sentir natural, como un momento real de la historia y no un volante.
 
 Lee guion.md, escenas.json, anuncio.md (si existe) y el brief. Mira las imágenes del episodio
-(imagenes/ y las escenas) para elegir a la persona, su lugar, el dolor concreto y la demo real.
-
+(si las hay) para elegir a la persona, su lugar, el dolor concreto y la demo real.
+${look}
 ## Primero decide (no lo escribas en el archivo)
 - El dolor en palabras del dueño, con los OBJETOS concretos de su negocio (facturas y boletas,
   pacientes que escriben de noche, la fila de las 9). Ese es el titular.
-- ¿La miniatura vende el problema (persona agobiada) o el después (persona aliviada)? Elige el que
-  pegue más fuerte para este caso.
-- Qué se ve en la pantalla de la solución: la demo del episodio en acción, en un objeto real
-  (laptop, celular, monitor), con el antes convirtiéndose en el después.
+- ¿La miniatura vende el problema (persona agobiada) o el después (persona aliviada)? Elige uno.
+- El único momento que lo cuenta: qué hace la persona y cómo entra ahí la solución del video.
 
 ## Escribe miniaturas/miniaturas.json (JSON válido, sin comentarios)
 {
   "texto": {
     "gancho": "titular de 5–9 palabras que nombra el dolor exacto",
-    "destacado": ["las 2–4 palabras del dolor que van sobre la franja cian"],
-    "beneficios": ["ícono + 2–3 palabras", "…", "…"],
-    "cierre": "dos frases cortas con ritmo (la 2.ª en cian) o un sello corto"
+    "destacado": ["las 2–4 palabras del dolor que van resaltadas"],
+    "beneficios": ["1–2 palabras", "…", "…"],
+    "cierre": "dos frases muy cortas con ritmo"
   },
-  "referencias": ["imagenes/... con la persona del episodio (1–3)", "el logo de la lista de abajo"],
+  "referencias": ["imágenes del episodio con la persona (0–3)", "el logo de la lista de abajo", "Robly"],
+  "estilo": [${frames.length ? '"2 o 3 de los cuadros del video"' : ''}],
   "prompts": { "9x16": "...", "4x5": "..." }
 }
 
-## Cada prompt (en inglés, para el generador de imágenes): un afiche publicitario terminado
-Descríbelo capa por capa, con detalle, como un director de arte:
-1. Estilo: photorealistic cinematic advertising poster, premium studio quality, warm light of the real
-   place plus blue and cyan accents, shallow depth of field, glow on digital elements.
-2. Arriba a la izquierda: el logo «Robles.AI» (blue-violet rounded square with a white «R» + the name),
-   copiado de la referencia.
-3. Titular grande, sans grueso, blanco con sombra suave; las palabras destacadas en negrita cursiva
-   oscura sobre una franja cian brillante redondeada, con un trazo curvo cian debajo. Copia el texto
-   ENTRE COMILLAS, exacto, en español con tildes y ¿ ¡.
-4. Escena central: la persona del episodio (igual que en las referencias: rostro, ropa, lugar) en
-   primer plano con la emoción elegida; la prueba del problema a su lado (pilas de papeles, reloj,
-   sala de espera…); la solución en un dispositivo real mostrando la transformación (p. ej. el
-   documento escaneándose con un haz de luz y volviéndose una tabla con checks verdes), con íconos
-   reconocibles flotando con brillo y una flecha de flujo.
-5. Robly como personaje 3D: glossy pearl-white robot, black visor with glowing cyan smiling eyes, blue
-   ear discs, blue «R» badge on the chest, thumbs up or winking, cyan glow and small energy lines;
-   junto a la solución, sin tapar la cara de la persona.
-6. Abajo: los beneficios en tarjetas de vidrio claras (ícono + texto + check verde) o en una burbuja, y
-   el cierre en una píldora de vidrio oscuro con borde cian brillante.
-7. Reglas: todo el texto y el logo dentro del 85 % central, texto nítido y grande (máx. 3 tamaños),
-   nada de texto pequeño ni marcas de agua, ninguna cifra de resultados ni precio, ningún nombre o
-   logo real de terceros salvo íconos genéricos de apps (Excel, calendario, chat), sin WhatsApp.
-- Llena todo el cuadro: sin franjas vacías arriba ni abajo. Robly, la persona y la pantalla enteros
-  dentro del cuadro (nada cortado por el borde).
-- 9x16: vertical alto (las referencias son más cuadradas: estira la composición, no la copies). El
-  logo y el titular empiezan en el 10 % superior, la escena ocupa el centro y es más alta (persona
-  de cuerpo medio, pantalla grande), y el cierre termina cerca del 90 % inferior.
-- 4x5: casi cuadrado; reacomoda (titular arriba, persona a un lado y solución + Robly al otro,
-  beneficios y cierre abajo). No es la 9:16 recortada.
+## Cada prompt (en inglés, para el generador de imágenes)
+Descríbelo como un director de arte, en 150–250 palabras: si necesitas más, hay demasiadas cosas.
+1. Estilo: ${
+    drawn
+      ? `la técnica de ${style!.label} descrita con precisión (trazo, color, textura, luz, fondo), como se ve en
+   los cuadros elegidos. Empieza el prompt con ella y repítela al final.`
+      : `photorealistic editorial photograph, natural light of the real place, true skin and materials,
+   shallow depth of field, a calm background. No glow, no neon, no HUD graphics.`
+  }
+2. Arriba a la izquierda, pequeño: el logo «Robles.AI» copiado de la referencia.
+3. Titular grande, lo primero que se lee, sobre una zona tranquila de la imagen. Resalta las palabras
+   destacadas de UNA sola forma (${drawn ? 'la propia del estilo: color, subrayado o caja' : 'color cian o una franja cian'}), sin sumar trazos ni sombras de más.
+   Copia el texto ENTRE COMILLAS, exacto, en español con tildes y ¿ ¡.
+4. UNA escena, que ocupa casi todo el cuadro: el protagonista grande, con una emoción clara, y la solución
+   del video en un solo objeto de su lugar (la laptop, el celular, el papel) mostrando una sola cosa simple
+   que se entiende de lejos. Como mucho UN detalle que pruebe el problema.
+5. Robly dentro de la escena, más pequeño que la persona y haciendo algo con ella o con la solución
+   (mira la pantalla, sostiene el papel): no posa aparte. Blanco, visor negro con ojos cian, orejas azules,
+   «R» azul en el pecho${drawn ? ', dibujado con la técnica del estilo' : ''}.
+6. Abajo, sobre la misma imagen y sin cajas: el cierre en letra mediana y, debajo, los beneficios en UNA
+   sola línea pequeña pero legible separados por puntos («Lee · Ordena · Exporta»).
+7. Prohibido (dilo en el prompt): tarjetas, píldoras, burbujas de beneficios, filas de íconos, íconos
+   flotantes, flechas de flujo, checks sueltos, resplandores, líneas de energía, montones de objetos.
+8. Reglas: todo el texto y el logo dentro del 85 % central, nítido (máx. 3 tamaños), sin marcas de agua,
+   ninguna cifra de resultados ni precio, ningún nombre o logo real de terceros, sin WhatsApp.
+- Deja aire: al menos un tercio del cuadro es fondo tranquilo. La escena llega hasta los bordes (sin
+  franjas de relleno); la persona, Robly y la pantalla no quedan cortados de forma rara.
+- 9x16: el logo y el titular empiezan en el 10 % superior, la escena ocupa el centro y el cierre termina
+  cerca del 90 % inferior.
+- 4x5: casi cuadrado; reacomoda la misma escena. No es la 9:16 recortada.
 
 ## Referencias (máximo 6, solo PNG o JPG)
-1–3 imágenes del episodio con la persona (rutas relativas a la carpeta del episodio), el logo y un
+Imágenes del episodio con la persona si las hay (rutas relativas a la carpeta del episodio), el logo y un
 Robly oficial (PNG) de esta lista:
 ${list(opts.brandFiles, 'no hay archivos de marca en el playbook')}
 ${change}
@@ -830,8 +853,89 @@ Al terminar, responde en una línea con el titular elegido.`;
 }
 
 /**
- * Entrega → Miniaturas minimalistas: no image is drawn. Claude writes miniaturas/minimalista.json with the
- * texts and the episode's own pictures (the person, the product screen) and AdFlow composes 4 variations
+ * Entrega → Miniatura intermedia: Codex draws one scene WITHOUT text per format and AdFlow sets the title, the
+ * logo and the closing over it (src/shared/midCover.ts). Claude writes miniaturas/intermedia.json.
+ */
+export function midCoversPrompt(
+  opts: { brandFiles: string[]; style?: VisualStyle; frames?: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] },
+): string {
+  const frames = opts.frames ?? [];
+  const style = VISUAL_STYLES.find((s) => s.id === opts.style && s.id !== 'normal');
+  const drawn = !!style && SCRIPT_STYLES.includes(style.id);
+  const change = opts.feedback
+    ? `
+## Cambio pedido (manda sobre lo de arriba)
+Lee miniaturas/intermedia.json (ya existe) y cámbialo según esto${opts.format ? ` (solo se rehace la ${opts.format === '9x16' ? '9:16' : '4:5'}; el otro prompt déjalo igual)` : ''}:
+«${opts.feedback}»
+Cambia lo mínimo.`
+    : '';
+  const look = style
+    ? `
+## El estilo manda: ${style.label}
+El video es de estilo ${style.label}: ${style.description}
+La escena tiene que parecer del MISMO video.
+${frames.length ? `Abre TODOS estos cuadros del video final y elige 2 o 3 para "estilo" (los que mejor muestren la técnica, los
+colores y los personajes). No los repitas en "referencias":
+${frames.map((f) => `  - ${f}`).join('\n')}` : 'Mira las escenas del episodio para describir su técnica; deja "estilo" vacío.'}
+${drawn ? `- Toda la escena, Robly incluido, va con esa técnica: prohibido lo fotorrealista y prohibido mezclar técnicas.
+- La persona es el personaje del video. Si el estilo no usa personas, el protagonista es lo que use el video.` : '- Es sobre fotos reales: conserva el acabado fotográfico y el color de esos cuadros.'}
+`
+    : '';
+  return `Paso de entrega: la MINIATURA INTERMEDIA del video (portada), a medio camino entre la minimalista y la
+ilustrada: Codex dibuja UNA escena limpia SIN NINGÚN TEXTO y AdFlow le pone encima el logo, el título y el cierre.
+
+## Cómo queda
+La escena llena todo el cuadro. AdFlow escribe arriba a la izquierda el logo chico y el título grande en blanco con
+su parte final en el color de acento (máx. 3 líneas); abajo, el cierre en dos líneas (la 2.ª en color) y una línea
+gris. Oscurece un poco arriba y abajo para que se lea.
+
+Lee guion.md, escenas.json, anuncio.md (si existe) y el brief, y mira las imágenes del episodio (si las hay).
+${look}
+## Escribe miniaturas/intermedia.json (JSON válido, sin comentarios)
+{
+  "texto": {
+    "gancho": "la pregunta o el problema, 5–9 palabras, en palabras del cliente",
+    "destacado": "el trozo FINAL del gancho que va en color (copiado exacto del gancho)",
+    "cierre": "el resultado en dos partes: Primera frase. *Segunda frase en color.*",
+    "subtitulo": "línea gris corta: de qué trata · robles.ai"
+  },
+  "referencias": ["imágenes del episodio con la persona (0–3)", "un Robly oficial"],
+  "estilo": [${frames.length ? '"2 o 3 de los cuadros del video"' : ''}],
+  "logo": "ruta absoluta del logo o null",
+  "marca": "nombre de la marca (se escribe si no hay logo)",
+  "acento": "#22D3EE",
+  "prompts": { "9x16": "...", "4x5": "..." }
+}
+
+## Cada prompt (en inglés, 80–150 palabras)
+1. Estilo: ${drawn ? `la técnica de ${style!.label} descrita con precisión (trazo, color, textura, luz, fondo).` : 'photorealistic editorial photograph, natural light of the real place, shallow depth of field, calm background.'}
+2. UN solo momento: el protagonista grande, con una emoción clara, y la solución del video en UN objeto de su lugar
+   (laptop, celular, papel) con formas simples en la pantalla, sin letras.
+3. Robly más pequeño, dentro de la escena y haciendo algo con ella (blanco, visor negro con ojos cian, orejas azules).
+   La «R» del pecho es la única letra permitida.
+4. Zonas libres para el texto, solo con fondo tranquilo y más bien oscuro, sin caras ni objetos importantes: en la
+   9x16 el 35 % superior y el 25 % inferior; en la 4x5 el 42 % superior y el 26 % inferior. Todo lo importante va
+   entre las dos. El fondo continúa por esas zonas (sin franjas ni bordes).
+5. Prohibido (dilo en el prompt): any text, letters, numbers, captions, logos or watermarks; tarjetas, burbujas,
+   íconos flotantes, flechas, resplandores y montones de objetos.
+- 4x5: reacomoda la misma escena; no es la 9:16 recortada.
+
+## Reglas
+- referencias: máximo 6, solo PNG o JPG; no incluyas el logo (lo pone AdFlow).
+- logo: tiene que leerse sobre fondo oscuro (letras claras). Si el único logo tiene letras oscuras, pon null y
+  escribe el nombre en "marca".
+- acento: el color de acento de la marca si el playbook lo define; si no, #22D3EE.
+- Textos en español con tildes y ¿ ¡, cortos. Sin cifras de resultados, precios ni nombres reales de terceros.
+- Rutas del episodio relativas a su carpeta; las de marca, absolutas. Archivos de marca disponibles:
+${opts.brandFiles.length ? opts.brandFiles.map((f) => `  - ${f}`).join('\n') : '  (no hay archivos de marca en el playbook)'}
+${change}
+
+Al terminar, responde en una línea con el gancho elegido.`;
+}
+
+/**
+ * Entrega → Miniatura minimalista: no image is drawn. Claude writes miniaturas/minimalista.json with the
+ * texts and the episode's own pictures (the person, the product screen) and AdFlow composes one miniatura
  * per format from them (src/shared/minimalCover.ts).
  */
 export function minimalCoversPrompt(opts: { brandFiles: string[]; feedback?: string; format?: '9x16' | '4x5' } = { brandFiles: [] }): string {
@@ -843,17 +947,16 @@ Lee miniaturas/minimalista.json (ya existe) y cámbialo según esto${opts.format
 «${opts.feedback}»
 Cambia lo mínimo.`
     : '';
-  return `Paso de entrega: las MINIATURAS MINIMALISTAS del video (portadas). Aquí no se dibuja nada con IA:
-AdFlow compone cada miniatura con el material del propio episodio. Tú eliges los textos y las imágenes.
+  return `Paso de entrega: la MINIATURA MINIMALISTA del video (portada, en 9:16 y 4:5). Aquí no se dibuja nada con IA:
+AdFlow la compone con el material del propio episodio. Tú eliges los textos y las imágenes.
 
 ## Cómo queda (para que elijas bien)
 De arriba abajo, sobre fondo oscuro: el logo chico arriba a la izquierda; el título grande en blanco con
 su parte clave en el color de acento (máx. 3 líneas); la persona del video con la cara justo debajo del
 título (donde la foto no llega, la misma foto desenfocada y oscura); la pantalla del producto o la demo en
 un marco redondeado con brillo, con el personaje de la marca parado encima si lo hay; abajo el cierre en
-dos líneas (la 2.ª en el color de acento) y una línea gris. AdFlow hace 2 variaciones por formato (9:16 y
-4:5): A el gancho con el cierre y B el cierre como título con la llamada a la acción. Con dos imágenes de
-la persona, A usa la primera y B la segunda.
+dos líneas (la 2.ª en el color de acento) y una línea gris. Es una sola miniatura: elige la
+mejor imagen de la persona.
 
 Lee guion.md, escenas.json, anuncio.md (si existe) y el brief, y MIRA las imágenes del episodio (la carpeta
 de imágenes de escena y los clips que haya) antes de elegir.
@@ -864,8 +967,7 @@ de imágenes de escena y los clips que haya) antes de elegir.
     "gancho": "la pregunta o el problema, 6–9 palabras, en palabras del cliente",
     "destacado": "el trozo FINAL del gancho que va en color (copiado exacto del gancho)",
     "cierre": "el resultado en dos partes: Primera frase. *Segunda frase en color.*",
-    "cta": ["Pruébalo gratis", "en <dónde>"],
-    "subtitulo": "línea gris corta: nombre de la demo o del producto · dónde probarlo"
+    "subtitulo": "línea gris corta: de qué trata · robles.ai"
   },
   "personas": [
     { "imagen": "ruta/escena.png", "cara": { "x": 0.32, "y": 0.27, "ancho": 0.17 } }
@@ -878,7 +980,7 @@ de imágenes de escena y los clips que haya) antes de elegir.
 }
 
 ## Reglas
-- personas (1 o 2): imágenes LIMPIAS de la persona, sin textos encima: imágenes de escena o clips crudos
+- personas (una sola): imagen LIMPIA de la persona, sin textos encima: imagen de escena o clip crudo
   ({ "video": "ruta.mp4", "t": segundo } en vez de "imagen"). NUNCA el video final editado: trae
   subtítulos y rótulos que saldrían en la miniatura. Elige dónde la persona se vea
   bien: ojos abiertos, boca cerrada, cara grande y clara.
