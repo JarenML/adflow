@@ -1,8 +1,12 @@
 import { expect, test } from 'vitest';
-import { plan25d } from './visualStyles';
+import { plan25d, STYLE_GROUPS, VISUAL_STYLES } from './visualStyles';
 import type { Scene } from './schemas';
 
 const scene = (id: string, tipo: string, extra: Partial<Scene> & Record<string, unknown> = {}) => ({ id, tipo, inicio: 0, fin: 3, ...extra }) as Scene;
+
+test('every style is in exactly one group of the picker', () => {
+  expect(STYLE_GROUPS.flatMap((g) => g.styles).sort()).toEqual(VISUAL_STYLES.map((s) => s.id).sort());
+});
 
 test('one clip per real image, moves rotate and the last pulls back', () => {
   const plan = plan25d([

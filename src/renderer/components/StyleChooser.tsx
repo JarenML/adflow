@@ -1,5 +1,5 @@
 import { Check, Info } from 'lucide-react';
-import { VISUAL_STYLES, DEFAULT_STYLE, montageStylesText, stylesFor, styleMissingWhy, type VisualStyle } from '@shared/visualStyles';
+import { VISUAL_STYLES, STYLE_GROUPS, DEFAULT_STYLE, montageStylesText, stylesFor, styleMissingWhy, type VisualStyle } from '@shared/visualStyles';
 import { formatShape, type FormatInfo } from '@shared/playbookConfig';
 import { Modal } from './ui';
 import normal from '../assets/styles/normal.mp4';
@@ -34,6 +34,9 @@ import { PreviewPicker } from './PreviewPicker';
 /** A 6 s looping sample of each style, each made to show what that style does best. */
 const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly, maniqui, mural };
 
+/** Every style in the picker's order, with its group. */
+const STYLES = STYLE_GROUPS.flatMap((group) => group.styles.map((id) => ({ ...VISUAL_STYLES.find((s) => s.id === id)!, group })));
+
 /** «Estilo visual»: each style shown by its preview, with one short line. */
 /** `offer`: the styles this video can use (stylesFor); all of them by default. */
 export function StyleChooser({ value, onChange, min, offer }: { value?: VisualStyle; onChange: (v: VisualStyle) => void; min?: number; offer?: readonly VisualStyle[] }) {
@@ -43,7 +46,7 @@ export function StyleChooser({ value, onChange, min, offer }: { value?: VisualSt
       min={min}
       value={value ?? DEFAULT_STYLE}
       onChange={(id) => onChange(id as VisualStyle)}
-      items={VISUAL_STYLES.filter((s) => !offer || offer.includes(s.id)).map((s) => ({ id: s.id, label: s.label, text: s.short, detail: s.description, video: PREVIEW[s.id] }))}
+      items={STYLES.filter((s) => !offer || offer.includes(s.id)).map((s) => ({ id: s.id, label: s.label, text: s.short, detail: s.description, video: PREVIEW[s.id], group: s.group }))}
     />
   );
 }
@@ -62,7 +65,7 @@ export function StyleMatrix({ formats, onClose }: { formats: FormatInfo[]; onClo
           <thead>
             <tr className="border-b border-line text-left text-faint">
               <th className="py-2 pr-3 font-medium">Tipo de video</th>
-              {VISUAL_STYLES.map((s) => <th key={s.id} className="px-2 py-2 text-center font-medium">{s.label}</th>)}
+              {STYLES.map((s) => <th key={s.id} className="px-2 py-2 text-center font-medium">{s.label}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -74,7 +77,7 @@ export function StyleMatrix({ formats, onClose }: { formats: FormatInfo[]; onClo
                     <div className="font-medium">{r.name}</div>
                     {ok.length < VISUAL_STYLES.length && <div className="text-[11px] text-faint">{styleMissingWhy(r.shape)}</div>}
                   </td>
-                  {VISUAL_STYLES.map((s) => (
+                  {STYLES.map((s) => (
                     <td key={s.id} className="px-2 py-2 text-center">
                       {ok.includes(s.id) ? <Check className="mx-auto size-4 text-emerald-400" aria-label="Sí" /> : <span className="text-faint" aria-label="No">—</span>}
                     </td>
