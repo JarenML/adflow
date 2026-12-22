@@ -3,10 +3,12 @@ import { ArrowRight, FolderOpen, Info } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, Settings } from '@shared/types';
 import { formatShape, type FormatInfo } from '@shared/playbookConfig';
 import { montageStylesText, stylesFor } from '@shared/visualStyles';
+import { canHaveLife, lifeOn, MAX_LIFE } from '@shared/life';
 import { api } from '../lib/api';
 import { Button, Card, cx, SectionTitle } from '../components/ui';
 import { PrepOptions, type PrepChoice } from '../components/PrepOptions';
 import { StyleChooser, StyleMatrix } from '../components/StyleChooser';
+import { WebPageCard } from '../components/WebPageCard';
 
 export { billingTag, planTag, providerLabel } from '../components/PrepOptions';
 
@@ -129,9 +131,27 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
           right={<Button variant="ghost" size="sm" onClick={() => setMatrix(true)}><Info className="size-4" aria-hidden="true" /> Qué estilo va con cada video</Button>}
         />
         <StyleChooser value={episode.visualStyle} offer={offerStyles} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+        {canHaveLife(episode.visualStyle) && (
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-panel-2/40 px-4 py-3">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-[#7c5cff]"
+              checked={lifeOn(episode)}
+              onChange={(ev) => void api.patchEpisode(episode.id, { life: ev.target.checked })}
+            />
+            <span>
+              <span className="block text-[13px] font-medium text-ink">Personajes con vida</span>
+              <span className="block text-[12px] text-mute">
+                El personaje respira, parpadea y sonríe en hasta {MAX_LIFE} escenas clave, y en una puede saludar. Codex hace 1 imagen extra por cada una.
+              </span>
+            </span>
+          </label>
+        )}
         {matrix && <StyleMatrix formats={formats} onClose={() => setMatrix(false)} />}
       </Card>
       )}
+
+      <WebPageCard episodeId={episode.id} locked={locked} />
 
       <PrepOptions value={choice} onChange={(p) => void change(p)} providers={providers} settings={settings} />
 

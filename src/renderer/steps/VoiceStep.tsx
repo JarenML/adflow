@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Check, ChevronDown, CircleAlert, Coins, Hash, Loader2, Mic, Pause, Play, RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, VoiceOption } from '@shared/types';
-import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planHeygenRun, planVoiceRun } from '@shared/voiceCredits';
+import { DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRun } from '@shared/voiceCredits';
 import { languageOptions, matchesVoice, voiceIdFromQuery, type GenderFilter } from '@shared/voiceFilter';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Empty, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
@@ -68,15 +68,13 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const paid = providerId === 'elevenlabs';
   /** HeyGen goes through its MCP in Claude Code: the catalog is cached and each line costs quota. */
   const heygen = providerId === 'heygen-voice';
-  // Each paid provider has its own limit per run, in its own credits: ElevenLabs credits (1 per
-  // character) or HeyGen premium credits (1 per 1,000 characters, checked against the worst case).
-  const savedLimit = heygen ? (episode.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT) : (episode.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT);
+  const savedLimit = episode.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT;
   // «Sin límite»: the run spends what it needs; the number stays saved for when it is turned off.
-  const unlimited = !!(heygen ? episode.heygenUnlimited : episode.voiceUnlimited);
+  const unlimited = !!episode.voiceUnlimited;
   const limit = unlimited ? Infinity : savedLimit;
   const [limitDraft, setLimitDraft] = useState(String(savedLimit));
   useEffect(() => setLimitDraft(String(savedLimit)), [savedLimit]);
-  const setUnlimited = (on: boolean) => void api.patchEpisode(episode.id, heygen ? { heygenUnlimited: on } : { voiceUnlimited: on });
+  const setUnlimited = (on: boolean) => void api.patchEpisode(episode.id, { voiceUnlimited: on });
   // A line whose text changed in the script after its take counts as missing: its audio says something else.
   const missingLines = list.filter(needsTake);
   const changedLines = list.filter((l) => l.stale);
@@ -90,11 +88,12 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const generated = Math.max(0, list.length - missingLines.length - list.filter((l) => isWaiting(l) && !needsTake(l)).length);
   const planAll = planVoiceRun(list.map((l) => l.text), limit);
   const planMissing = planVoiceRun(missingLines.map((l) => l.text), limit);
-  const hgPlan = planHeygenRun(list.map((l) => l.text), limit);
+  /** HeyGen has no limit: only what the run costs, about 1 premium credit per line. */
+  const hgNeed = list.reduce((n, l) => n + heygenLineCredits(l.text), 0);
   const saveLimit = () => {
     const n = Math.max(0, Math.round(Number(limitDraft.replace(/[^\d]/g, '')) || 0));
     setLimitDraft(String(n));
-    if (n !== savedLimit) void api.patchEpisode(episode.id, heygen ? { heygenCreditLimit: n } : { voiceCreditLimit: n });
+    if (n !== savedLimit) void api.patchEpisode(episode.id, { voiceCreditLimit: n });
   };
 
   useEffect(() => {
@@ -225,12 +224,9 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
       </button>
     ) : null;
 
-  // What the limit card shows, in the provider's credits.
-  const hgNeed = hgPlan.credits;
-  const need = heygen ? hgNeed : planAll.total;
-  const overLimit = !unlimited && (paid || heygen) && (heygen ? hgPlan.fits < list.length : planAll.total > limit);
-  const fitsCount = heygen ? hgPlan.fits : planAll.fits;
-  const meterPct = !unlimited && (paid || heygen) ? Math.min(100, Math.round((need / Math.max(1, limit)) * 100)) : 0;
+  // What the limit card shows (ElevenLabs).
+  const overLimit = planAll.total > limit;
+  const meterPct = Math.min(100, Math.round((planAll.total / Math.max(1, limit)) * 100));
 
   // Two tabs: set up the voice, then hear the takes. Opens on the results once there are any.
   const view = tab ?? (generated > 0 || st === 'working' ? 'results' : 'config');
@@ -239,7 +235,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
     void api.act(episode.id, { step: 'voice', type: 'generate' });
     setTab('results');
   };
-  const generateCost = paid ? `≈ ${fmt(planAll.total)} créditos` : heygen ? (hgPlan.fits < list.length ? `≈ ${hgPlan.fits} de ${list.length} frases` : `≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'} premium`) : '';
+  const generateCost = paid ? `≈ ${fmt(planAll.total)} créditos` : heygen ? `≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'} premium` : '';
 
   return (
     <div className="space-y-5">
@@ -438,16 +434,12 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
         </div>
       </Card>
 
-      {/* ── 2. Credit limit (ElevenLabs credits or HeyGen premium credits) ─────────────────── */}
-      {(paid || heygen) && (
+      {/* ── 2. Credit limit (ElevenLabs; HeyGen has none) ───────────────────────────────────── */}
+      {paid && (
         <Card className="p-5">
           <SectionTitle
-            title={heygen ? 'Límite de créditos premium (HeyGen)' : 'Límite de créditos'}
-            hint={
-              heygen
-                ? 'AdFlow consulta tu saldo en HeyGen después de cada frase y se detiene antes de pasar el límite. Estimado: ≈ 1 crédito premium por frase (medido).'
-                : 'AdFlow verifica cada frase antes de enviarla y se detiene si superaría el límite. Un video completo usa ≈ 400–600 créditos (1 por carácter).'
-            }
+            title="Límite de créditos"
+            hint="AdFlow verifica cada frase antes de enviarla y se detiene si superaría el límite. Un video completo usa ≈ 400–600 créditos (1 por carácter)."
           />
           <div className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] items-center gap-5">
             <Field label="Por ejecución">
@@ -471,15 +463,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
             <div>
               <div className="mb-1.5 flex items-baseline justify-between text-[12.5px]">
                 <span className="text-mute">
-                  {heygen ? (
-                    <>
-                      Todas las frases ({list.length}): <span className="text-ink">≈ {hgNeed}</span> crédito{hgNeed === 1 ? '' : 's'} premium
-                    </>
-                  ) : (
-                    <>
-                      Todas las frases: <span className="text-ink">≈ {fmt(planAll.total)}</span> créditos
-                    </>
-                  )}
+                  Todas las frases: <span className="text-ink">≈ {fmt(planAll.total)}</span> créditos
                 </span>
                 {!unlimited && <span className={cx(overLimit ? 'text-warn' : 'text-faint')}>{meterPct}% del límite</span>}
               </div>
@@ -492,10 +476,8 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                 {unlimited
                   ? 'Sin límite: se generan todas las frases y se gasta lo que haga falta.'
                   : overLimit
-                  ? `Créditos insuficientes: se generarán ${fitsCount} de ${list.length} frases, hasta antes de ${list[fitsCount]?.id ?? ''}.`
-                  : heygen
-                    ? `Suficiente para todas las frases. Margen: ${limit - hgNeed} crédito(s) premium.`
-                    : `Suficiente para todas las frases. Margen: ≈ ${fmt(limit - planAll.total)}.`}
+                  ? `Créditos insuficientes: se generarán ${planAll.fits} de ${list.length} frases, hasta antes de ${list[planAll.fits]?.id ?? ''}.`
+                  : `Suficiente para todas las frases. Margen: ≈ ${fmt(limit - planAll.total)}.`}
               </p>
             </div>
           </div>

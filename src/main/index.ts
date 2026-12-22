@@ -378,6 +378,8 @@ function registerIpc() {
     return { ...r, checks: r.script ? checkScript(r.script, episodeConfig(activePlaybook(loadSettings()), pipeline.get(id))) : [] };
   });
   handle('images', (id: string) => pipeline.images(id));
+  handle('webPage', (id: string) => pipeline.webPage(id));
+  handle('captureWeb', (id: string, url: string | null) => pipeline.captureWeb(id, url));
   handle('clips', (id: string) => pipeline.clips(id));
   handle('clipCandidates', (id: string) => pipeline.clipCandidates(id));
   handle('narration', (id: string) => pipeline.narrationForPanel(id));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoBlock, nextAuto } from './auto';
+import { autoBlock, autoCovers, nextAuto } from './auto';
 import { STEP_IDS, type StepId, type StepState } from './types';
 
 const steps = (over: Partial<Record<StepId, StepState>> = {}) =>
@@ -30,6 +30,21 @@ describe('autoBlock', () => {
   });
   it('not once delivered', () => {
     expect(autoBlock({ steps: steps({ script: { status: 'approved' }, publish: { status: 'approved' } }), voice }, 0)).toMatch(/entregado/);
+  });
+});
+
+describe('autoCovers', () => {
+  const made = (...v: ('ilustrada' | 'A' | 'B')[]) => v.map((variant) => ({ variant, complete: true }));
+  it('makes both unless one was picked', () => {
+    expect(autoCovers('ambas', [])).toEqual(['minimalista', 'ilustrada']);
+    expect(autoCovers('minimalista', [])).toEqual(['minimalista']);
+    expect(autoCovers('ilustrada', [])).toEqual(['ilustrada']);
+  });
+  it('makes only what is missing or failed', () => {
+    expect(autoCovers('ambas', made('ilustrada'), { status: 'review', style: 'ilustrada' })).toEqual(['minimalista']);
+    expect(autoCovers('ambas', made('ilustrada', 'A'))).toEqual(['minimalista']);
+    expect(autoCovers('ambas', made('ilustrada', 'A', 'B'), { status: 'error', style: 'ilustrada' })).toEqual(['ilustrada']);
+    expect(autoCovers('ambas', made('ilustrada', 'A', 'B'), { status: 'review', style: 'ilustrada' })).toEqual([]);
   });
 });
 

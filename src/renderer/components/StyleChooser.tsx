@@ -27,10 +27,12 @@ import silueta from '../assets/styles/silueta.mp4';
 import recortes from '../assets/styles/recortes.mp4';
 import manguera from '../assets/styles/manguera.mp4';
 import lowpoly from '../assets/styles/lowpoly.mp4';
+import maniqui from '../assets/styles/maniqui.mp4';
+import mural from '../assets/styles/mural.mp4';
 import { PreviewPicker } from './PreviewPicker';
 
 /** A 6 s looping sample of each style, each made to show what that style does best. */
-const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly };
+const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly, maniqui, mural };
 
 /** «Estilo visual»: each style shown by its preview, with one short line. */
 /** `offer`: the styles this video can use (stylesFor); all of them by default. */

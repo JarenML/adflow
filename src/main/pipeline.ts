@@ -36,7 +36,8 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, prepareProject, renderVideo, setStamp, videoRumble, writeMaterialList, clipSpeech } from './render';
+import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, montageRhythm, prepareProject, renderVideo, RHYTHM_SHEET, setStamp, videoRumble, writeMaterialList, clipSpeech } from './render';
+import { sceneSpans } from '@shared/montageRhythm';
 import { clipSpeechProblem } from '@shared/speechEnd';
 import { rumbleList } from '@shared/rumble';
 import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
@@ -50,6 +51,10 @@ import { ensureTeamPlaybook } from './teamPlaybook';
 import { toTeamStatus } from '@shared/progress';
 import { adLinkData, adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
+import { archivePhoto, readCredits, saveCredit } from './providers/commonsPhoto';
+import { captureWeb } from './webCapture';
+import { canHaveLife, lifeOn, lifeFile, lifePrompt, lifeScenes } from '@shared/life';
+import { pageUrl, WEB_DIR, WEB_INFO, type WebPage, type WebPageView } from '@shared/webPage';
 import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverItems, coverRaw, illustratedFile, type CoverCandidate, type CoverItem, type CoverPlan, type CoverState, type CoverStyle, type CoverVariant, type LocalCover, type RemoteCover, coversInRemote } from '@shared/covers';
 import { MINIMAL_DIR, MINIMAL_LAYOUT, MINIMAL_PLAN, MINIMAL_VARIANTS, minimalCoverHtml, minimalFile, minimalPlanProblems, minimalPlanSchema, variantSpecs, type MinimalPicture, type MinimalPlan } from '@shared/minimalCover';
 import { htmlToJpeg } from './htmlStill';
@@ -60,7 +65,7 @@ import { audioMusicFile, buildMusicPlan, MUSIC_CLAUDE, MUSIC_ELEVENLABS, MUSIC_F
 import { beatsByScene, cutsToAlign, describeAnalysis } from '@shared/musicAnalysis';
 import { analyzedAlready, analyzeMusic } from './musicAnalyze';
 import { runCli } from './proc';
-import { DEFAULT_HEYGEN_CREDIT_LIMIT, DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRun } from '@shared/voiceCredits';
+import { DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRun } from '@shared/voiceCredits';
 import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
@@ -74,7 +79,7 @@ const PENDING_STYLES = 'estilos-pendientes.json';
 import { WorkQueue } from './queue';
 import { errorDetail, monitor } from './monitor';
 import type { MonitorArea, MonitorLevel } from '@shared/monitor';
-import { AUTO_STEPS, autoBlock, nextAuto, sendsToPanel, type AutoState } from '@shared/auto';
+import { AUTO_STEPS, autoBlock, autoCovers, nextAuto, sendsToPanel, type AutoState } from '@shared/auto';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
 import {
@@ -325,7 +330,7 @@ export class Pipeline {
     return e;
   }
 
-  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle'>>): EpisodeState {
+  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): EpisodeState {
     // The format decides the script, the steps and the Remotion template: it is fixed once Preparación is approved.
     const e0 = this.get(id);
     const changes = ('format' in patch && patch.format !== e0.format) || ('formatOptions' in patch && JSON.stringify(patch.formatOptions) !== JSON.stringify(e0.formatOptions));
@@ -337,6 +342,9 @@ export class Pipeline {
     const scriptStyle = (v?: VisualStyle) => !!v && SCRIPT_STYLES.includes(v);
     if (restyled && e0.steps.prep.status === 'approved' && (scriptStyle(patch.visualStyle) || scriptStyle(e0.visualStyle))) {
       throw new Error(`El estilo ${styleLabel(scriptStyle(patch.visualStyle) ? patch.visualStyle : e0.visualStyle)} cambia el guion y las imágenes: se elige en Preparación.`);
+    }
+    if ('life' in patch && lifeOn(patch) !== lifeOn(e0) && !['locked', 'ready'].includes(e0.steps.images.status)) {
+      throw new Error('«Personajes con vida» se elige antes de crear las imágenes.');
     }
     const out = this.update(id, (e) => Object.assign(e, patch));
     // A montage already made keeps its look until Claude brings the new style in («Renderizar con los cambios»).
@@ -462,7 +470,7 @@ export class Pipeline {
     this.update(id, (e) => (e.auto = auto));
   }
 
-  private queueAuto(id: string, coverStyle?: CoverStyle): void {
+  private queueAuto(id: string, coverStyle: AutoState['coverStyle'] = 'ambas'): void {
     const e = this.get(id);
     if (e.auto?.state === 'queued' || e.auto?.state === 'running') return;
     const blocked = autoBlock(e, this.clipScenes(id).length);
@@ -471,7 +479,7 @@ export class Pipeline {
       return void this.setAuto(id, { state: 'error', queuedAt: now(), error: blocked });
     }
     this.log(id, 'info', 'automático', 'Puesto en cola.');
-    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle: coverStyle ?? e.covers?.style ?? 'ilustrada' });
+    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle });
     this.activity(id, e.current, 'info', 'En cola del modo automático: seguirá solo hasta Entrega, lo subirá al panel y esperará tu aprobación.');
     void this.pumpAuto();
   }
@@ -515,7 +523,7 @@ export class Pipeline {
 
   private async runAuto(id: string): Promise<void> {
     this.autoStopped.delete(id);
-    const { queuedAt = now(), coverStyle = 'ilustrada' } = this.get(id).auto ?? {};
+    const { queuedAt = now(), coverStyle = 'ambas' } = this.get(id).auto ?? {};
     const set = (patch: Partial<AutoState>) => this.setAuto(id, { state: 'running', queuedAt, coverStyle, ...patch });
     const stopped = () => this.autoStopped.has(id) || this.get(id).auto?.state !== 'running';
     const fail = (step: StepId, error: string, detail?: string) => {
@@ -547,9 +555,8 @@ export class Pipeline {
         if (stopped()) return;
         if (this.get(id).steps.publish.status === 'error') return fail('publish', this.get(id).steps.publish.error ?? 'no se escribieron los textos.');
       }
-      const covers = this.get(id).covers;
-      if (covers?.status !== 'review' || covers.style !== coverStyle) {
-        await this.act(id, { step: 'publish', type: 'covers', style: coverStyle });
+      for (const style of autoCovers(coverStyle, this.coverItems(id), this.get(id).covers)) {
+        await this.act(id, { step: 'publish', type: 'covers', style });
         if (stopped()) return;
         if (this.get(id).covers?.status === 'error') return fail('publish', this.get(id).covers?.error ?? 'no se hicieron las miniaturas.');
       }
@@ -709,7 +716,7 @@ export class Pipeline {
     }
     if (a.step === 'images') {
       if (a.type === 'prepare') {
-        await this.brainStep(id, 'images', P.imagesPrompt(), { fresh: true, keepWorking: true });
+        await this.brainStep(id, 'images', P.imagesPrompt(this.hasLife(id)), { fresh: true, keepWorking: true });
         if (this.get(id).steps.images.status !== 'error') return this.generateImages(id);
         return;
       }
@@ -1494,8 +1501,9 @@ export class Pipeline {
 
   /** The script notes of the episode's visual style: AdFlow's (what its tools need) and the playbook's. */
   private styleScript(id: string): string {
+    const web = P.webScriptNote(this.webPage(id));
     const { style, config } = episodeStyle(activePlaybook(loadSettings()), this.get(id));
-    return P.styleScriptNote(style) + (config?.scriptNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del tipo de escenas): ${config.scriptNote}` : '');
+    return web + P.styleScriptNote(style) + (config?.scriptNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del tipo de escenas): ${config.scriptNote}` : '');
   }
 
   /** The script rules of the episode's format, in place of the Episodio ones (undefined for an Episodio). */
@@ -1555,6 +1563,12 @@ export class Pipeline {
     this.ev.episode(this.get(id));
   }
 
+  /** «Personajes con vida» is on and the episode's style can have it. */
+  private hasLife(id: string): boolean {
+    const e = this.get(id);
+    return lifeOn(e) && canHaveLife(episodeStyle(activePlaybook(loadSettings()), e).style);
+  }
+
   images(id: string): ImageItem[] {
     const e = this.get(id);
     const prompts = readJsonFile<unknown>(path.join(e.dir, 'prompts_imagenes.json'));
@@ -1562,6 +1576,8 @@ export class Pipeline {
     if (!parsed.success) return [];
     const scenes = new Map((this.script(id).script?.escenas ?? []).map((s) => [s.id, s]));
     const state = this.imageState(id);
+    const credits = readCredits(e.dir);
+    const alive = this.hasLife(id) ? lifeScenes(parsed.data.imagenes, (s) => !!scenes.get(s) && isClipScene(scenes.get(s)!)) : [];
     return parsed.data.imagenes.map((img) => {
       const abs = path.join(e.dir, img.archivo);
       const exists = fs.existsSync(abs);
@@ -1579,8 +1595,32 @@ export class Pipeline {
         description: scene?.descripcion,
         narration: scene ? sceneNarration(scene)?.text : undefined,
         clip: scene ? isClipScene(scene) : false,
+        archiveQuery: img.foto_archivo,
+        credit: exists ? credits[img.archivo] : undefined,
+        life: alive.includes(img.escena) ? { url: exists && fs.existsSync(path.join(e.dir, lifeFile(img.archivo))) ? fileUrl(path.join(e.dir, lifeFile(img.archivo))) : undefined } : undefined,
       };
     });
+  }
+
+  /** The real screenshots of «Tu página web», or null. */
+  webPage(id: string): WebPageView | null {
+    const dir = this.get(id).dir;
+    const info = readJsonFile<WebPage>(path.join(dir, WEB_DIR, WEB_INFO));
+    return info && { ...info, shots: info.shots.map((s) => ({ ...s, src: `${fileUrl(path.join(dir, s.file))}?v=${Date.parse(info.at)}` })) };
+  }
+
+  /** Captures a public page for the video (null removes it). Before the script, which is written with it. */
+  async captureWeb(id: string, typed: string | null): Promise<WebPageView | null> {
+    const e = this.get(id);
+    if (e.steps.prep.status === 'approved') throw new Error('La página web se captura en Preparación, antes de escribir el guion.');
+    if (typed === null) {
+      fs.rmSync(path.join(e.dir, WEB_DIR), { recursive: true, force: true });
+      return null;
+    }
+    const url = pageUrl(typed);
+    if (!url) throw new Error('Escribe la dirección de una página web, por ejemplo robles.ai.');
+    await captureWeb(e.dir, url);
+    return this.webPage(id);
   }
 
   private async generateImages(id: string, only?: string[]): Promise<void> {
@@ -1591,7 +1631,7 @@ export class Pipeline {
       this.setStatus(id, 'images', 'error', { error: `${info?.name ?? prov} aún no está disponible en AdFlow.` });
       return;
     }
-    const list = this.images(id).filter((i) => (only ? only.includes(i.sceneId) : !i.exists || i.status === 'error'));
+    const list = this.images(id).filter((i) => (only ? only.includes(i.sceneId) : !i.exists || i.status === 'error' || (i.life && !i.life.url)));
     if (!list.length) {
       this.setStatus(id, 'images', 'review');
       return;
@@ -1608,6 +1648,11 @@ export class Pipeline {
       const job = Promise.all(deps).then(() =>
         this.queue.add(id, 'images', 'image', `Imagen ${img.sceneId}`, async (signal) => {
           const abs = path.join(e.dir, img.file);
+          // Only its second drawing is missing: the approved image stays as it is.
+          if (!only && img.exists && img.status !== 'error') {
+            await this.drawLife(id, img, signal);
+            return this.setImageState(id, img.sceneId, { status: 'done' });
+          }
           if (fs.existsSync(abs)) {
             const vdir = path.join(path.dirname(abs), 'variantes');
             fs.mkdirSync(vdir, { recursive: true });
@@ -1615,8 +1660,28 @@ export class Pipeline {
             const n = fs.readdirSync(vdir).filter((f) => f.startsWith(`${base}_v`)).length + 1;
             fs.copyFileSync(abs, path.join(vdir, `${base}_v${n}.png`));
           }
+          if (img.archiveQuery) {
+            // A real photo of public domain; if there is none (or no connection), the prompt is drawn.
+            this.activity(id, 'images', 'tool', `Busca una foto de archivo: ${img.archiveQuery}`);
+            const photo = await archivePhoto(e.dir, img.file, img.archiveQuery, signal).catch((err) => {
+              if (signal.aborted) throw err;
+              return String((err as Error)?.message ?? err);
+            });
+            if (photo && typeof photo !== 'string') {
+              this.setImageState(id, img.sceneId, { status: 'done' });
+              this.noteForRender(id, `Imagen nueva de ${img.sceneId}`);
+              return this.activity(id, 'images', 'result', `${img.sceneId} lista: «${photo.title}» (${photo.license})`);
+            }
+            this.activity(id, 'images', 'info', `${img.sceneId}: ${photo ?? 'no hay una foto libre para esa búsqueda'}; se dibuja con su prompt.`);
+          }
           this.activity(id, 'images', 'tool', `Codex genera ${img.file}`);
           const res = await generateWithCodex({ cwd: e.dir, file: img.file, prompt: img.prompt, references: img.references, roblyReference: robly && mentionsRobly(img.prompt, img.description) ? robly : undefined, signal });
+          if (res.ok) {
+            saveCredit(e.dir, img.file, undefined);
+            // The old second drawing no longer matches the new image.
+            fs.rmSync(path.join(e.dir, lifeFile(img.file)), { force: true });
+            await this.drawLife(id, img, signal);
+          }
           this.setImageState(id, img.sceneId, res.ok ? { status: 'done' } : { status: 'error', error: res.error });
           if (res.ok) this.noteForRender(id, `Imagen nueva de ${img.sceneId}`);
           this.activity(id, 'images', res.ok ? 'result' : 'error', res.ok ? `${img.sceneId} lista` : `${img.sceneId}: ${res.error}`);
@@ -1630,6 +1695,19 @@ export class Pipeline {
     await Promise.all(jobs);
     const failed = this.images(id).filter((i) => i.status === 'error').length;
     this.setStatus(id, 'images', failed ? 'error' : 'review', failed ? { error: `${failed} imagen(es) fallaron` } : {});
+  }
+
+  /** The second drawing of a scene with «vida». If it fails, the scene stays as a still image. */
+  private async drawLife(id: string, img: ImageItem, signal: AbortSignal): Promise<void> {
+    if (!img.life) return;
+    const e = this.get(id);
+    const ask = imagePromptsSchema.safeParse(readJsonFile<unknown>(path.join(e.dir, 'prompts_imagenes.json'))).data?.imagenes.find((i) => i.escena === img.sceneId)?.vida;
+    const file = lifeFile(img.file);
+    this.activity(id, 'images', 'tool', `Codex dibuja lo que se mueve en ${img.sceneId} (${file})`);
+    const res = await generateWithCodex({ cwd: e.dir, file, prompt: lifePrompt(ask ?? {}), references: [img.file], signal });
+    if (res.ok || res.tokens) this.update(id, (x) => x.costs.push({ at: now(), step: 'images', provider: e.providers.image, label: `Imagen ${img.sceneId} con vida${res.ok ? '' : ' (falló)'}`, tokens: res.tokens }));
+    if (res.ok) this.noteForRender(id, `Segundo dibujo de ${img.sceneId} (personaje con vida): vuelve a medir sus marcas`);
+    else this.activity(id, 'images', 'error', `${img.sceneId}: no salió su segundo dibujo, así que esa escena queda quieta. ${res.error ?? ''}`.trim());
   }
 
   // ── Videos ────────────────────────────────────────────────────────────────────────────────
@@ -2015,6 +2093,7 @@ export class Pipeline {
     }
 
     // 1. The project, with the episode's latest images, clips and voices.
+    const alive = !format?.template ? this.images(id).filter((i) => i.life?.url) : [];
     let project = '';
     let material = '';
     let problem = '';
@@ -2022,7 +2101,7 @@ export class Pipeline {
       try {
         // The stamp («Recreación» + business type) belongs to the Episodio template only.
         const needs = style && !format?.template ? STYLE_NEEDS[style] : undefined;
-        const r = await prepareProject(pb, e.dir, e.serie, (t) => log(t), signal, format ? undefined : e.businessType, { template: format?.template, transcribe: format?.transcribe, needs: needs?.packages, webgl: needs?.webgl });
+        const r = await prepareProject(pb, e.dir, e.serie, (t) => log(t), signal, format ? undefined : e.businessType, { template: format?.template, transcribe: format?.transcribe, needs: needs?.packages, webgl: needs?.webgl || alive.length > 0, life: alive.length > 0 });
         project = r.dir;
         material = await writeMaterialList(r.dir);
       } catch (err) {
@@ -2044,8 +2123,8 @@ export class Pipeline {
     // The 3D and Cinemático pieces live in the Episodio template (plantilla-proyecto) only.
     const styled = !format?.template || style === '25d';
     if (!styled && style && style !== 'normal') log(`Estilo ${styleLabel(style)}: este tipo de video usa su propia plantilla y todavía no lo tiene; sale con su estilo de siempre.`, 'info');
-    const styleNote = styled ? P.styleRenderNote(style, clips25d) + (styleConfig?.renderNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del montaje de las escenas): ${styleConfig.renderNote}` : '') : '';
-    if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false, format?.renderNote) + styleNote, !e.brain.sessions.render);
+    const styleNote = styled ? P.styleRenderNote(style, clips25d) + (styleConfig?.renderNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del montaje de las escenas): ${styleConfig.renderNote}` : '') + P.lifeRenderNote(alive.map((i) => ({ scene: i.sceneId, file: path.basename(i.file) }))) : '';
+    if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false, format?.renderNote) + (this.webPage(id) ? P.WEB_RENDER_NOTE : '') + styleNote, !e.brain.sessions.render);
     if (mode === 'feedback' && message) {
       // A change asked in the chat only edits the project: the person renders when they want to see it
       // («Renderizar con los cambios»), maybe after asking for more changes.
@@ -2117,6 +2196,11 @@ export class Pipeline {
       log(`Se oye un retumbe grave (un golpe con graves profundos y cola larga) en ${rumbleList(rumble)}: quítalo antes de aprobar`, 'error');
     }
 
+    // 3c. Ritmo del montaje (shared/montageRhythm.ts): how much of each scene stands still, with a
+    // contact sheet. It only warns, like the rumble: the person may ask Claude to fix it from Render.
+    const rhythm = await this.measureRhythm(id, project, res.file);
+    if (rhythm?.warnings.length) log(`Ritmo del montaje: ${rhythm.warnings.join(' · ')}`, 'info');
+
     // 4. Master to −14 LUFS and leave the final MP4 in the episode folder.
     const final = path.join(e.dir, `${e.slug}.mp4`);
     let mastered = false;
@@ -2142,7 +2226,7 @@ export class Pipeline {
       feedNote = r.note;
     }
 
-    const report: RenderReport = { at: now(), file: path.basename(final), durationS, sizeMB: mb(final), mastered, note: [note, rumbleNote].filter(Boolean).join(' · ') || undefined, feed, feedNote };
+    const report: RenderReport = { at: now(), file: path.basename(final), durationS, sizeMB: mb(final), mastered, note: [note, rumbleNote].filter(Boolean).join(' · ') || undefined, feed, feedNote, rhythm };
     writeJson(this.renderReportFile(id), report);
     log(`Video final: ${report.file} · ${durationS?.toFixed(1) ?? '?'} s · ${report.sizeMB} MB${note ? ` · ${note}` : ''}`, 'result');
     if (feed) log(`Formato 4:5: ${feed.file} · ${feed.sizeMB} MB`, 'result');
@@ -2238,6 +2322,27 @@ export class Pipeline {
     const after = parseMusicTimes(fs.existsSync(timesFile) ? fs.readFileSync(timesFile, 'utf8') : null);
     const moved = after ? musicAnchors(after).some((a, i) => Math.abs(a.t - (before[i] ?? a.t)) > 0.02) : false;
     if (moved) log('Ojo: al ajustar los cortes se movió el logo, el drop o la escena final; la música ya no calza con ellos. Pídele a Claude que los deje como estaban.', 'error');
+  }
+
+  /** The Ritmo del montaje of a render, as the report keeps it. Null when it could not be measured; never throws. */
+  private async measureRhythm(id: string, project: string, video: string): Promise<RenderReport['rhythm']> {
+    const scenes = this.script(id).script?.escenas ?? [];
+    const timesFile = path.join(project, MUSIC_TIMES_FILE);
+    const times = parseMusicTimes(fs.existsSync(timesFile) ? fs.readFileSync(timesFile, 'utf8') : null);
+    const spans = sceneSpans(scenes, times);
+    if (!spans.length) return null;
+    this.activity(id, 'render', 'tool', 'Mide el ritmo del montaje: cuánto se queda quieta cada escena');
+    const r = await montageRhythm(project, video, spans).catch(() => null);
+    if (!r) return null;
+    const { report, sheet } = r;
+    return {
+      quietPct: Math.round(report.quiet * 100),
+      holdS: Math.round(report.holdS * 10) / 10,
+      holdScene: report.holdScene,
+      warnings: report.warnings,
+      ask: report.warnings.length ? P.rhythmFixMessage(report.warnings, sheet ? RHYTHM_SHEET : null) : null,
+      sheetUrl: sheet ? fileUrl(sheet) : null,
+    };
   }
 
   /** True when the assembled project does not match the music chosen in Preparación. */
@@ -2458,41 +2563,23 @@ export class Pipeline {
   /** The narration through the HeyGen MCP: one Claude run, one call per line, credits measured. */
   private async generateHeygenVoices(id: string, lineIds?: string[]): Promise<void> {
     const e = this.get(id);
-    const requested = this.narration(id).filter((l) => !lineIds?.length || lineIds.includes(l.id));
-    if (!requested.length) return;
-    // The credit limit is checked on the real HeyGen balance after every line (see heygenSpeech): the run
-    // stops before the line that would pass it. The lines not sent keep their old take.
-    const limit = e.heygenUnlimited ? Infinity : (e.heygenCreditLimit ?? DEFAULT_HEYGEN_CREDIT_LIMIT);
-    const lines = requested;
-    if (limit < 1) {
-      this.setStatus(id, 'voice', 'error', { error: 'El límite de créditos premium de HeyGen es 0: auméntalo para generar.' });
-      return;
-    }
+    const lines = this.narration(id).filter((l) => !lineIds?.length || lineIds.includes(l.id));
+    if (!lines.length) return;
     this.setStatus(id, 'voice', 'working', { error: undefined });
     let failed = 0;
-    let limitReached = false;
     await this.queue.add(id, 'voice', 'voice', `Voces HeyGen (${lines.length})`, async (signal) => {
-      this.activity(
-        id,
-        'voice',
-        'info',
-        Number.isFinite(limit)
-          ? `Límite de esta ejecución: ${limit} crédito(s) premium. AdFlow lee tu saldo en HeyGen después de cada frase y se detiene antes de pasarlo.`
-          : 'Sin límite de créditos premium: se generan todas las frases.',
-      );
       this.activity(id, 'voice', 'tool', `Generando ${lines.length} frase(s) con HeyGen (una solicitud por frase)`);
       const r = await heygenSpeech({
         dir: e.dir,
         outDir: path.join(e.dir, 'voces', '.heygen'),
         voiceId: e.voice!.voiceId,
         lines: lines.map((l) => ({ id: l.id, text: spoken(l.text) })),
-        creditLimit: limit,
+        creditLimit: Infinity,
         signal,
         onEvent: (b) => this.activity(id, 'voice', b.kind, b.text),
         usageFor: { episodeId: id, step: 'voice', label: 'Claude · voz (HeyGen)' },
       });
       if (r.error) this.activity(id, 'voice', 'error', r.error);
-      limitReached = !!r.limitReached;
       for (const l of lines) {
         const file = r.files[l.id];
         if (file) {
@@ -2516,10 +2603,6 @@ export class Pipeline {
       );
       this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'heygen-voice', label: `Voz del narrador (HeyGen)${spent !== null ? ` · ${spent} créditos premium` : ''}`, credits: spent ?? undefined }));
     });
-    if (limitReached) {
-      this.setStatus(id, 'voice', 'error', { error: `Se llegó al límite de ${limit} crédito(s) premium de HeyGen. Aumenta el límite para generar las frases restantes.` });
-      return;
-    }
     const missing = this.narration(id).filter(needsTake).length;
     this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : { outdated: undefined });
   }

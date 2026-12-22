@@ -18,11 +18,19 @@ export interface ProjectFormat {
   needs?: readonly string[];
   /** The style draws with WebGL (three, light leaks): Chromium uses ANGLE, also for Claude's stills. */
   webgl?: boolean;
+  /** «Personajes con vida»: the project gets PersonajeVivo.tsx and its measuring sheet. */
+  life?: boolean;
 }
 import { feedCrop } from '@shared/finalVideo';
 import { wavSamples } from '@shared/musicImage';
 import { speechEnd, speechNote } from '@shared/speechEnd';
 import { findRumble } from '@shared/rumble';
+import { frameDiffs, measureRhythm, RHYTHM_FPS, RHYTHM_H, RHYTHM_W, SHEET_EVERY_S, tileGrid, type RhythmReport, type SceneSpan } from '@shared/montageRhythm';
+import { readCredits } from './providers/commonsPhoto';
+import { WEB_DIR } from '@shared/webPage';
+import { encodePng } from './musicAnalyze';
+import personajeVivo from './montage/PersonajeVivo.tsx.txt';
+import guiaVida from './montage/guia-vida.tsx.txt';
 
 /** The playbook's templates live next to its master prompt (creative/social/playbook/ in robles.ai). */
 const templatesDir = (pb: Playbook) => path.dirname(resolveIn(pb, pb.masterPrompt));
@@ -86,6 +94,7 @@ function syncMaterial(episodeDir: string, project: string): void {
     ['voces', 'voz'],
     ['musica', 'musica'],
     ['video-25d', 'escenas-25d'],
+    [WEB_DIR, WEB_DIR],
   ];
   for (const [from, to] of pairs) {
     const src = path.join(episodeDir, from);
@@ -204,13 +213,14 @@ export async function prepareProject(
     for (const f of ['package.json', 'package-lock.json', 'tsconfig.json']) {
       if (fs.existsSync(path.join(src.dir, f))) fs.copyFileSync(path.join(src.dir, f), path.join(dest, f));
     }
-    copyDir(path.join(src.dir, 'src'), path.join(dest, 'src'));
+    // src/vida has the marks measured on the other episode's drawings.
+    copyDir(path.join(src.dir, 'src'), path.join(dest, 'src'), (_, rel) => rel !== 'vida');
     // Another episode's code without its material. Its sound effects are not carried over either: each
     // new project gets the playbook's current ones (an old «hit» rumbled like a phone vibrating).
     if (fs.existsSync(path.join(src.dir, 'public'))) {
       copyDir(path.join(src.dir, 'public'), path.join(dest, 'public'), (e, rel) => {
         const top = rel.split('/')[0];
-        return !['clips', 'voz', 'musica', 'escenas', 'escenas-25d', 'sfx'].includes(top) && !(e.isFile() && /^escena_\d+\./i.test(e.name));
+        return !['clips', 'voz', 'musica', 'escenas', 'escenas-25d', 'sfx', WEB_DIR].includes(top) && !(e.isFile() && /^escena_\d+\./i.test(e.name));
       });
     }
     const pkgFile = path.join(dest, 'package.json');
@@ -259,6 +269,11 @@ export async function prepareProject(
     const pkg = { ...JSON.parse(fs.readFileSync(path.join(template, 'package.json'), 'utf8')), name: JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8')).name };
     fs.writeFileSync(path.join(dest, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
     if (fs.existsSync(path.join(template, 'package-lock.json'))) fs.copyFileSync(path.join(template, 'package-lock.json'), path.join(dest, 'package-lock.json'));
+  }
+  if (fmt.life) {
+    fs.mkdirSync(path.join(dest, 'src', 'vida'), { recursive: true });
+    fs.writeFileSync(path.join(dest, 'src', 'PersonajeVivo.tsx'), personajeVivo);
+    fs.writeFileSync(path.join(dest, 'src', 'guia-vida.tsx'), guiaVida);
   }
   if (fmt.webgl) fs.writeFileSync(path.join(dest, 'remotion.config.ts'), "import { Config } from '@remotion/cli/config';\n\nConfig.setChromiumOpenGlRenderer('angle');\n");
 
@@ -353,6 +368,46 @@ export async function videoRumble(project: string, video: string, signal?: Abort
   }
 }
 
+/** Where the contact sheet of the last render is left, inside the project (Claude opens it from there). */
+export const RHYTHM_SHEET = 'out/ritmo.png';
+const SHEET_TILE = [144, 256] as const;
+const SHEET_COLS = 6;
+
+/**
+ * Ritmo del montaje (shared/montageRhythm.ts) of a rendered video, and its contact sheet: one frame
+ * every SHEET_EVERY_S seconds in a grid, at <project>/out/ritmo.png. Null when it could not be measured.
+ * Remotion's ffmpeg has no analysis filters, so it only decodes raw frames and the measuring is done here.
+ */
+export async function montageRhythm(project: string, video: string, spans: SceneSpan[], signal?: AbortSignal): Promise<{ report: RhythmReport; sheet: string | null } | null> {
+  const raw = path.join(project, 'out', 'ritmo.raw');
+  const ff = (args: string[]) =>
+    runCli('npx', ['remotion', 'ffmpeg', '-y', '-loglevel', 'error', '-i', video, ...args, '-c:v', 'rawvideo', '-f', 'image2pipe', raw], { cwd: project, timeoutMs: 5 * 60_000, signal });
+  const read = () => {
+    const b = fs.existsSync(raw) ? fs.readFileSync(raw) : null;
+    fs.rmSync(raw, { force: true });
+    return b;
+  };
+  try {
+    fs.mkdirSync(path.dirname(raw), { recursive: true });
+    if ((await ff(['-vf', `scale=${RHYTHM_W}:${RHYTHM_H}`, '-r', String(RHYTHM_FPS), '-pix_fmt', 'gray'])).code !== 0) return null;
+    const gray = read();
+    if (!gray?.length) return null;
+    const report = measureRhythm(frameDiffs(gray), spans);
+    let sheet: string | null = path.join(project, RHYTHM_SHEET);
+    const [tw, th] = SHEET_TILE;
+    const ok = (await ff(['-vf', `scale=${tw}:${th}`, '-r', (1 / SHEET_EVERY_S).toFixed(4), '-pix_fmt', 'rgb24'])).code === 0;
+    const rgb = ok ? read() : null;
+    if (rgb?.length) {
+      const g = tileGrid(rgb, tw, th, SHEET_COLS);
+      fs.writeFileSync(sheet, encodePng(g.rgba, g.width, g.height));
+    } else sheet = null;
+    return { report, sheet };
+  } catch {
+    fs.rmSync(raw, { force: true });
+    return null;
+  }
+}
+
 /** What Claude gets to know about the material: files and lengths, written next to the project. */
 export async function writeMaterialList(project: string): Promise<string> {
   const pub = path.join(project, 'public');
@@ -382,6 +437,13 @@ export async function writeMaterialList(project: string): Promise<string> {
       );
     lines.push('');
   }
+  const episode = path.dirname(project);
+  const web = path.join(pub, WEB_DIR);
+  const shots = fs.existsSync(web) ? fs.readdirSync(web).filter((f) => MEDIA.test(f)).sort() : [];
+  if (shots.length) lines.push(`## Capturas reales de la página web (public/${WEB_DIR}/, vista de celular de 1080×1920)`, ...shots.map((f) => `- ${WEB_DIR}/${f}`), '');
+  const credits = Object.entries(readCredits(episode));
+  if (credits.length)
+    lines.push('## Fotos de archivo reales (conservan su proporción; su crédito va pequeño junto a la foto)', ...credits.map(([f, c]) => `- escenas/${path.basename(f)} · ${c.width}×${c.height} · «${c.title}» · ${c.author} · ${c.license}`), '');
   const text = `# Material del episodio\n\nUsa estos archivos con staticFile('<carpeta>/<archivo>').\n\n${lines.join('\n')}`;
   fs.writeFileSync(path.join(project, 'MATERIAL.md'), text, 'utf8');
   return text;

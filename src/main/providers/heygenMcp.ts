@@ -269,8 +269,6 @@ export interface HeygenSpeechResult {
   errors: Record<string, string>;
   creditsBefore?: number;
   creditsAfter?: number;
-  /** The guard stopped the run before a line because it would pass the credit limit. */
-  limitReached?: boolean;
   error?: string;
 }
 
@@ -342,13 +340,12 @@ No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
 
   const out = readJson<{ credits_before?: number; credits_after?: number; lines?: { id: string; audio_url?: string | null; error?: string | null }[] }>(resultFile);
   // The guard's own record of the balance beats what Claude wrote: it is what HeyGen returned.
-  const guard = readJson<{ before?: number; current?: number; limitReached?: boolean }>(path.join(run, 'used', 'state.json'));
+  const guard = readJson<{ before?: number; current?: number }>(path.join(run, 'used', 'state.json'));
   const result: HeygenSpeechResult = {
     files: {},
     errors: {},
     creditsBefore: guard?.before ?? out?.credits_before,
     creditsAfter: guard?.current ?? out?.credits_after,
-    limitReached: !!guard?.limitReached,
   };
   if (!out) {
     result.error = `${res.error || res.text || 'Claude no devolvió un resultado.'}`.slice(0, 400);

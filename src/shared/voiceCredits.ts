@@ -21,39 +21,6 @@ export function heygenLineCredits(text: string): number {
   return Math.max(1, Math.ceil(text.length / HEYGEN_CHARS_PER_CREDIT));
 }
 
-/** Default HeyGen limit per run, in premium credits. */
-export const DEFAULT_HEYGEN_CREDIT_LIMIT = 2;
-
-export interface HeygenPlan {
-  /** Characters of all the lines. */
-  chars: number;
-  /** Premium credits of all the lines. */
-  credits: number;
-  /** Premium credits of the lines that fit under the limit. */
-  allowedCredits: number;
-  /** How many lines fit, in order. */
-  fits: number;
-}
-
-/** Pure: lines in order while their credits stay within the limit; stops at the first that doesn't. */
-export function planHeygenRun(texts: string[], limitCredits: number): HeygenPlan {
-  let chars = 0;
-  let credits = 0;
-  let allowedCredits = 0;
-  let fits = 0;
-  let stopped = false;
-  for (const t of texts) {
-    const c = heygenLineCredits(t);
-    chars += t.length;
-    credits += c;
-    if (!stopped && allowedCredits + c <= limitCredits) {
-      allowedCredits += c;
-      fits++;
-    } else stopped = true;
-  }
-  return { chars, credits, allowedCredits, fits };
-}
-
 export interface VoicePlan {
   /** Credits of all the lines. */
   total: number;
