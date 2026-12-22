@@ -31,11 +31,13 @@ export const VISUAL_STYLES = [
   { id: 'recortes', label: 'Recortes', short: 'Papel recortado en stop-motion.', description: 'Piezas de papel recortado con borde blanco y sombra sobre un papel tapiz, que se mueven a saltos como stop-motion: un muñeco de papel con chinches, objetos que entran y un título con cada letra en un color.' },
   { id: 'manguera', label: 'Manguera', short: 'Dibujo animado de los años 30.', description: 'Película en blanco y negro con grano, rayas y parpadeo: Robly en versión años 30, con brazos de manguera y guantes, baila al compás junto a objetos que también bailan, con carteles de cine mudo y cierre en iris.' },
   { id: 'lowpoly', label: 'Low poly', short: 'Mundo 3D de juego de los 90.', description: 'Un mundo 3D de polígonos planos a media resolución, como un juego de los 90: Robly en bloques recorre colinas, árboles y el local, con monedas que giran como logros y un título cromado de época.' },
+  { id: 'maniqui', label: 'Maniquí', short: 'Documental con maniquíes 3D sin cara.', description: 'Figuras 3D de maniquí gris mate sin cara actúan la historia en escenarios mínimos del negocio, con luz de estudio cálida y tono de documental: todo se cuenta con la pose y el gesto, y el mismo personaje se ve igual en todas las escenas.' },
+  { id: 'mural', label: 'Mural', short: 'Tablero de investigación con hilo rojo.', description: 'Un tablero de corcho con fotos, recortes, notas y un mapa unidos por un hilo rojo: la cámara viaja de una pieza a otra sin cortes, sellos y resaltador caen en la palabra, y al final se aleja y se entiende todo el caso. Puede usar fotos de archivo reales de dominio público.' },
 ] as const;
 export type VisualStyle = (typeof VISUAL_STYLES)[number]['id'];
 export const DEFAULT_STYLE: VisualStyle = 'normal';
 /** Styles that change the script and the images, not only the montage: chosen before Preparación is approved. */
-export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly'];
+export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly', 'maniqui', 'mural'];
 
 /** The styles approved for the playbook's own Episodio for now (owner's call, Dec 2026); the rest only for the video formats. */
 export const EPISODE_STYLES: readonly VisualStyle[] = ['normal', 'cine'];
@@ -45,7 +47,7 @@ export interface StyleShape { skipSteps?: readonly string[]; template?: string; 
 /**
  * Whether a style can be used by a format with that shape. A format with its own template (Presentador)
  * keeps its look; the drawn styles (Isométrico, Minimalista, Palitos, Desarme 3D, Mapa 3D, Mascota, Pixel, Pizarra, Tinta, Terminal, Plano, Silueta, Recortes, Manguera, Low poly) need no images,
- * Cinemático is a look over any montage, and Caricatura 3D, Ilustrado, 3D realista, Cómic, Afiche and Caricatura 2D bring their own
+ * Cinemático is a look over any montage, and Caricatura 3D, Ilustrado, 3D realista, Cómic, Afiche, Caricatura 2D, Maniquí and Mural bring their own
  * images (the playbook's needsSteps); only 2.5D and 3D work on the format's images.
  */
 export function styleAvailable(style: VisualStyle, shape: StyleShape): boolean {

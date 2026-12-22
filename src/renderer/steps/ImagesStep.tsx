@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CircleAlert, Clapperboard, Eye, ImageIcon, RefreshCw, Wand2 } from 'lucide-react';
+import { CircleAlert, Clapperboard, Eye, Sparkles, ImageIcon, RefreshCw, Wand2 } from 'lucide-react';
 import type { EpisodeState, ImageItem } from '@shared/types';
 import { api, useLive } from '../lib/api';
 import type { ChatTarget } from '../components/BrainPanel';
@@ -66,9 +66,16 @@ function ImageCard({ img, episode, onAsk, onView, active }: { img: ImageItem; ep
                 </Tag>
               </span>
             )}
+            {img.life && (
+              <span title={img.life.url || img.status !== 'done' ? 'El personaje de esta escena se mueve en el video.' : 'Falta su segundo dibujo: sin él, la escena queda quieta.'}>
+                <Tag tone={img.life.url || img.status !== 'done' ? 'cyan' : 'bad'}>
+                  <Sparkles className="size-3" aria-label="Personaje con vida" />
+                </Tag>
+              </span>
+            )}
           </span>
           <span className="flex items-center gap-1.5">
-            {img.status === 'done' && <Tag tone="ok">Lista</Tag>}
+            {img.status === 'done' && <Tag tone="ok">{img.credit ? 'Foto real' : 'Lista'}</Tag>}
             {img.status === 'error' && <Tag tone="bad">Error</Tag>}
             {img.status === 'pending' && <Tag>Pendiente</Tag>}
             <button
@@ -114,7 +121,7 @@ function ImageCard({ img, episode, onAsk, onView, active }: { img: ImageItem; ep
     {confirm && (
         <Modal
           title={`¿Regenerar la imagen de ${img.sceneId}?`}
-          subtitle="Codex dibuja una versión nueva con el mismo prompt y reemplaza la actual."
+          subtitle={img.archiveQuery ? 'AdFlow busca otra foto de archivo libre; si no hay más, Codex la dibuja. Reemplaza la actual.' : 'Codex dibuja una versión nueva con el mismo prompt y reemplaza la actual.'}
           icon={<RefreshCw className="size-4" />}
           maxWidth={460}
           onClose={() => setConfirm(false)}
@@ -172,7 +179,7 @@ export function ImagesStep({ episode, onTarget, target }: { episode: EpisodeStat
 
   const viewImg = viewing ? list.find((i) => i.sceneId === viewing) : undefined;
   const done = list.filter((i) => i.status === 'done').length;
-  const pending = list.filter((i) => i.status !== 'done' && i.status !== 'working').length;
+  const pending = list.filter((i) => i.status !== 'working' && (i.status !== 'done' || (i.life && !i.life.url))).length;
   return (
     <div className="space-y-5">
       <Card className="p-5">
@@ -214,12 +221,29 @@ export function ImagesStep({ episode, onTarget, target }: { episode: EpisodeStat
             )
           }
           extra={
-            viewImg.references.length > 0 && (
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Referencias</p>
-                <p className="selectable mt-1 font-mono text-[12px] text-mute">{viewImg.references.join(', ')}</p>
-              </div>
-            )
+            <>
+              {viewImg.credit && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Foto de archivo real</p>
+                  <p className="selectable mt-1 text-[12px] text-mute">«{viewImg.credit.title}» · {viewImg.credit.author} · {viewImg.credit.license}</p>
+                  <button className="no-drag mt-1 text-[12px] text-brand-2 hover:underline" onClick={() => void api.openPath(viewImg.credit!.source)}>
+                    Ver su página en Wikimedia Commons
+                  </button>
+                </div>
+              )}
+              {viewImg.life?.url && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Lo que se mueve</p>
+                  <img src={viewImg.life.url} alt={`Segundo dibujo de ${viewImg.sceneId}`} className="mt-1 aspect-[9/16] w-[120px] rounded-lg border border-line object-cover" />
+                </div>
+              )}
+              {viewImg.references.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-faint">Referencias</p>
+                  <p className="selectable mt-1 font-mono text-[12px] text-mute">{viewImg.references.join(', ')}</p>
+                </div>
+              )}
+            </>
           }
           onClose={() => setViewing(undefined)}
         />

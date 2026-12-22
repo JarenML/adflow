@@ -155,7 +155,7 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'heygenCreditLimit' | 'voiceUnlimited' | 'heygenUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
   /** Monitoreo: the app-wide log (oldest first), clearing it, its file, and an error of the window. */
   monitorEntries(): Promise<import('./monitor').MonitorEntry[]>;
@@ -169,6 +169,9 @@ export interface AdflowApi {
 
   script(id: string): Promise<{ script: Script | null; guion: string | null; checks: ScriptCheck[]; error?: string }>;
   images(id: string): Promise<ImageItem[]>;
+  /** «Tu página web» (Preparación): its real screenshots, or null; capturing replaces them, null removes them. */
+  webPage(id: string): Promise<import('./webPage').WebPageView | null>;
+  captureWeb(id: string, url: string | null): Promise<import('./webPage').WebPageView | null>;
   clips(id: string): Promise<ClipItem[]>;
   /** Real scenes of the script that stay as an image (could become a clip). */
   clipCandidates(id: string): Promise<ClipCandidate[]>;
@@ -291,6 +294,8 @@ export const API_METHODS = [
   'queue',
   'script',
   'images',
+  'webPage',
+  'captureWeb',
   'clips',
   'clipCandidates',
   'narration',

@@ -5,6 +5,7 @@
 // that builds and renders it.
 import { useRef, useState, type ReactNode } from 'react';
 import {
+  Activity,
   CheckCircle2,
   CircleAlert,
   Clapperboard,
@@ -252,6 +253,12 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
   const sizeOk = report ? report.sizeMB < 100 : false;
   // Turned off on purpose in Preparación: not a failure.
   const feedOk = Boolean(data?.feed) || episode.feed45 === false;
+  // Ritmo del montaje: only for renders made since it is measured.
+  const rhythm = report?.rhythm;
+  const rhythmOk = rhythm ? rhythm.warnings.length === 0 : null;
+  const checks = [durationOk, sizeOk, !!report?.mastered, feedOk, ...(rhythmOk === null ? [] : [rhythmOk])];
+  const [showSheet, setShowSheet] = useState(false);
+  const askRhythm = () => rhythm?.ask && api.act(episode.id, { step: 'render', type: 'feedback', message: rhythm.ask });
   const rerender = () => api.act(episode.id, { step: 'render', type: 'rerender' });
 
   // Why there is no 4:5, and what can be done about it.
@@ -500,8 +507,8 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
               title="Control automático"
               info="AdFlow mide el video al renderizarlo."
               right={
-                <span className={cx('text-[12px] font-medium', durationOk && sizeOk && report?.mastered && feedOk ? 'text-ok' : 'text-warn')}>
-                  {[durationOk, sizeOk, !!report?.mastered, feedOk].filter(Boolean).length} de 4 cumplen
+                <span className={cx('text-[12px] font-medium', checks.every(Boolean) ? 'text-ok' : 'text-warn')}>
+                  {checks.filter(Boolean).length} de {checks.length} cumplen
                 </span>
               }
             />
@@ -529,7 +536,47 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                   ) : undefined
                 }
               />
+              {rhythm && (
+                <CheckRow
+                  ok={rhythm.warnings.length === 0}
+                  icon={<Activity className="size-4" />}
+                  label="Ritmo del montaje"
+                  value={`${rhythm.quietPct} % quieto`}
+                  target={rhythm.holdScene ? `Pausa más larga ${rhythm.holdS.toFixed(1).replace('.', ',')} s en ${rhythm.holdScene} · que no parezca diapositivas` : 'Que no parezca diapositivas'}
+                />
+              )}
             </ul>
+            {rhythm && (rhythm.warnings.length > 0 || rhythm.sheetUrl) && (
+              <div className={cx('mt-3 rounded-xl border p-3.5', rhythm.warnings.length ? 'border-warn/30 bg-warn/5' : 'border-line bg-panel-2/30')}>
+                {rhythm.warnings.length > 0 && (
+                  <ul className="space-y-1">
+                    {rhythm.warnings.map((w) => (
+                      <li key={w} className="flex items-start gap-1.5 text-[12px] leading-snug text-mute">
+                        <CircleAlert className="mt-px size-3.5 shrink-0 text-warn" aria-hidden="true" />
+                        <span className="selectable">{w}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className={cx('flex flex-wrap items-center justify-between gap-2', rhythm.warnings.length > 0 && 'mt-3 border-t border-warn/20 pt-3')}>
+                  {rhythm.sheetUrl ? (
+                    <Button size="sm" variant="ghost" icon={<ImageIcon className="size-3.5" />} onClick={() => setShowSheet((v) => !v)} aria-expanded={showSheet}>
+                      {showSheet ? 'Ocultar cuadros' : 'Ver cuadros del video'}
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
+                  {rhythm.ask && (
+                    <Button size="sm" variant="primary" icon={<Wand2 className="size-3.5" />} disabled={working} onClick={askRhythm}>
+                      Pedir a Claude que lo corrija
+                    </Button>
+                  )}
+                </div>
+                {showSheet && rhythm.sheetUrl && (
+                  <img src={rhythm.sheetUrl} alt="Un cuadro del video cada 1,5 segundos, de izquierda a derecha y de arriba abajo" className="mt-3 w-full rounded-lg border border-line" />
+                )}
+              </div>
+            )}
             {cropError && (
               <p className="selectable mt-2 text-[11.5px] leading-snug text-bad" role="alert">
                 No se pudo crear el 4:5: {cropError.replace(/^No se pudo crear el 4:5: /, '')}

@@ -26,6 +26,7 @@ import retoPreview from '../assets/formats/reto.mp4';
 const FORMAT_PREVIEW: Record<string, string> = { presentador: presentadorPreview, reto: retoPreview, informativo: informativoPreview, ranking: rankingPreview };
 /** The first sentence of a description, as a format card's short line when the playbook has no tagline. */
 const firstSentence = (t?: string) => t?.split(/(?<=[.:])\s/)[0];
+import { canHaveLife } from '@shared/life';
 import { styleMissingWhy, stylesFor, type VisualStyle } from '@shared/visualStyles';
 
 const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -392,6 +393,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
           ) : (
             <p className="text-[12.5px] text-faint">Este tipo de video solo usa el estilo Normal. {styleMissingWhy(formatShape(current, picked))}</p>
           )}
+          {canHaveLife(effStyle) && <p className="text-[12.5px] text-mute">«Personajes con vida» viene activado con este estilo. Lo puedes quitar en Preparación.</p>}
         </section>
         {matrix && <StyleMatrix formats={formats} onClose={() => setMatrix(false)} />}
       </form>

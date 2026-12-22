@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heygenLineCredits, lineCredits, planHeygenRun, planVoiceRun } from './voiceCredits';
+import { heygenLineCredits, lineCredits, planVoiceRun } from './voiceCredits';
 
 describe('voice credit limit', () => {
   it('one credit per character (eleven_v3)', () => {
@@ -23,13 +23,6 @@ describe('voice credit limit', () => {
     expect(heygenLineCredits('Ahí está: doce de marzo.')).toBe(1);
     expect(heygenLineCredits('a'.repeat(1000))).toBe(1);
     expect(heygenLineCredits('a'.repeat(1001))).toBe(2);
-  });
-
-  it('HeyGen limit counts credits per line: 10 short lines need 10, a limit of 2 sends 2', () => {
-    const lines = Array.from({ length: 10 }, (_, i) => `Frase corta ${i}`);
-    expect(planHeygenRun(lines, 2)).toMatchObject({ credits: 10, allowedCredits: 2, fits: 2 });
-    expect(planHeygenRun(lines, 10).fits).toBe(10);
-    expect(planHeygenRun(['a'.repeat(400)], 0).fits).toBe(0);
   });
 
   it('a zero limit sends nothing', () => {

@@ -1254,6 +1254,51 @@
       },
       "scriptNote": "sigue §36-A. Cuenta lo que pide este formato como un juego 3D de los 90 en polígonos planos: todas las escenas, salvo la escena_final, son 2d_lowpoly; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Robly en bloques recorre un mundo de colinas, árboles, rocas y el local del negocio (con su letrero), y cada logro aparece como un objeto que gira (moneda, estrella, corazón o check). Tono de videojuego: misión, nivel, logro desbloqueado. En cambios, por dónde camina Robly, en qué palabra saluda o salta y cuándo aparece cada objeto; en texto_pantalla, el título cromado (como mucho 4 palabras) y el texto del letrero del local (como mucho 10 letras).",
       "renderNote": "sigue §36-B. Arma las escenas con las piezas de src/estilos/lowpoly.tsx: Mundo (con la cámara de la escena: de, a y mira) y dentro Terreno, Arbol, Roca, Nube, Tienda (letrero), Robly (pose parado, camina, saluda o salta; a y hasta para caminar) y Gira para cada logro; Titulo90 va fuera del Mundo, encima. Necesita three, @react-three/fiber y @remotion/three (ya en package.json). Cada cambio cae en la palabra de la voz que lo pide; cortes con la cámara volando a la siguiente escena o con un objeto que gira (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+    },
+    "maniqui": {
+      "needsSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "2d": [
+            0,
+            2
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": []
+      },
+      "scriptNote": "Cuenta lo que pide este formato como un documental con maniquíes: figuras 3D de maniquí gris mate sin cara (articulaciones visibles en codos y rodillas) que actúan la historia en escenarios mínimos del negocio con pocos objetos reales. Escenas real_imagen, de 2 a 4 de ellas real_clip de 4 s sin diálogo para que los maniquíes se muevan (caminan, señalan, se agarran la cabeza), como mucho 2 escenas 2D para el dato o la demo, y la escena_final; sin logo intermedio. Como no tienen cara, todo se cuenta con la pose, el gesto y la luz: cada escena tiene una acción clara del cuerpo. Distingue a cada personaje solo por su ropa (un color y una prenda fijos, en bloque_personajes) y repite esa ropa igual en cada prompt. bloque_estilo_imagen: «3D render of smooth matte light-grey faceless mannequin figures (no facial features, simple sculpted heads, visible ball joints at elbows and knees), plain clothes as solid muted color blocks, set in a minimal sculpted miniature set with a few real props, soft directional studio light with gentle shadows, warm desaturated palette, shallow depth of field, documentary still, quiet calm top area, no text, no logos». Robly, si aparece, es el único personaje con cara y color: el que trae la solución. En texto_pantalla, como mucho 5 palabras por escena; en cambios, en qué palabra ocurre cada gesto.",
+      "renderNote": "Cada imagen con Still (acercamiento lento hacia el gesto que cuenta la escena) o el clip con OffthreadVideo a pantalla completa. Los textos van arriba, en la zona calma de la imagen, sobre una franja suave del color del escenario, en tipografía sobria de documental (blanca o crema, sin brillo). Cortes en la acción o con la cámara que se acerca a un objeto del set; nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Color cálido y desaturado en todo el video (sin grano ni destellos). Subtítulos de voz.tsx abajo."
+    },
+    "mural": {
+      "needsSteps": [
+        "images"
+      ],
+      "script": {
+        "hookTipoIncludes": "",
+        "requiredKinds": [],
+        "kindCount": {
+          "real": [
+            3,
+            6
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "mentions": []
+      },
+      "scriptNote": "Cuenta lo que pide este formato como un caso que se investiga en un tablero de corcho: cada escena es una parada de la cámara en el mismo tablero, y el hilo rojo une cada pista con la siguiente. Empieza por la pregunta o el dato raro, sigue pista a pista (causa → consecuencia) y la última escena antes del cierre se aleja y muestra el tablero entero: ahí se entiende la respuesta. De 4 a 6 escenas real_imagen (la foto o ilustración clavada en esa parada; sin clips ni diálogos) y las demás 2D, en el mismo tablero (nota escrita a mano, recorte con el dato, mapa simple, calendario); sin logo intermedio y con la escena_final. En cada escena agrega \"tablero\": {\"pieza\": foto, nota, recorte, mapa o dato, \"hilo\": la idea que la une con la siguiente en 2 a 4 palabras, \"enfasis\": sello, resaltador, círculo o contador y la palabra en que cae}. En transicion_salida, siempre el viaje por el hilo. En texto_pantalla, como mucho 5 palabras. Foto real: si la escena habla de un hecho, una época, un oficio, una máquina o un lugar conocido, agrega \"foto_archivo\" con una búsqueda corta en inglés de 2 a 5 palabras generales (p. ej. \"telephone switchboard operators\"), y AdFlow trae una foto de dominio público; nunca pongas ahí nombres de clientes ni de personas privadas, ni la uses como si mostrara el caso del cliente. Para el negocio del caso, imagen generada. El caso es de ejemplo: no lo presentes como noticia ni inventes titulares de diarios, documentos oficiales o testimonios. bloque_estilo_imagen (para las generadas): «documentary photograph, natural window light, muted warm colors, slight film softness, single clear subject centered with margin around it, no text, no logos, no borders».",
+      "renderNote": "Un solo mundo, no escenas sueltas: crea src/scenes/Tablero.tsx, montado UNA vez durante todas las escenas menos la final (en Root.tsx, una sola Sequence con los tiempos de todas; así no hay cortes). Es un tablero de corcho de unos 2200×3000 px (marrón cálido, textura con puntos fijos por semilla, viñeta suave y luz de lámpara desde arriba) con una pieza por escena puesta en zigzag, a 700–900 px una de otra, giradas entre −4° y 4° y con sombra corta. Cámara: una lista de paradas {t, x, y, zoom} sacada de los tiempos de la voz; el mundo entero se mueve con transform (translate y scale con transformOrigin 0 0), con curva suave entre paradas. En cada parada la pieza ocupa el 75–85 % del ancho, entre y 200 y y 950, y la cámara sigue acercándose apenas (2–3 %) mientras se lee; el viaje dura 0,8–1,2 s, pasa un poco más abierto por la mitad y llega 0,1 s antes de la palabra. Hilo rojo: un SVG del tamaño del tablero, de chinche a chinche (en el borde de arriba de cada pieza) con una curva que cuelga un poco; pasa por detrás de las piezas y las chinches van encima, para que nunca cruce una cara ni un texto; se dibuja con strokeDashoffset a la misma velocidad que la cámara, con la punta siempre a la vista, y su idea va en una etiqueta de papel a mitad del hilo. Piezas: foto con borde blanco (las de archivo conservan su proporción y llevan su crédito de MATERIAL.md en letra chica bajo la foto; las generadas, recortadas a 4:5), nota adhesiva con letra manuscrita, recorte de papel rasgado con el dato grande, mapa simple. Lo que ya está clavado se queda. El énfasis cae en su palabra: el sello entra de 1,6 a 1 en 0,15 s y queda inclinado; el resaltador cruza el texto en 0,35 s, por detrás de las letras (multiply); el contador llega a su número cuando la voz lo dice. Penúltimo momento: la cámara se aleja en 1,5–2 s hasta ver todo el tablero con el hilo completo, y se queda 1 s o más. Ningún fundido cruzado, sin logo intermedio ni puente al logo; al final la cámara entra en la última pieza y ahí empieza la escena final estándar. Subtítulos de voz.tsx abajo, sobre franja oscura. Comprobación: en un still a mitad de cada viaje se ven el hilo y al menos una pieza; nunca corcho vacío."
     }
   }
 }

@@ -1,0 +1,77 @@
+/**
+ * Measuring sheet for «Personajes con vida»: the second drawing (left) and the first one (right), enlarged, with a
+ * grid in pixels of the 1080×1920 image and the marks drawn on top. Written by AdFlow: do not edit it.
+ *   npx remotion still src/guia-vida.tsx guia out/guia.png --props=src/vida/01.json
+ * "zona" in that file is what to enlarge: [left, top, width, height].
+ */
+import React from 'react';
+import { Composition, Img, registerRoot, staticFile } from 'remotion';
+import { segunda, type Marcas, type Pieza } from './PersonajeVivo';
+
+type Props = { base: string; zona?: [number, number, number, number]; marcas?: Partial<Marcas> };
+const L = 900;
+
+const Lado: React.FC<Props & { src: string }> = ({ src, zona = [0, 0, 1080, 1920], marcas: m = {} }) => {
+  const [x0, y0, w, h] = zona, s = L / w, paso = w <= 320 ? 20 : w <= 700 ? 50 : 100;
+  const marca = (n: number) => Math.ceil(n / paso) * paso;
+  const xs: number[] = [], ys: number[] = [];
+  for (let x = marca(x0); x < x0 + w; x += paso) xs.push(x);
+  for (let y = marca(y0); y < y0 + h; y += paso) ys.push(y);
+  const pieza = (p: Pieza, k: string, c: string) => (
+    <g key={k} stroke={c} fill="none" strokeWidth={2 / s}>
+      <ellipse cx={p.centro[0]} cy={p.centro[1]} rx={p.radio[0]} ry={p.radio[1]} />
+      {p.linea.map(([x, y], i) => <circle key={i} cx={x} cy={y} r={4 / s} fill={c} />)}
+    </g>
+  );
+  return (
+    <div style={{ position: 'relative', width: L, height: h * s, overflow: 'hidden' }}>
+      <Img src={staticFile(src)} style={{ position: 'absolute', left: -x0 * s, top: -y0 * s, width: 1080 * s, height: 1920 * s, objectFit: 'cover' }} />
+      <svg width={L} height={h * s} viewBox={`${x0} ${y0} ${w} ${h}`} style={{ position: 'absolute', inset: 0 }}>
+        <g stroke="rgba(255,255,255,.55)" strokeWidth={1 / s}>
+          {xs.map((x) => <line key={x} x1={x} x2={x} y1={y0} y2={y0 + h} />)}
+          {ys.map((y) => <line key={y} y1={y} y2={y} x1={x0} x2={x0 + w} />)}
+        </g>
+        <g fill="#fff" stroke="#000" strokeWidth={3 / s} paintOrder="stroke" fontSize={15 / s} fontFamily="monospace">
+          {xs.map((x) => <text key={x} x={x + 2 / s} y={y0 + 15 / s}>{x}</text>)}
+          {ys.map((y) => <text key={y} x={x0 + 2 / s} y={y - 3 / s}>{y}</text>)}
+        </g>
+        {m.ojos?.map((o, i) => pieza(o, `o${i}`, '#0ff'))}
+        {m.boca && pieza(m.boca, 'b', '#f0f')}
+        {m.boca && <line x1={m.boca.centro[0] - 30} x2={m.boca.centro[0] + 30} y1={m.boca.abajo} y2={m.boca.abajo} stroke="#f0f" strokeWidth={2 / s} />}
+        {m.cabeza && <ellipse cx={m.cabeza.centro[0]} cy={m.cabeza.centro[1]} rx={m.cabeza.radio[0]} ry={m.cabeza.radio[1]} fill="none" stroke="#ff0" strokeWidth={2 / s} />}
+        {m.cabeza && <circle cx={m.cabeza.cuello[0]} cy={m.cabeza.cuello[1]} r={6 / s} fill="#ff0" />}
+        {m.base !== undefined && <line x1={0} x2={1080} y1={m.base} y2={m.base} stroke="#f80" strokeWidth={2 / s} />}
+        {m.brazo && (
+          <g fill="none" stroke="#0f0" strokeWidth={2 / s}>
+            <polygon points={m.brazo.contorno.map((p) => p.join(',')).join(' ')} />
+            <polygon points={m.brazo.antes.map((p) => p.join(',')).join(' ')} stroke="#fff" strokeDasharray={`${12 / s}`} />
+            <circle cx={m.brazo.puno[0]} cy={m.brazo.puno[1]} r={8 / s} />
+            <circle cx={m.brazo.punoAntes[0]} cy={m.brazo.punoAntes[1]} r={8 / s} stroke="#fff" />
+            <circle cx={m.brazo.codo[0]} cy={m.brazo.codo[1]} r={6 / s} fill="#0f0" />
+            <rect x={m.brazo.zona[0]} y={m.brazo.zona[1]} width={m.brazo.zona[2] - m.brazo.zona[0]} height={m.brazo.zona[3] - m.brazo.zona[1]} stroke="#f00" />
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+const Guia: React.FC<Props> = (p) => (
+  <div style={{ display: 'flex' }}>
+    <Lado {...p} src={segunda(p.base)} />
+    <Lado {...p} src={p.base} />
+  </div>
+);
+
+registerRoot(() => (
+  <Composition
+    id="guia"
+    component={Guia}
+    defaultProps={{ base: 'escenas/01.png' } as Props}
+    width={L * 2}
+    height={1600}
+    fps={24}
+    durationInFrames={1}
+    calculateMetadata={({ props }) => { const [, , w, h] = props.zona ?? [0, 0, 1080, 1920]; return { height: Math.round((h * L) / w) }; }}
+  />
+));

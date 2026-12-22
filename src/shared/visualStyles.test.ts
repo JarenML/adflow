@@ -41,10 +41,11 @@ test('stylesFor / forFormat: which styles a format can use and what a style adds
   expect(stylesFor(formatShape(f('episodio')))).toEqual(['normal', 'cine']);
   expect(stylesFor(formatShape(f('presentador')))).toEqual(['normal']);
   // Informativo «Solo 2D» has no images: Isométrico draws, Cinemático is a look over any montage, Caricatura 3D, Cómic and Afiche bring their own images.
-  expect(stylesFor(formatShape(f('informativo')))).toEqual(['normal', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly']);
+  expect(stylesFor(formatShape(f('informativo')))).toEqual(['normal', 'cine', 'iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly', 'maniqui', 'mural']);
   // Caricatura 3D brings its own images to a «Solo 2D»: only the clips stay skipped.
   expect(skippedSteps(cfg, 'informativo', {}, 'caricatura')).toEqual(['videos']);
   expect(skippedSteps(cfg, 'informativo', {}, 'comic')).toEqual(['videos']);
+  expect(skippedSteps(cfg, 'informativo', {}, 'mural')).toEqual(['videos']);
   expect(skippedSteps(cfg, 'informativo', {}, 'caricatura2d')).toEqual([]);
   // After Preparación only the montage styles stay; none if the script was written for Isométrico.
   expect(stylesFor({}, { locked: true })).toEqual(['normal', '25d', '3d', 'cine']);
