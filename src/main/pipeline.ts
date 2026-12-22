@@ -36,7 +36,7 @@ import {
   type Script,
 } from '@shared/schemas';
 import { BRAIN_FILE_TOOLS, onBrainUsage, runBrain, type BrainEvent } from './brain/claudeCli';
-import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, montageRhythm, prepareProject, renderVideo, RHYTHM_SHEET, setStamp, videoRumble, writeMaterialList, clipSpeech } from './render';
+import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedComposition, hasProject, masterAudio, mediaDuration, montageRhythm, prepareProject, remotionDir, renderVideo, RHYTHM_SHEET, setStamp, videoRumble, writeMaterialList, clipSpeech } from './render';
 import { sceneSpans } from '@shared/montageRhythm';
 import { clipSpeechProblem } from '@shared/speechEnd';
 import { rumbleList } from '@shared/rumble';
@@ -55,8 +55,9 @@ import { archivePhoto, readCredits, saveCredit } from './providers/commonsPhoto'
 import { captureWeb } from './webCapture';
 import { canHaveLife, lifeOn, lifeFile, lifePrompt, lifeScenes } from '@shared/life';
 import { pageUrl, WEB_DIR, WEB_INFO, type WebPage, type WebPageView } from '@shared/webPage';
-import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverItems, coverRaw, illustratedFile, type CoverCandidate, type CoverItem, type CoverPlan, type CoverState, type CoverStyle, type CoverVariant, type LocalCover, type RemoteCover, coversInRemote } from '@shared/covers';
-import { MINIMAL_DIR, MINIMAL_LAYOUT, MINIMAL_PLAN, MINIMAL_VARIANTS, minimalCoverHtml, minimalFile, minimalPlanProblems, minimalPlanSchema, variantSpecs, type MinimalPicture, type MinimalPlan } from '@shared/minimalCover';
+import { COVER_FORMATS, COVER_SHAPE, COVER_SIZE, COVER_FRAMES_DIR, COVERS_DIR, COVERS_PLAN, coverFile, coverPlanSchema, coverItems, coverRaw, illustratedFile, STYLE_VARIANT, type CoverCandidate, type CoverItem, type CoverPlan, type CoverState, type CoverStyle, type CoverVariant, type LocalCover, type RemoteCover, coversInRemote } from '@shared/covers';
+import { MINIMAL_DIR, MINIMAL_LAYOUT, MINIMAL_PLAN, coverSpec, minimalCoverHtml, minimalFile, minimalPlanProblems, minimalPlanSchema, type MinimalPicture, type MinimalPlan } from '@shared/minimalCover';
+import { MID_PLAN, midFile, midPlanProblems, midPlanSchema, midRaw, type MidPlan } from '@shared/midCover';
 import { htmlToJpeg } from './htmlStill';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
 import { provider, SECRET_LABELS } from './providers/registry';
@@ -79,6 +80,7 @@ const PENDING_STYLES = 'estilos-pendientes.json';
 import { WorkQueue } from './queue';
 import { errorDetail, monitor } from './monitor';
 import type { MonitorArea, MonitorLevel } from '@shared/monitor';
+import { checkScript } from '@shared/playbookConfig';
 import { AUTO_STEPS, autoBlock, autoCovers, nextAuto, sendsToPanel, type AutoState } from '@shared/auto';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
@@ -159,6 +161,9 @@ function migrateCovers(e: EpisodeState, dir: string): boolean {
   e.covers = next;
   return true;
 }
+
+/** A file:// URL that changes with the file, for the pages that compose the miniaturas. */
+const versionedUrl = (abs: string) => `${pathToFileURL(abs).href}?v=${Math.round(fs.statSync(abs).mtimeMs)}`;
 
 export function fileUrl(abs: string): string {
   const v = fs.existsSync(abs) ? Math.round(fs.statSync(abs).mtimeMs) : 0;
@@ -470,16 +475,16 @@ export class Pipeline {
     this.update(id, (e) => (e.auto = auto));
   }
 
-  private queueAuto(id: string, coverStyle: AutoState['coverStyle'] = 'ambas'): void {
+  private queueAuto(id: string, coverStyle: AutoState['coverStyle'] = 'ambas', fromScript?: AutoState['fromScript']): void {
     const e = this.get(id);
     if (e.auto?.state === 'queued' || e.auto?.state === 'running') return;
-    const blocked = autoBlock(e, this.clipScenes(id).length);
+    const blocked = autoBlock(e, this.clipScenes(id).length, !!fromScript);
     if (blocked) {
       this.log(id, 'warn', 'automático', `No se pudo poner en cola: ${blocked}`);
       return void this.setAuto(id, { state: 'error', queuedAt: now(), error: blocked });
     }
     this.log(id, 'info', 'automático', 'Puesto en cola.');
-    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle });
+    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle, fromScript });
     this.activity(id, e.current, 'info', 'En cola del modo automático: seguirá solo hasta Entrega, lo subirá al panel y esperará tu aprobación.');
     void this.pumpAuto();
   }
@@ -523,8 +528,8 @@ export class Pipeline {
 
   private async runAuto(id: string): Promise<void> {
     this.autoStopped.delete(id);
-    const { queuedAt = now(), coverStyle = 'ambas' } = this.get(id).auto ?? {};
-    const set = (patch: Partial<AutoState>) => this.setAuto(id, { state: 'running', queuedAt, coverStyle, ...patch });
+    const { queuedAt = now(), coverStyle = 'ambas', fromScript } = this.get(id).auto ?? {};
+    const set = (patch: Partial<AutoState>) => this.setAuto(id, { state: 'running', queuedAt, coverStyle, fromScript, ...patch });
     const stopped = () => this.autoStopped.has(id) || this.get(id).auto?.state !== 'running';
     const fail = (step: StepId, error: string, detail?: string) => {
       this.log(id, 'error', 'automático', `Se detuvo: ${error}`, step, detail);
@@ -532,6 +537,25 @@ export class Pipeline {
       this.activity(id, step, 'error', `Modo automático detenido: ${error}`);
     };
     try {
+      if (fromScript && this.get(id).steps.script.status !== 'approved') {
+        set({ step: 'prep' });
+        if (this.get(id).steps.prep.status !== 'approved') await this.act(id, { step: 'prep', type: 'approve' });
+        if (stopped()) return;
+        const prep = this.get(id).steps.prep;
+        if (prep.status !== 'approved') return fail('prep', prep.error ?? 'no se pudo tomar el episodio.');
+        set({ step: 'script' });
+        if (this.get(id).steps.script.status !== 'review') await this.act(id, { step: 'script', type: 'generate' });
+        if (stopped()) return;
+        const s = this.get(id).steps.script;
+        if (s.status !== 'review') return fail('script', s.error ?? 'el guion no se terminó.');
+        if (fromScript === 'review') return fail('script', 'el guion está escrito y espera que lo revisen.');
+        const { script } = this.script(id);
+        const wrong = script ? checkScript(script, episodeConfig(activePlaybook(loadSettings()), this.get(id))).filter((c) => !c.ok) : [];
+        if (!script || wrong.length) return fail('script', `el guion no pasó sus revisiones: ${wrong.map((c) => `${c.label} (${c.detail})`).join('; ') || 'no se pudo leer'}`);
+        await this.act(id, { step: 'script', type: 'approve' });
+        const blocked = autoBlock(this.get(id), this.clipScenes(id).length);
+        if (blocked) return fail('script', blocked);
+      }
       for (const step of AUTO_STEPS) {
         if (this.get(id).steps[step].status === 'approved') continue;
         set({ step });
@@ -563,7 +587,7 @@ export class Pipeline {
       let uploaded = false;
       if (sendsToPanel(this.get(id))) {
         try {
-          await this.ev.autoUpload(id, coverStyle === 'minimalista' ? 'A' : 'ilustrada');
+          await this.ev.autoUpload(id, STYLE_VARIANT[!coverStyle || coverStyle === 'ambas' ? 'ilustrada' : coverStyle]);
         } catch (err) {
           return fail('publish', `no se pudo subir al panel: ${String((err as Error)?.message ?? err)}`, errorDetail(err));
         }
@@ -591,7 +615,7 @@ export class Pipeline {
     if (a.type === 'ask') return this.ask(id, a.step, a.message, a.target);
     if (a.type === 'confirmChange') return this.confirmChange(id, a.accept);
     if (a.type === 'cancelAsk') return void this.asking.get(id)?.abort();
-    if (a.type === 'autoQueue') return this.queueAuto(id, a.coverStyle);
+    if (a.type === 'autoQueue') return this.queueAuto(id, a.coverStyle, a.fromScript);
     if (a.type === 'autoStop') return this.stopAuto(id);
     // «Comenzar con el guion» sends the approval and the script right after: the script waits until
     // the episode is ours in its source.
@@ -769,10 +793,10 @@ export class Pipeline {
         await this.fillAdLinks(id);
         return this.shareCaption(id);
       }
-      if (a.type === 'covers') return a.style === 'minimalista' ? this.makeMinimalCovers(id, {}) : this.makeCovers(id, {});
+      if (a.type === 'covers') return a.style === 'minimalista' ? this.makeMinimalCovers(id, {}) : this.makeCovers(id, { style: a.style });
       if (a.type === 'coversFeedback')
-        return a.style === 'minimalista' ? this.makeMinimalCovers(id, { feedback: a.message, format: a.format }) : this.makeCovers(id, { feedback: a.message, format: a.format });
-      if (a.type === 'coversRedraw') return this.makeCovers(id, { redraw: a.format ? [a.format] : COVER_FORMATS });
+        return a.style === 'minimalista' ? this.makeMinimalCovers(id, { feedback: a.message, format: a.format }) : this.makeCovers(id, { style: a.style, feedback: a.message, format: a.format });
+      if (a.type === 'coversRedraw') return this.makeCovers(id, { style: a.style, redraw: a.format ? [a.format] : COVER_FORMATS });
       if (a.type === 'markPublished') return void this.markPublished(id, a.publication);
       if (a.type === 'unpublish')
         return void this.update(id, (e) => {
@@ -968,6 +992,12 @@ export class Pipeline {
     return r.success ? r.data : null;
   }
 
+  /** What Claude planned for the «intermedia» (texts and scene prompts), or null. */
+  midPlan(id: string): MidPlan | null {
+    const r = midPlanSchema.safeParse(readJsonFile<unknown>(path.join(this.get(id).dir, MID_PLAN)));
+    return r.success ? r.data : null;
+  }
+
   /** The miniaturas on disk (the fitted JPEG of each format). */
   covers(id: string): LocalCover[] {
     const dir = this.get(id).dir;
@@ -984,9 +1014,20 @@ export class Pipeline {
     return this.playbookImages(['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar']);
   }
 
-  /** The reference miniaturas of the playbook (plantilla-miniatura/): the level every cover must reach. */
-  private coverStyleFiles(): string[] {
-    return this.playbookImages(['creative/social/playbook/plantilla-miniatura']);
+  /** Frames spread over the final video (without its end scene): how its visual style really looks. */
+  private async coverFrames(id: string): Promise<string[]> {
+    const dir = this.get(id).dir;
+    const video = this.finalVideo(id);
+    if (!video) return [];
+    const file = path.join(dir, video.file);
+    const total = (await mediaDuration(remotionDir(dir), file).catch(() => null)) ?? 30;
+    const rels = await Promise.all(
+      [0.08, 0.18, 0.28, 0.38, 0.48, 0.58, 0.68, 0.78].map(async (p, i) => {
+        const rel = `${COVER_FRAMES_DIR}/cuadro-${i + 1}.png`;
+        return (await frameAt(file, total * p, path.join(dir, rel)).catch(() => false)) ? rel : null;
+      }),
+    );
+    return rels.filter((r) => r !== null);
   }
 
   private playbookImages(rels: string[]): string[] {
@@ -1001,23 +1042,31 @@ export class Pipeline {
   /**
    * «Crear miniaturas»: Claude writes the copy and one prompt per format (or changes them with the
    * person's message), then Codex draws each and AdFlow fits it to its exact size. «Volver a
-   * dibujar» only runs Codex again with the same prompts. Entrega's own status is not touched.
+   * dibujar» only runs Codex again with the same prompts. The «intermedia» is made the same way, but Codex
+   * draws only the scene and AdFlow sets the texts over it. Entrega's own status is not touched.
    */
-  private async makeCovers(id: string, opts: { feedback?: string; format?: VideoFormat; redraw?: VideoFormat[] }): Promise<void> {
-    const setCovers = this.coversStatus(id, 'ilustrada');
+  private async makeCovers(id: string, opts: { style?: 'ilustrada' | 'intermedia'; feedback?: string; format?: VideoFormat; redraw?: VideoFormat[] }): Promise<void> {
+    const mid = opts.style === 'intermedia';
+    const planFile = mid ? MID_PLAN : COVERS_PLAN;
+    const inEpisode = (rel: string) => path.resolve(this.get(id).dir, rel);
+    const setCovers = this.coversStatus(id, opts.style ?? 'ilustrada');
     setCovers({ status: 'working' });
     try {
       if (!opts.redraw) {
         let problem: string | null = null;
-        await this.brainStep(id, 'publish', P.coversPrompt({ brandFiles: this.coverBrandFiles(), styleFiles: this.coverStyleFiles(), feedback: opts.feedback, format: opts.format }), {
+        const { style } = episodeStyle(activePlaybook(loadSettings()), this.get(id));
+        const frames = style ? await this.coverFrames(id) : [];
+        await this.brainStep(id, 'publish', (mid ? P.midCoversPrompt : P.coversPrompt)({ brandFiles: this.coverBrandFiles(), style, frames, feedback: opts.feedback, format: opts.format }), {
           side: {
             check: () => {
-              const json = readJsonFile<unknown>(path.join(this.get(id).dir, COVERS_PLAN));
-              if (json === null) return `No se encontró ${COVERS_PLAN} o no es JSON válido.`;
-              const r = coverPlanSchema.safeParse(json);
-              return r.success ? null : r.error.issues.slice(0, 8).map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
+              const json = readJsonFile<unknown>(inEpisode(planFile));
+              if (json === null) return `No se encontró ${planFile} o no es JSON válido.`;
+              const r = mid ? midPlanSchema.safeParse(json) : coverPlanSchema.safeParse(json);
+              if (r.success && frames.length && !r.data.estilo.some((f) => frames.includes(f))) return `estilo: elige 2 o 3 de los cuadros del video, con su ruta tal cual (${frames[0]}…).`;
+              if (!r.success) return r.error.issues.slice(0, 8).map((i) => `${i.path.join('.')}: ${i.message}`).join('\n');
+              return (mid && midPlanProblems(r.data as MidPlan, (rel) => fs.existsSync(inEpisode(rel))).join('\n')) || null;
             },
-            fix: (p) => `${COVERS_PLAN} no cumple el formato que AdFlow necesita:\n${p}\nCorrígelo cambiando lo mínimo.`,
+            fix: (p) => `${planFile} no cumple el formato que AdFlow necesita:\n${p}\nCorrígelo cambiando lo mínimo.`,
             onDone: (p) => {
               problem = p;
             },
@@ -1025,32 +1074,52 @@ export class Pipeline {
         });
         if (problem) throw new Error(problem);
       }
-      const plan = this.coverPlan(id);
+      const midPlan = mid ? this.midPlan(id) : null;
+      const plan = mid ? midPlan : this.coverPlan(id);
       if (!plan) throw new Error('Primero crea las miniaturas: falta el texto y los prompts.');
       const e = this.get(id);
       const formats = opts.redraw ?? (opts.format ? [opts.format] : COVER_FORMATS);
       const failed: string[] = [];
+      const [rawFile, outFile, name] = mid ? ([midRaw, midFile, 'intermedia'] as const) : ([coverRaw, illustratedFile, 'miniatura'] as const);
+      const title = mid ? 'Miniatura intermedia' : 'Miniatura';
+      // The «intermedia»: the texts over Codex's scene.
+      const compose = (format: VideoFormat, p: MidPlan) => {
+        const { W, H } = MINIMAL_LAYOUT[format];
+        const html = minimalCoverHtml({
+          format,
+          spec: coverSpec(p.texto),
+          subtitle: p.texto.subtitulo,
+          accent: p.acento,
+          persona: { src: versionedUrl(inEpisode(midRaw(format))), cara: null },
+          full: true,
+          screen: null,
+          sticker: null,
+          logo: p.logo ? versionedUrl(inEpisode(p.logo)) : null,
+          brand: p.marca,
+        });
+        return htmlToJpeg(html, path.join(e.dir, '.adflow', `miniatura-intermedia-${format}.html`), path.join(e.dir, midFile(format)), W, H);
+      };
       await Promise.all(
         formats.map((format) =>
-          this.queue.add(id, 'publish', 'image', `Miniatura ${FORMAT_LABEL[format]}`, async (signal) => {
-            const out = path.join(e.dir, illustratedFile(format));
+          this.queue.add(id, 'publish', 'image', `${title} ${FORMAT_LABEL[format]}`, async (signal) => {
+            const out = path.join(e.dir, outFile(format));
             // The previous one is kept, like the scene images.
             if (fs.existsSync(out)) {
               const vdir = path.join(e.dir, COVERS_DIR, 'variantes');
               fs.mkdirSync(vdir, { recursive: true });
-              const n = fs.readdirSync(vdir).filter((f) => f.startsWith(`miniatura-${format}_v`)).length + 1;
-              fs.copyFileSync(out, path.join(vdir, `miniatura-${format}_v${n}.jpg`));
+              const n = fs.readdirSync(vdir).filter((f) => f.startsWith(`${name}-${format}_v`)).length + 1;
+              fs.copyFileSync(out, path.join(vdir, `${name}-${format}_v${n}.jpg`));
             }
-            this.activity(id, 'publish', 'tool', `Codex dibuja la miniatura ${FORMAT_LABEL[format]}`);
-            const res = await generateWithCodex({ cwd: e.dir, file: coverRaw(format), prompt: plan.prompts[format], references: plan.referencias, styleReferences: this.coverStyleFiles(), shape: COVER_SHAPE[format], signal });
-            const fit = res.ok ? await fitImage(path.join(e.dir, coverRaw(format)), out, COVER_SIZE[format].w, COVER_SIZE[format].h, signal) : res;
+            this.activity(id, 'publish', 'tool', `Codex dibuja la ${title.toLowerCase()} ${FORMAT_LABEL[format]}`);
+            const res = await generateWithCodex({ cwd: e.dir, file: rawFile(format), prompt: plan.prompts[format], references: plan.referencias, styleReferences: plan.estilo.map((f) => path.resolve(e.dir, f)), shape: COVER_SHAPE[format], signal });
+            const fit = !res.ok ? res : midPlan ? await compose(format, midPlan) : await fitImage(path.join(e.dir, rawFile(format)), out, COVER_SIZE[format].w, COVER_SIZE[format].h, signal);
             if (!fit.ok) {
               failed.push(`${FORMAT_LABEL[format]}: ${fit.error ?? 'falló'}`);
-              this.activity(id, 'publish', 'error', `Miniatura ${FORMAT_LABEL[format]}: ${fit.error ?? 'falló'}`);
+              this.activity(id, 'publish', 'error', `${title} ${FORMAT_LABEL[format]}: ${fit.error ?? 'falló'}`);
               return;
             }
-            this.activity(id, 'publish', 'result', `Miniatura ${FORMAT_LABEL[format]} lista (${COVER_SIZE[format].w}×${COVER_SIZE[format].h})`);
-            this.update(id, (x) => x.costs.push({ at: now(), step: 'publish', provider: e.providers.image, label: `Miniatura ${FORMAT_LABEL[format]}`, tokens: res.tokens }));
+            this.activity(id, 'publish', 'result', `${title} ${FORMAT_LABEL[format]} lista (${COVER_SIZE[format].w}×${COVER_SIZE[format].h})`);
+            this.update(id, (x) => x.costs.push({ at: now(), step: 'publish', provider: e.providers.image, label: `${title} ${FORMAT_LABEL[format]}`, tokens: res.tokens }));
           }),
         ),
       );
@@ -1076,12 +1145,14 @@ export class Pipeline {
     return r.success ? r.data : null;
   }
 
-  /** Every format of every miniatura on disk (Codex's and the 2 minimalist ones). */
+  /** Every format of every miniatura on disk. The old minimalist B only when it is in the panel. */
   coverCandidates(id: string): CoverCandidate[] {
     const e = this.get(id);
     const abs = (rel: string) => path.join(e.dir, rel);
+    const oldB = !!e.covers?.sent?.B;
     return COVER_FORMATS.flatMap((format) => {
-      const files: [CoverVariant, string][] = [['ilustrada', illustratedFile(format)], ...MINIMAL_VARIANTS.map((v) => [v, minimalFile(format, v)] as [CoverVariant, string])];
+      const files: [CoverVariant, string][] = [['ilustrada', illustratedFile(format)], ['intermedia', midFile(format)], ['A', minimalFile(format)]];
+      if (oldB) files.push(['B', minimalFile(format, 'B')]);
       return files
         .filter(([, file]) => fs.existsSync(abs(file)))
         .map(([variant, file]) => ({ format, variant, file, url: fileUrl(abs(file)), hash: fileHash(abs(file)) }));
@@ -1095,9 +1166,8 @@ export class Pipeline {
 
   /**
    * Miniaturas minimalistas: Claude writes the texts and picks the episode's pictures
-   * (miniaturas/minimalista.json); AdFlow takes the pictures (a second of a clip, a crop), lays out the
-   * 4 variations of each format and renders them. Each format keeps the minimalist variation it used
-   * (A the first time). Entrega's own status is not touched.
+   * (miniaturas/minimalista.json); AdFlow takes the pictures (a second of a clip, a crop), lays out one
+   * miniatura per format and renders it. Entrega's own status is not touched.
    */
   private async makeMinimalCovers(id: string, opts: { feedback?: string; format?: VideoFormat }): Promise<void> {
     const setCovers = this.coversStatus(id, 'minimalista');
@@ -1136,38 +1206,32 @@ export class Pipeline {
         if (!r.ok) throw new Error(`No se pudo tomar la imagen de ${name}: ${r.error}`);
         return out;
       };
-      const url = (abs: string) => `${pathToFileURL(abs).href}?v=${Math.round(fs.statSync(abs).mtimeMs)}`;
-      const people = await Promise.all(plan.personas.map((p, i) => picture(p, `persona-${i + 1}`)));
+      const person = await picture(plan.personas[0], 'persona-1');
       const screen = plan.pantalla ? await picture(plan.pantalla, 'pantalla') : null;
 
       const formats = opts.format ? [opts.format] : COVER_FORMATS;
       const failed: string[] = [];
       const page = path.join(e.dir, '.adflow', 'miniatura-minimalista.html');
       for (const format of formats) {
-        this.activity(id, 'publish', 'tool', `AdFlow compone las miniaturas minimalistas ${FORMAT_LABEL[format]}`);
+        this.activity(id, 'publish', 'tool', `AdFlow compone la miniatura minimalista ${FORMAT_LABEL[format]}`);
         const { W, H } = MINIMAL_LAYOUT[format];
-        let ok = true;
-        for (const spec of variantSpecs(plan)) {
-          const person = plan.personas[spec.persona];
-          const html = minimalCoverHtml({
-            format,
-            spec,
-            subtitle: plan.texto.subtitulo,
-            accent: plan.acento,
-            persona: { src: url(people[spec.persona]), cara: person.cara },
-            screen: screen ? url(screen) : null,
-            sticker: plan.sticker ? url(inEpisode(plan.sticker)) : null,
-            logo: plan.logo ? url(inEpisode(plan.logo)) : null,
-            brand: plan.marca,
-          });
-          const r = await htmlToJpeg(html, page, path.join(e.dir, minimalFile(format, spec.variant)), W, H);
-          if (!r.ok) {
-            ok = false;
-            failed.push(`${FORMAT_LABEL[format]} ${spec.variant}: ${r.error}`);
-          }
+        const html = minimalCoverHtml({
+          format,
+          spec: coverSpec(plan.texto),
+          subtitle: plan.texto.subtitulo,
+          accent: plan.acento,
+          persona: { src: versionedUrl(person), cara: plan.personas[0].cara },
+          screen: screen ? versionedUrl(screen) : null,
+          sticker: plan.sticker ? versionedUrl(inEpisode(plan.sticker)) : null,
+          logo: plan.logo ? versionedUrl(inEpisode(plan.logo)) : null,
+          brand: plan.marca,
+        });
+        const r = await htmlToJpeg(html, page, path.join(e.dir, minimalFile(format)), W, H);
+        if (!r.ok) {
+          failed.push(`${FORMAT_LABEL[format]}: ${r.error}`);
+          continue;
         }
-        if (!ok) continue;
-        this.activity(id, 'publish', 'result', `Miniaturas minimalistas ${FORMAT_LABEL[format]} listas (2 variaciones)`);
+        this.activity(id, 'publish', 'result', `Miniatura minimalista ${FORMAT_LABEL[format]} lista`);
       }
       setCovers(failed.length ? { status: 'error', error: failed.join(' · ') } : { status: 'review' });
     } catch (err) {

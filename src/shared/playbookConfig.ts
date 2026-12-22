@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import type { StepId } from './types';
 import { readingProblems, sceneDuration, sceneKind, type Script, type ScriptCheck, type SceneKind } from './schemas';
+import { invitePattern } from './invite';
 import { EPISODE_STYLES, styleAvailable, type StyleShape, type VisualStyle } from './visualStyles';
 
 const range = z.tuple([z.number(), z.number()]);
@@ -261,7 +262,7 @@ export function checkScript(script: Script, cfg: PlaybookConfig): ScriptCheck[] 
   });
   const text = JSON.stringify(scenes).toLowerCase();
   for (const m of rules.mentions) {
-    const ok = new RegExp(m.pattern, 'i').test(text);
+    const ok = new RegExp(invitePattern(m.pattern), 'i').test(text);
     checks.push({ id: m.id, label: m.label, ok, detail: ok ? 'Sí' : (m.missing ?? 'No aparece') });
   }
   return checks;

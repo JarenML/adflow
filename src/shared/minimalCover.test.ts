@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { minimalCoverHtml, minimalPlanProblems, minimalPlanSchema, splitClosing, splitTitle, variantSpecs } from './minimalCover';
+import { coverSpec, minimalCoverHtml, minimalPlanProblems, minimalPlanSchema, splitClosing, splitTitle } from './minimalCover';
 
 const plan = minimalPlanSchema.parse({
   texto: {
@@ -25,14 +25,8 @@ describe('miniaturas minimalistas', () => {
     expect(splitTitle('Todo destacado', 'Todo destacado')).toEqual({ pre: 'Todo destacado', hl: '' });
   });
 
-  it('makes A with the hook and B with the closing, one picture of the person each', () => {
-    const v = variantSpecs(plan);
-    expect(v.map((x) => [x.variant, x.title.hl, x.bottom[0], x.persona])).toEqual([
-      ['A', 'en plena campaña?', 'Pide a tiempo.', 0],
-      ['B', 'Ni te falta ni te sobra.', 'Pruébalo gratis', 1],
-    ]);
-    // With one picture of the person every variation uses it.
-    expect(variantSpecs({ ...plan, personas: [plan.personas[0]] }).every((x) => x.persona === 0)).toBe(true);
+  it('has the hook as title and the closing below; plans with the old call to action still open', () => {
+    expect(coverSpec(plan.texto)).toEqual({ title: { pre: '¿Se te acabó la vacuna', hl: 'en plena campaña?' }, bottom: ['Pide a tiempo.', 'Ni te falta ni te sobra.'] });
   });
 
   it('rejects a picture without a source, a video without its second, and missing files', () => {
@@ -46,7 +40,7 @@ describe('miniaturas minimalistas', () => {
   it('builds a page that cannot be broken by the texts', () => {
     const html = minimalCoverHtml({
       format: '4x5',
-      spec: { ...variantSpecs(plan)[0], title: { pre: '</script><b>x', hl: '' } },
+      spec: { ...coverSpec(plan.texto), title: { pre: '</script><b>x', hl: '' } },
       subtitle: '',
       accent: '#22D3EE',
       persona: { src: 'file:///a.png', cara: null },
