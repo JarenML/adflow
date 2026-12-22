@@ -231,6 +231,10 @@ export interface AdflowApi {
   providerUsage(): Promise<ProviderUsageReport>;
   /** Claude Code's MCP servers and whether they are connected (a health check; spends nothing). */
   mcpServers(): Promise<McpServer[]>;
+  /** AdFlow's own MCP server (Ajustes → MCP): its state, on/off, and copying how to connect an AI. */
+  mcpState(): Promise<McpServerState>;
+  mcpEnable(on: boolean): Promise<McpServerState>;
+  mcpCopy(client: 'claude' | 'codex' | 'json'): Promise<void>;
   /** The last balances read through MCP (null if never read). */
   mcpBalances(): Promise<McpBalances | null>;
   /** Reads ElevenLabs' and HeyGen's balances through MCP now (a short Claude run). */
@@ -318,9 +322,20 @@ export const API_METHODS = [
   'teamIdentity',
   'providerUsage',
   'mcpServers',
+  'mcpState',
+  'mcpEnable',
+  'mcpCopy',
   'mcpBalances',
   'refreshMcpBalances',
 ] as const;
+
+/** AdFlow's own MCP server. The token never reaches the window. */
+export interface McpServerState {
+  enabled: boolean;
+  running: boolean;
+  url: string;
+  error?: string;
+}
 
 /** «Nuevo episodio»: what the panel's form sends and gets (robles.ai, server/socialRoutes.ts). */
 export interface NewEpisodeBusinessType {

@@ -11,6 +11,10 @@ describe('autoBlock', () => {
   it('needs the script approved', () => {
     expect(autoBlock({ steps: steps({ script: { status: 'review' } }), voice, videoConfig }, 0)).toMatch(/guion/);
   });
+  it('does not need the script approved when it starts from the script', () => {
+    expect(autoBlock({ steps: steps(), voice, videoConfig }, 0, true)).toBeNull();
+    expect(autoBlock({ steps: steps() }, 0, true)).toMatch(/voz/);
+  });
   it('needs the voice, unless the format skips it', () => {
     expect(autoBlock({ steps: steps({ script: { status: 'approved' } }) }, 0)).toMatch(/voz/);
     expect(autoBlock({ steps: steps({ script: { status: 'approved' }, voice: { status: 'approved', skipped: true } }) }, 0)).toBeNull();

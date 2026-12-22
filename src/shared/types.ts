@@ -500,7 +500,7 @@ export type PipelineAction =
   /** Stops the question being answered. */
   | { step: StepId; type: 'cancelAsk' }
   /** Modo automático: puts the episode in the queue, or takes it out (stopping it if it is running). */
-  | { step: StepId; type: 'autoQueue'; coverStyle?: import('./auto').AutoState['coverStyle'] }
+  | { step: StepId; type: 'autoQueue'; coverStyle?: import('./auto').AutoState['coverStyle']; fromScript?: import('./auto').AutoState['fromScript'] }
   | { step: StepId; type: 'autoStop' };
 
 /** The last final render of an episode (.adflow/render.json). */

@@ -80,6 +80,7 @@ const PENDING_STYLES = 'estilos-pendientes.json';
 import { WorkQueue } from './queue';
 import { errorDetail, monitor } from './monitor';
 import type { MonitorArea, MonitorLevel } from '@shared/monitor';
+import { checkScript } from '@shared/playbookConfig';
 import { AUTO_STEPS, autoBlock, autoCovers, nextAuto, sendsToPanel, type AutoState } from '@shared/auto';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
 import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
@@ -474,16 +475,16 @@ export class Pipeline {
     this.update(id, (e) => (e.auto = auto));
   }
 
-  private queueAuto(id: string, coverStyle: AutoState['coverStyle'] = 'ambas'): void {
+  private queueAuto(id: string, coverStyle: AutoState['coverStyle'] = 'ambas', fromScript?: AutoState['fromScript']): void {
     const e = this.get(id);
     if (e.auto?.state === 'queued' || e.auto?.state === 'running') return;
-    const blocked = autoBlock(e, this.clipScenes(id).length);
+    const blocked = autoBlock(e, this.clipScenes(id).length, !!fromScript);
     if (blocked) {
       this.log(id, 'warn', 'automático', `No se pudo poner en cola: ${blocked}`);
       return void this.setAuto(id, { state: 'error', queuedAt: now(), error: blocked });
     }
     this.log(id, 'info', 'automático', 'Puesto en cola.');
-    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle });
+    this.setAuto(id, { state: 'queued', queuedAt: now(), coverStyle, fromScript });
     this.activity(id, e.current, 'info', 'En cola del modo automático: seguirá solo hasta Entrega, lo subirá al panel y esperará tu aprobación.');
     void this.pumpAuto();
   }
@@ -527,8 +528,8 @@ export class Pipeline {
 
   private async runAuto(id: string): Promise<void> {
     this.autoStopped.delete(id);
-    const { queuedAt = now(), coverStyle = 'ambas' } = this.get(id).auto ?? {};
-    const set = (patch: Partial<AutoState>) => this.setAuto(id, { state: 'running', queuedAt, coverStyle, ...patch });
+    const { queuedAt = now(), coverStyle = 'ambas', fromScript } = this.get(id).auto ?? {};
+    const set = (patch: Partial<AutoState>) => this.setAuto(id, { state: 'running', queuedAt, coverStyle, fromScript, ...patch });
     const stopped = () => this.autoStopped.has(id) || this.get(id).auto?.state !== 'running';
     const fail = (step: StepId, error: string, detail?: string) => {
       this.log(id, 'error', 'automático', `Se detuvo: ${error}`, step, detail);
@@ -536,6 +537,25 @@ export class Pipeline {
       this.activity(id, step, 'error', `Modo automático detenido: ${error}`);
     };
     try {
+      if (fromScript && this.get(id).steps.script.status !== 'approved') {
+        set({ step: 'prep' });
+        if (this.get(id).steps.prep.status !== 'approved') await this.act(id, { step: 'prep', type: 'approve' });
+        if (stopped()) return;
+        const prep = this.get(id).steps.prep;
+        if (prep.status !== 'approved') return fail('prep', prep.error ?? 'no se pudo tomar el episodio.');
+        set({ step: 'script' });
+        if (this.get(id).steps.script.status !== 'review') await this.act(id, { step: 'script', type: 'generate' });
+        if (stopped()) return;
+        const s = this.get(id).steps.script;
+        if (s.status !== 'review') return fail('script', s.error ?? 'el guion no se terminó.');
+        if (fromScript === 'review') return fail('script', 'el guion está escrito y espera que lo revisen.');
+        const { script } = this.script(id);
+        const wrong = script ? checkScript(script, episodeConfig(activePlaybook(loadSettings()), this.get(id))).filter((c) => !c.ok) : [];
+        if (!script || wrong.length) return fail('script', `el guion no pasó sus revisiones: ${wrong.map((c) => `${c.label} (${c.detail})`).join('; ') || 'no se pudo leer'}`);
+        await this.act(id, { step: 'script', type: 'approve' });
+        const blocked = autoBlock(this.get(id), this.clipScenes(id).length);
+        if (blocked) return fail('script', blocked);
+      }
       for (const step of AUTO_STEPS) {
         if (this.get(id).steps[step].status === 'approved') continue;
         set({ step });
@@ -595,7 +615,7 @@ export class Pipeline {
     if (a.type === 'ask') return this.ask(id, a.step, a.message, a.target);
     if (a.type === 'confirmChange') return this.confirmChange(id, a.accept);
     if (a.type === 'cancelAsk') return void this.asking.get(id)?.abort();
-    if (a.type === 'autoQueue') return this.queueAuto(id, a.coverStyle);
+    if (a.type === 'autoQueue') return this.queueAuto(id, a.coverStyle, a.fromScript);
     if (a.type === 'autoStop') return this.stopAuto(id);
     // «Comenzar con el guion» sends the approval and the script right after: the script waits until
     // the episode is ours in its source.
