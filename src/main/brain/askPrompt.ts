@@ -44,7 +44,7 @@ y la persona aprueba cada paso antes de pasar al siguiente:
    IA, partiendo de la imagen de la escena. Se elige proveedor y modelo; nada se genera hasta pulsar
    Generar. También se pueden subir clips a mano. Las demás escenas se animan en Remotion, sin créditos.
 5. Voz del narrador: se elige la voz y se generan las tomas de cada frase. Con los tiempos de cada
-   palabra salen los subtítulos. Hay límites de créditos por ejecución para ElevenLabs y HeyGen.
+   palabra salen los subtítulos. ElevenLabs tiene un límite de créditos por ejecución; HeyGen no.
 6. Render final: Claude arma el video en un proyecto de Remotion con todo el material (y la música, si
    hay) y AdFlow lo renderiza. Se puede marcar un segundo del video y pedir un cambio sobre ese momento;
    los cambios pedidos no se ven hasta pulsar «Renderizar con los cambios».

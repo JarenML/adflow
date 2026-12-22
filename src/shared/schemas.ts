@@ -58,6 +58,13 @@ export const imagePromptsSchema = z.object({
         archivo: z.string(),
         prompt: z.string().min(20),
         referencias: z.array(z.string()).default([]),
+        /** Search (in English) for a real archive photo; without a free one, the prompt is drawn. */
+        foto_archivo: z.string().trim().min(3).optional().catch(undefined),
+        /** «Personajes con vida» (life.ts): this scene has a second drawing with what moves. */
+        vida: z
+          .object({ boca: z.string().trim().min(3).optional().catch(undefined), brazo: z.string().trim().min(3).optional().catch(undefined) })
+          .optional()
+          .catch(undefined),
       }),
     )
     .min(1),
@@ -101,6 +108,25 @@ export function screenTexts(s: Scene): string[] {
   const t = s.texto_pantalla;
   if (!t) return [];
   return Array.isArray(t) ? t : [t];
+}
+
+/** Seconds a text needs on screen to be read: 0.3 s a word, never under 0.7 s (anidoodle's craft bar). */
+export const readSeconds = (text: string) => Math.max(0.7, 0.3 * (text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0));
+
+/**
+ * Scenes whose on-screen texts, one after the other, need more time than the scene lasts. The logo
+ * and the closing scene are templates and are left out.
+ */
+export function readingProblems(script: Script): { id: string; words: number; need: number; has: number }[] {
+  return script.escenas.flatMap((s) => {
+    const kind = sceneKind(s.tipo);
+    const texts = screenTexts(s).filter((t) => t.trim());
+    if (kind === 'logo' || kind === 'final' || !texts.length) return [];
+    const need = texts.reduce((a, t) => a + readSeconds(t), 0);
+    const has = sceneDuration(s);
+    const words = texts.reduce((a, t) => a + (t.match(/[\p{L}\p{N}]+/gu)?.length ?? 0), 0);
+    return has > 0 && need > has + 0.05 ? [{ id: s.id, words, need, has }] : [];
+  });
 }
 
 /** Longest a clip scene may last in the script: the clips are generated at 4 s. */

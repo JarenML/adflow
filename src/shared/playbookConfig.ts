@@ -3,7 +3,7 @@
 // ships presets only as a fallback, so the app itself carries no brand rules.
 import { z } from 'zod';
 import type { StepId } from './types';
-import { sceneDuration, sceneKind, type Script, type ScriptCheck, type SceneKind } from './schemas';
+import { readingProblems, sceneDuration, sceneKind, type Script, type ScriptCheck, type SceneKind } from './schemas';
 import { EPISODE_STYLES, styleAvailable, type StyleShape, type VisualStyle } from './visualStyles';
 
 const range = z.tuple([z.number(), z.number()]);
@@ -250,6 +250,15 @@ export function checkScript(script: Script, cfg: PlaybookConfig): ScriptCheck[] 
     const ok = kinds[kinds.length - 1] === rules.lastKind;
     checks.push({ id: 'last', label: rules.lastKind === 'final' ? 'Escena final estándar' : `Termina en ${rules.lastKind}`, ok, detail: ok ? 'Al final' : 'Debe ser la última escena' });
   }
+  // AdFlow's own check, for every playbook: each on-screen text gets time to be read.
+  const slow = readingProblems(script);
+  const secs = (x: number) => `${x.toFixed(1).replace('.', ',')} s`;
+  checks.push({
+    id: 'reading',
+    label: 'Tiempo para leer los textos',
+    ok: slow.length === 0,
+    detail: slow.length ? slow.map((p) => `${p.id}: ${p.words} palabras en ${secs(p.has)}, necesita ${secs(p.need)}`).join(' · ') : 'Cada texto en pantalla dura lo que toma leerlo',
+  });
   const text = JSON.stringify(scenes).toLowerCase();
   for (const m of rules.mentions) {
     const ok = new RegExp(m.pattern, 'i').test(text);

@@ -3,9 +3,8 @@ import { useState } from 'react';
 import { ArrowRight, Check, CircleAlert, Square, Zap } from 'lucide-react';
 import type { EpisodeState, StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
-import { autoChecklist, sendsToPanel } from '@shared/auto';
+import { autoChecklist, sendsToPanel, type AutoState } from '@shared/auto';
 import { isClipScene } from '@shared/schemas';
-import type { CoverStyle } from '@shared/covers';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModelFor } from '@shared/videoModels';
 import { api, useLive } from '../lib/api';
 import { Button, cx, Modal } from './ui';
@@ -35,9 +34,15 @@ export function AutoButton({ episode, goTo }: { episode: EpisodeState; goTo: (s:
   );
 }
 
+const COVER_HINT = {
+  ambas: 'Hace la ilustrada y las minimalistas; la ilustrada queda como portada.',
+  ilustrada: 'Codex la dibuja (9:16 y 4:5).',
+  minimalista: 'AdFlow las compone con las imágenes del episodio; la A queda como portada.',
+} as const;
+
 function AutoSetup({ episode, onClose, goTo }: { episode: EpisodeState; onClose: () => void; goTo: (s: StepId) => void }) {
   const [script] = useLive(() => api.script(episode.id), [episode.id], episode.id);
-  const [coverStyle, setCoverStyle] = useState<CoverStyle>(episode.covers?.style ?? 'ilustrada');
+  const [coverStyle, setCoverStyle] = useState<NonNullable<AutoState['coverStyle']>>(episode.auto?.coverStyle ?? 'ambas');
   const clipScenes = (script?.script?.escenas ?? []).filter((s) => isClipScene(s) && !!s.imagen).length;
   const checks = script ? autoChecklist(episode, clipScenes) : [];
   const ready = !!script && checks.every((c) => c.ok);
@@ -98,11 +103,11 @@ function AutoSetup({ episode, onClose, goTo }: { episode: EpisodeState; onClose:
             <Check className="size-3.5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-medium text-ink">Miniatura</span>
-            <span className="block text-[12px] text-mute">{coverStyle === 'ilustrada' ? 'Codex la dibuja (9:16 y 4:5).' : 'AdFlow la compone con las imágenes del episodio; se sube la A.'}</span>
+            <span className="block text-[13px] font-medium text-ink">Miniaturas</span>
+            <span className="block text-[12px] text-mute">{COVER_HINT[coverStyle]}</span>
           </span>
           <div className="flex gap-1 rounded-lg border border-line bg-panel p-1 text-[12px]">
-            {(['ilustrada', 'minimalista'] as const).map((s) => (
+            {(['ambas', 'ilustrada', 'minimalista'] as const).map((s) => (
               <button key={s} className={cx('no-drag rounded-md px-2.5 py-1 font-medium capitalize', coverStyle === s ? 'bg-panel-2 text-ink' : 'text-mute hover:text-ink')} onClick={() => setCoverStyle(s)}>
                 {s}
               </button>

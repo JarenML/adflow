@@ -78,3 +78,19 @@ describe('format options', () => {
     expect(formatList(withOptions)[1].options[0].choices.map((c) => c.id)).toEqual(['solo-2d', 'javier']);
   });
 });
+
+describe('reading time', () => {
+  it('flags a scene whose on-screen texts need longer than it lasts, never the logo or the end', async () => {
+    const { checkScript } = await import('./playbookConfig');
+    const script = {
+      escenas: [
+        { id: 'S01', tipo: '2d_concepto', inicio: 0, fin: 1.8, texto_pantalla: ['Uno dos tres cuatro cinco seis'] },
+        { id: 'S02', tipo: '2d_concepto', inicio: 1.8, fin: 3, texto_pantalla: ['Ocho meses', 'de espera para una cita'] },
+        { id: 'final', tipo: 'escena_final', inicio: 3, fin: 9.36, texto_pantalla: ['Un texto largo de la plantilla que nadie lee entero'] },
+      ],
+    };
+    const c = checkScript(script, cfg).find((x) => x.id === 'reading')!;
+    expect(c.ok).toBe(false);
+    expect(c.detail).toBe('S02: 7 palabras en 1,2 s, necesita 2,2 s');
+  });
+});

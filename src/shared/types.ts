@@ -190,15 +190,14 @@ export interface EpisodeState {
   voice?: VoiceChoice;
   /** Max ElevenLabs credits one narrator run may spend (it stops before passing it). */
   voiceCreditLimit?: number;
-  /** Max HeyGen premium credits one narrator run may spend (measured on the real balance after each line). */
-  heygenCreditLimit?: number;
-  /** «Sin límite»: the narrator run spends what it needs (ElevenLabs / HeyGen). */
+  /** «Sin límite»: the ElevenLabs narrator run spends what it needs (HeyGen never has a limit). */
   voiceUnlimited?: boolean;
-  heygenUnlimited?: boolean;
   closingVoice: 'narrator' | 'template';
   videoConfig?: VideoClipConfig;
   /** The 4:5 for the feeds is rendered with the 9:16 unless this is false (Preparación). */
   feed45?: boolean;
+  /** «Personajes con vida»: up to 3 scenes get a second drawing and the character moves (life.ts). On unless false. */
+  life?: boolean;
   costs: CostEntry[];
   versions: Partial<Record<StepId, number>>;
   /** Modo automático: queued, running, done (waiting for your approval in Entrega) or stopped on an error. */
@@ -389,6 +388,12 @@ export interface ImageItem {
   narration?: string;
   /** The script made this scene a video clip: the image is its first frame. */
   clip?: boolean;
+  /** Search for a real archive photo (Wikimedia Commons) instead of drawing the prompt. */
+  archiveQuery?: string;
+  /** «Personajes con vida»: this scene has a second drawing (missing: not drawn yet, or it failed). */
+  life?: { url?: string };
+  /** The image is a real archive photo: who made it and where it comes from. */
+  credit?: { title: string; author: string; license: string; source: string };
 }
 
 /** A real scene of the script that stays as an image (it could become a clip). */
@@ -495,7 +500,7 @@ export type PipelineAction =
   /** Stops the question being answered. */
   | { step: StepId; type: 'cancelAsk' }
   /** Modo automático: puts the episode in the queue, or takes it out (stopping it if it is running). */
-  | { step: StepId; type: 'autoQueue'; coverStyle?: import('./covers').CoverStyle }
+  | { step: StepId; type: 'autoQueue'; coverStyle?: import('./auto').AutoState['coverStyle'] }
   | { step: StepId; type: 'autoStop' };
 
 /** The last final render of an episode (.adflow/render.json). */
@@ -509,4 +514,15 @@ export interface RenderReport {
   /** The 4:5 rendered with it (file in the episode folder), or why there is none. */
   feed?: { file: string; sizeMB: number } | null;
   feedNote?: string;
+  /** Ritmo del montaje (shared/montageRhythm.ts): how still the scenes are, and what Claude gets if asked to fix it. */
+  rhythm?: {
+    quietPct: number;
+    holdS: number;
+    holdScene: string | null;
+    warnings: string[];
+    /** The message «Pedir a Claude que lo corrija» sends to the chat; null when there is nothing to fix. */
+    ask: string | null;
+    /** The contact sheet (adflow:// URL), or null. */
+    sheetUrl: string | null;
+  } | null;
 }
