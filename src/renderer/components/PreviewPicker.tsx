@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Check, Info } from 'lucide-react';
 import { Button, Modal, cx } from './ui';
 
@@ -11,6 +11,8 @@ export interface PreviewItem {
   detail?: string;
   /** A looping sample; without one the card shows a colour poster with the name. */
   video?: string;
+  /** Heading over the first item of each group (items come sorted by group); none if they are all in one. */
+  group?: { label: string; hint: string };
 }
 
 /**
@@ -20,13 +22,21 @@ export interface PreviewItem {
 export function PreviewPicker({ items, value, onChange, label, min = 150 }: { items: PreviewItem[]; value?: string; onChange: (id: string) => void; label: string; min?: number }) {
   const [big, setBig] = useState<string | null>(null);
   const shown = items.find((i) => i.id === big);
+  const grouped = new Set(items.map((i) => i.group?.label)).size > 1;
   return (
     <>
       <div role="radiogroup" aria-label={label} className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, maxWidth: items.length * 250 }}>
-        {items.map((it) => {
+        {items.map((it, n) => {
           const on = it.id === value;
           return (
-            <div key={it.id} className="group relative min-w-0">
+            <Fragment key={it.id}>
+            {grouped && it.group && it.group.label !== items[n - 1]?.group?.label && (
+              <div className={cx('col-span-full', n > 0 && 'mt-3')}>
+                <h4 className="text-[13px] font-semibold text-ink">{it.group.label}</h4>
+                <p className="text-[12px] text-mute">{it.group.hint}</p>
+              </div>
+            )}
+            <div className="group relative min-w-0">
               <button
                 type="button"
                 role="radio"
@@ -66,6 +76,7 @@ export function PreviewPicker({ items, value, onChange, label, min = 150 }: { it
                 <Info className="size-4" aria-hidden="true" />
               </button>
             </div>
+            </Fragment>
           );
         })}
       </div>
