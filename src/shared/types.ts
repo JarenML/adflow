@@ -56,7 +56,12 @@ export interface StepState {
    * project first. Cleared when a render finishes.
    */
   upstream?: string[];
+  /** Changes agreed in the chat for this step, waiting for the person to apply them here. */
+  pending?: PendingChange[];
 }
+
+/** Pure: the first step with changes of the chat to apply: the later ones depend on it. */
+export const firstPending = (steps: Record<StepId, StepState>): StepId | undefined => STEP_IDS.find((s) => steps[s].pending?.length);
 
 /** A moment of the final video the person flagged for a change (Render final → chat). */
 export interface VideoMark {
@@ -144,6 +149,8 @@ export interface EpisodeState {
    * Set by «Marcar como entregado», or read back from the panel (Terminado).
    */
   delivered?: { version?: number; at: string };
+  /** Being made again («Regenerar») after it was delivered: the panel still says Terminado (the old video). */
+  reworking?: boolean;
   playbookId: string;
   /** Kind of video (a format of the playbook: presentador…). Unset: the playbook's own kind, Episodio. Chosen in Preparación. */
   format?: string;
@@ -188,6 +195,8 @@ export interface EpisodeState {
    */
   brain: { account: string; model: string; sessions: Partial<Record<StepId, string>>; askSession?: string; askSessionV?: number };
   voice?: VoiceChoice;
+  /** The voice of each character that speaks (cast.ts), by name: picked by AdFlow, changed in Voz. */
+  cast?: Record<string, VoiceChoice>;
   /** Max ElevenLabs credits one narrator run may spend (it stops before passing it). */
   voiceCreditLimit?: number;
   /** «Sin límite»: the ElevenLabs narrator run spends what it needs (HeyGen never has a limit). */
@@ -325,6 +334,8 @@ export interface ActivityEvent {
   mode?: 'ask';
   /** On a proposal: what goes to the step if the person confirms it. */
   change?: ChatChange;
+  /** On a proposal for another step, or for several: they wait in each one (`change` is this step's only one). */
+  changes?: (ChatChange & { step: StepId; summary: string })[];
 }
 
 /** A change agreed in the chat: the request for the step, and the scene or moment it is about. */
@@ -332,6 +343,12 @@ export interface ChatChange {
   message: string;
   sceneId?: string;
   mark?: VideoMark;
+}
+
+export interface PendingChange extends ChatChange {
+  /** What the person reads (the message also carries what they asked). */
+  summary: string;
+  at: string;
 }
 
 export interface DiagnosticItem {
@@ -427,6 +444,9 @@ export interface NarrationLine {
   id: string;
   sceneId: string;
   who: string;
+  /** Said by a character with a voice of its own, not by the narrator. */
+  character?: boolean;
+  gender?: 'female' | 'male';
   tone: string;
   text: string;
   file?: string;
@@ -497,6 +517,9 @@ export type PipelineAction =
   | { step: StepId; type: 'ask'; message: string; target?: { sceneId?: string; mark?: VideoMark } }
   /** «Sí, aplicar» / «No» on the last change Claude proposed in the chat. */
   | { step: StepId; type: 'confirmChange'; accept: boolean }
+  /** The step's changes agreed in the chat: Claude makes them all, or one (all without `at`) is dropped. */
+  | { step: StepId; type: 'applyPending' }
+  | { step: StepId; type: 'discardPending'; at?: string }
   /** Stops the question being answered. */
   | { step: StepId; type: 'cancelAsk' }
   /** Modo automático: puts the episode in the queue, or takes it out (stopping it if it is running). */

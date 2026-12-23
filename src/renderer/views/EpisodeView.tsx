@@ -5,6 +5,8 @@ import type { StepId } from '@shared/types';
 import { STEPS } from '@shared/types';
 import { api, useEpisode } from '../lib/api';
 import { BrainPanel, type ChatTarget } from '../components/BrainPanel';
+import { PendingChanges } from '../components/PendingChanges';
+import { RegenerateButton } from '../components/RegenerateButton';
 import { AutoButton } from '../components/AutoMode';
 import { EpisodeClaudeUsage } from '../components/ClaudeUsage';
 import { CompactTimeline, STEP_ICONS } from '../components/Timeline';
@@ -137,6 +139,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2 pr-36">
           <EpisodeClaudeUsage episode={episode} />
+          <RegenerateButton episode={episode} goTo={goTo} />
           <AutoButton episode={episode} goTo={goTo} />
           <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)}>
             Carpeta
@@ -177,6 +180,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
         <main ref={mainRef} className="@container min-w-0 flex-1 overflow-y-auto">
           <StepNavContext.Provider value={goTo}>
           <div className="px-4 py-6 @min-[64rem]:px-8">
+            <PendingChanges episode={episode} step={step} />
             {/* Render final shows it among the changes its video does not have yet. */}
             {step !== 'render' && episode.steps[step].status !== 'approved' && episode.steps[step].outdated && (
               <div className="selectable mb-5 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">{episode.steps[step].outdated}</div>
@@ -212,7 +216,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
             >
               <div className="mx-auto h-full w-px bg-transparent transition-colors group-hover:bg-brand/60" />
             </div>
-            <BrainPanel episode={episode} step={step} target={target} onClearTarget={() => setTarget(undefined)} onCollapse={() => chat.setCollapsed(true)} />
+            <BrainPanel episode={episode} step={step} target={target} onClearTarget={() => setTarget(undefined)} goTo={goTo} onCollapse={() => chat.setCollapsed(true)} />
           </aside>
         )}
       </div>

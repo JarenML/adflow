@@ -24,7 +24,7 @@ export const TEAM_STATUS_HINT: Record<TeamStatus, string> = {
  * episode was marked delivered («Marcar como entregado» in Entrega, once the final video in 9:16 and
  * 4:5, the texts and the miniaturas are in the panel); until then it is En proceso · Entrega.
  */
-export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'publication' | 'delivered'>): TeamProgress {
+export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'publication' | 'delivered' | 'reworking'>): TeamProgress {
   if (e.publication) return { status: 'publicado', step: 'publish', publication: e.publication };
   if (e.delivered) return { status: 'terminado', step: 'publish' };
   if (e.steps.render.status === 'approved') {
@@ -35,7 +35,7 @@ export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'public
   const st = e.steps[step]?.status;
   // Preparación is for reading what the episode is about: it is still pending (though already taken by
   // whoever opened it) until Preparación is approved and the script starts.
-  if (e.steps.prep.status !== 'approved') return { status: 'pendiente', step: 'prep', waitingForYou: st === 'review', error: st === 'error' };
+  if (e.steps.prep.status !== 'approved' && !e.reworking) return { status: 'pendiente', step: 'prep', waitingForYou: st === 'review', error: st === 'error' };
   return { status: 'en_produccion', step, waitingForYou: st === 'review', error: st === 'error' };
 }
 

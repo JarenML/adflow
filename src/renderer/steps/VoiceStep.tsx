@@ -7,6 +7,7 @@ import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Empty, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { billingTag } from './PrepStep';
+import { castVoices } from '@shared/cast';
 import { needsTake } from '@shared/voiceTakes';
 
 const cleanError = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -117,6 +118,11 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   const languages = useMemo(() => languageOptions(voices), [voices]);
   const filtered = useMemo(() => voices.filter((v) => matchesVoice(v, lang, gender, query)).slice(0, 120), [voices, query, lang, gender]);
   const chosen = voices.find((v) => v.id === episode.voice?.voiceId);
+
+  // The characters that speak, each with a voice of its own: the one AdFlow will use, until another is chosen.
+  const people = [...new Map(list.filter((l) => l.character).map((l) => [l.who, { who: l.who, gender: l.gender }])).values()];
+  const cast = episode.voice ? castVoices(people, voices, episode.voice, episode.cast) : {};
+  const castOptions = voices.filter((v) => v.id !== episode.voice?.voiceId && matchesVoice(v, 'es', 'all'));
 
   // A voice ID pasted in the search (copied from the provider's site, where its sample is heard in
   // Spanish): if the list does not have it, AdFlow looks it up (free) and adds it.
@@ -434,6 +440,36 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
         </div>
       </Card>
 
+      {people.length > 0 && episode.voice && voices.length > 0 && (
+        <Card className="p-5">
+          <SectionTitle title="Voces de los personajes" hint="Lo que dicen los globos también se escucha. AdFlow elige una voz distinta para cada personaje; si la cambias, regenera sus frases." />
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">
+            {people.map(({ who }) => {
+              const id = cast[who].voiceId;
+              const v = voices.find((x) => x.id === id);
+              const options = v && !castOptions.includes(v) ? [v, ...castOptions] : castOptions;
+              return (
+                <Field key={who} label={who}>
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Select
+                        value={id}
+                        onChange={(next) => {
+                          const o = voices.find((x) => x.id === next);
+                          if (o) void api.patchEpisode(episode.id, { cast: { ...episode.cast, [who]: { provider: providerId, voiceId: o.id, voiceName: o.name } } });
+                        }}
+                        options={options.map((o) => ({ value: o.id, label: `${o.name}${/^female$/i.test(o.gender ?? '') ? ' · mujer' : /^male$/i.test(o.gender ?? '') ? ' · hombre' : ''}` }))}
+                      />
+                    </div>
+                    {v && <SampleButton v={v} size="sm" />}
+                  </div>
+                </Field>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       {/* ── 2. Credit limit (ElevenLabs; HeyGen has none) ───────────────────────────────────── */}
       {paid && (
         <Card className="p-5">
@@ -578,11 +614,12 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                   playing ? 'border-brand/50 bg-brand/5' : waiting ? 'border-dashed border-line opacity-60' : l.stale ? 'border-warn/40 bg-warn/5' : 'border-line bg-panel-2/30',
                 )}
               >
-                <span className="font-mono text-[12px] font-semibold text-mute">{l.id}</span>
+                <span className="break-all font-mono text-[12px] font-semibold text-mute">{l.id}</span>
                 <div className="min-w-0">
                   <p className="selectable text-[13px] leading-relaxed text-ink">{l.text}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-faint">
                     <span>{l.sceneId}</span>
+                    {l.character && <span className="text-brand-2">{l.who}</span>}
                     {l.tone && <span className="font-mono text-[#b6a5ff]">{l.tone}</span>}
                     {paid && <span>≈ {fmt(lineCredits(l.text))} créditos</span>}
                     {heygen && <span>{fmt(l.text.length)} caracteres</span>}

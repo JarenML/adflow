@@ -8,6 +8,7 @@ import { cx, STATUS_LABEL, Tooltip } from './ui';
 
 /** «Por actualizar»: a rendered step whose video lacks something the project now has. */
 function stepLabel(st: EpisodeState['steps'][StepId]): string {
+  if (st.pending?.length) return 'Cambio pendiente';
   if (st.status === 'review' && (st.upstream?.length || st.unrendered?.length || st.outdated)) return 'Por actualizar';
   return STATUS_LABEL[st.status];
 }
@@ -133,7 +134,7 @@ export function CompactTimeline({ episode, selected, onSelect }: { episode: Epis
                 <span className="block whitespace-nowrap">
                   <span className="text-faint">Paso {i + 1} de {STEPS.length}{isSel && ' · aquí estás'}</span>
                   <span className="block text-[12.5px] font-semibold text-ink">{s.label}</span>
-                  <span className={STATUS_TEXT[st.status]}>{stepLabel(st)}</span>
+                  <span className={st.pending?.length ? 'text-warn' : STATUS_TEXT[st.status]}>{stepLabel(st)}</span>
                 </span>
               }
             >
@@ -169,6 +170,7 @@ export function CompactTimeline({ episode, selected, onSelect }: { episode: Epis
               >
                 <Icon className="size-[15px]" strokeWidth={1.9} />
               </span>
+              {!!st.pending?.length && <span className="absolute right-0 top-0 z-20 size-2.5 rounded-full border-2 border-panel bg-warn" />}
               </span>
               <span className={cx('max-w-full truncate px-0.5 text-[11px] leading-tight', isSel ? 'font-semibold text-ink' : st.status === 'locked' ? 'text-faint' : 'text-mute group-hover:text-ink')}>{s.label}</span>
             </button>

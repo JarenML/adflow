@@ -14,7 +14,11 @@ export type PreviewVoiceId = (typeof PREVIEW_VOICES)[number]['id'];
 
 export const isPreviewVoice = (v: unknown): v is PreviewVoiceId => PREVIEW_VOICES.some((p) => p.id === v);
 
-/** One narrator line of the test, in script order. */
+/** Pure: the test voice of a character: of its gender and not the narrator's. */
+export const characterPreviewVoice = (narrator: PreviewVoiceId, gender?: 'female' | 'male'): PreviewVoiceId =>
+  PREVIEW_VOICES.find((p) => p.id !== narrator && (!gender || p.label.includes(gender === 'female' ? '(mujer)' : '(hombre)')))!.id;
+
+/** One line of the test, in script order. */
 export interface PreviewLine {
   sceneId: string;
   text: string;
