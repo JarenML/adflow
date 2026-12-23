@@ -51,7 +51,7 @@ export function ApproveButton({
   };
 
   return (
-    <Button size="sm" variant={variant} icon={<ArrowRight className="size-3.5" />} disabled={busy || (!approved && disabled)} onClick={(ev) => void onClick(ev)}>
+    <Button size="sm" variant={variant} icon={<ArrowRight className="size-3.5" />} disabled={busy || (!approved && (disabled || !!episode.steps[step].pending?.length))} onClick={(ev) => void onClick(ev)}>
       Aprobar y seguir
     </Button>
   );

@@ -8,6 +8,7 @@ import { Carousel } from '../components/Carousel';
 import { billingTag, planTag, providerLabel } from './PrepStep';
 import { SceneModal } from '../components/SceneModal';
 import { ApproveButton } from '../components/ApproveButton';
+import { isTalkingStyle } from '@shared/cast';
 import { isClipScene, type Scene } from '@shared/schemas';
 import { CLIP_S, clipCredits, clipDuration, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor, videoModelsFor } from '@shared/videoModels';
 
@@ -198,7 +199,7 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
         image: s.imagen ?? '',
         imageUrl: images?.find((i) => i.sceneId === s.id)?.url,
         prompt: '',
-        audio: !!(s as { dialogo?: { texto?: string } | null }).dialogo?.texto?.trim(),
+        audio: !isTalkingStyle(episode.visualStyle) && !!(s as { dialogo?: { texto?: string } | null }).dialogo?.texto?.trim(),
         durationS: CLIP_S,
         file: '',
         exists: false,

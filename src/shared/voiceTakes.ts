@@ -5,6 +5,7 @@
 // treated as having no audio until it is generated again, so an old take never reaches the render.
 // Takes made before this record existed have no entry and are trusted as they are.
 
+import { characterLine } from './cast';
 import { sceneKind, sceneNarration, type Scene } from './schemas';
 
 export const TAKES_FILE = 'textos.json';
@@ -13,24 +14,26 @@ export type TakeRecord = Record<string, string>;
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-/** The narrator's line of each scene that the Voz step records (not the logo nor the fixed closing). */
-function narratorLines(scenes: readonly Scene[]): Map<string, string> {
+/** What the Voz step records of each scene, narrator and character (not the logo nor the fixed closing). */
+function voicedLines(scenes: readonly Scene[], talking: boolean): Map<string, string> {
   const out = new Map<string, string>();
   for (const s of scenes) {
     if (['logo', 'final'].includes(sceneKind(s.tipo))) continue;
     const l = sceneNarration(s);
-    if (l && /narrador/i.test(l.who)) out.set(s.id, norm(l.text));
+    const c = characterLine(s, talking);
+    const said = [l && /narrador/i.test(l.who) ? norm(l.text) : '', c ? `${c.who}: ${norm(c.text)}` : ''].filter(Boolean);
+    if (said.length) out.set(s.id, said.join('\n'));
   }
   return out;
 }
 
 /**
- * Pure: the scenes whose narrator line changed between two versions of the script (changed, added or
+ * Pure: the scenes whose voiced lines changed between two versions of the script (changed, added or
  * removed), in script order. Whitespace alone is not a change.
  */
-export function changedNarration(before: readonly Scene[], after: readonly Scene[]): string[] {
-  const a = narratorLines(before);
-  const b = narratorLines(after);
+export function changedNarration(before: readonly Scene[], after: readonly Scene[], talking = false): string[] {
+  const a = voicedLines(before, talking);
+  const b = voicedLines(after, talking);
   const ids = [...after.map((s) => s.id), ...before.map((s) => s.id)];
   return [...new Set(ids)].filter((id) => (a.has(id) || b.has(id)) && a.get(id) !== b.get(id));
 }

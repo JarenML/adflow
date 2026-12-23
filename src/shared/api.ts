@@ -155,8 +155,10 @@ export interface AdflowApi {
   episodes(): Promise<EpisodeState[]>;
   episode(id: string): Promise<EpisodeState>;
   createEpisode(sourceEpisodeId: string): Promise<EpisodeState>;
-  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): Promise<EpisodeState>;
+  patchEpisode(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'cast' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): Promise<EpisodeState>;
   act(id: string, action: PipelineAction): Promise<void>;
+  /** Makes the episode again keeping what was chosen; what is not kept goes to .adflow/versions. */
+  regenerate(id: string, opts: import('./regenerate').RegenOptions): Promise<EpisodeState>;
   /** Monitoreo: the app-wide log (oldest first), clearing it, its file, and an error of the window. */
   monitorEntries(): Promise<import('./monitor').MonitorEntry[]>;
   monitorClear(): Promise<void>;
@@ -289,6 +291,7 @@ export const API_METHODS = [
   'createEpisode',
   'patchEpisode',
   'act',
+  'regenerate',
   'sendAll',
   'monitorEntries',
   'monitorClear',

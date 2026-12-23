@@ -22,7 +22,7 @@ import type {
   StepId,
   VideoMark,
 } from '@shared/types';
-import { clampRenders, formatMark, STEP_IDS, stepAfterApproval } from '@shared/types';
+import { clampRenders, firstPending, formatMark, STEP_IDS, stepAfterApproval, STEPS } from '@shared/types';
 import {
   imagePromptsSchema,
   isClipScene,
@@ -70,7 +70,7 @@ import { DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRu
 import { downloadClip, mcpClip } from './providers/elevenlabsMcp';
 import { CLIP_S, DEFAULT_VIDEO_MODEL, videoModel, videoModelFor } from '@shared/videoModels';
 import { heygenSpeech } from './providers/heygenMcp';
-import { plainText, synthesize } from './providers/voices';
+import { listVoices, plainText, synthesize } from './providers/voices';
 
 import { spoken } from '@shared/spoken';
 import { has25d, INSTALL_25D, make25dClips } from './depth25d';
@@ -83,7 +83,9 @@ import type { MonitorArea, MonitorLevel } from '@shared/monitor';
 import { checkScript } from '@shared/playbookConfig';
 import { AUTO_STEPS, autoBlock, autoCovers, nextAuto, sendsToPanel, type AutoState } from '@shared/auto';
 import { changedNarration, isStale, needsTake, parseTakes, TAKES_FILE, type TakeRecord } from '@shared/voiceTakes';
-import { isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
+import { keptPieces, REGEN_PIECES, regeneratedSteps, remadePieces, type RegenOptions } from '@shared/regenerate';
+import { castVoices, characterLine, isTalkingStyle, overlapProblems, silentProblems } from '@shared/cast';
+import { characterPreviewVoice, isPreviewVoice, previewFileName, type PreviewLine } from '@shared/narrationPreview';
 import {
   activePlaybook,
   getDataDir,
@@ -291,6 +293,8 @@ export class Pipeline {
     }
     let e = local;
     if (e.publication) e = this.update(e.id, (x) => (x.publication = undefined));
+    // Being made again: the panel keeps the old delivery until the new one.
+    if (remote.status === 'terminado' && e.reworking) return e;
     if (remote.status === 'terminado' && (!e.delivered || e.steps.publish.status !== 'approved') && e.steps.prep.status === 'approved') {
       return this.markDelivered(e.id, e.delivered?.version);
     }
@@ -335,7 +339,7 @@ export class Pipeline {
     return e;
   }
 
-  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): EpisodeState {
+  patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'cast' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): EpisodeState {
     // The format decides the script, the steps and the Remotion template: it is fixed once Preparación is approved.
     const e0 = this.get(id);
     const changes = ('format' in patch && patch.format !== e0.format) || ('formatOptions' in patch && JSON.stringify(patch.formatOptions) !== JSON.stringify(e0.formatOptions));
@@ -617,12 +621,16 @@ export class Pipeline {
     if (a.type === 'cancelAsk') return void this.asking.get(id)?.abort();
     if (a.type === 'autoQueue') return this.queueAuto(id, a.coverStyle, a.fromScript);
     if (a.type === 'autoStop') return this.stopAuto(id);
+    if (a.type === 'applyPending') return this.applyPending(id, a.step);
+    if (a.type === 'discardPending') return void this.dropPending(id, a.step, a.at ? [a.at] : undefined);
     // «Comenzar con el guion» sends the approval and the script right after: the script waits until
     // the episode is ours in its source.
     if (a.step === 'script' && this.claiming.has(id) && !(await this.claiming.get(id))) return;
     switch (a.type) {
       case 'approve':
-        if (a.step === 'prep' && this.get(id).source && this.get(id).steps.prep.status !== 'approved') {
+        if (this.get(id).steps[a.step].pending?.length)
+          return void this.activity(id, a.step, 'error', 'Este paso tiene cambios pendientes del chat: aplícalos o descártalos antes de aprobar.');
+        if (a.step === 'prep' && this.get(id).source && !this.get(id).reworking && this.get(id).steps.prep.status !== 'approved') {
           const taking = this.takeInSource(id);
           this.claiming.set(id, taking);
           const ok = await taking.finally(() => setTimeout(() => this.claiming.delete(id), 5_000));
@@ -700,7 +708,7 @@ export class Pipeline {
       return res;
     }
     this.noteDialogueChanges(id, dialoguesBefore);
-    const changed = changedNarration(scenesBefore, this.script(id).script?.escenas ?? []);
+    const changed = changedNarration(scenesBefore, this.script(id).script?.escenas ?? [], this.talking(id));
     if (!changed.length) return res;
     const which = changed.join(', ');
     const reopened: string[] = [];
@@ -940,6 +948,7 @@ export class Pipeline {
     this.log(id, 'info', 'panel', 'Marcado como entregado.', 'publish');
     return this.update(id, (e) => {
       e.delivered = { version, at: now() };
+      e.reworking = undefined;
       e.steps.publish = { ...e.steps.publish, status: 'approved', updatedAt: now(), error: undefined };
       e.current = 'publish';
     });
@@ -949,6 +958,7 @@ export class Pipeline {
     const user = loadSettings().userName;
     return this.update(id, (e) => {
       e.publication = { ...publication, by: publication.by || user || undefined };
+      e.reworking = undefined;
       e.steps.publish = { ...e.steps.publish, status: 'approved', updatedAt: now(), error: undefined };
       e.current = 'publish';
     });
@@ -1323,8 +1333,8 @@ export class Pipeline {
     return pick ? { file: pick.f, url: fileUrl(path.join(dir, pick.f)), size: pick.st.size } : null;
   }
 
-  private activity(id: string, step: StepId, kind: ActivityEvent['kind'], text: string, mode?: ActivityEvent['mode'], change?: ChatChange) {
-    const a: ActivityEvent = { episodeId: id, step, at: now(), kind, text, ...(mode ? { mode } : {}), ...(change ? { change } : {}) };
+  private activity(id: string, step: StepId, kind: ActivityEvent['kind'], text: string, mode?: ActivityEvent['mode'], change?: ChatChange, changes?: ActivityEvent['changes']) {
+    const a: ActivityEvent = { episodeId: id, step, at: now(), kind, text, ...(mode ? { mode } : {}), ...(change ? { change } : {}), ...(changes ? { changes } : {}) };
     const e = this.get(id);
     fs.appendFileSync(path.join(e.dir, '.adflow', 'activity.jsonl'), `${JSON.stringify(a)}\n`);
     this.ev.activity(a);
@@ -1403,8 +1413,7 @@ export class Pipeline {
       const pb = activePlaybook(settings);
       const e = this.get(id);
       const account = brainAccount(settings.claude, e.brain.account);
-      const blocked = changeBlocked(e, step);
-      let proposal: string | undefined;
+      let proposal: ReturnType<typeof splitProposal>['changes'] = [];
       // What the person picked on screen (a scene, a moment of the video): Claude has to know it too.
       const about = target?.sceneId
         ? `[La persona eligió la escena ${target.sceneId}]`
@@ -1416,7 +1425,7 @@ export class Pipeline {
           cwd: e.dir,
           tools: ['Read', 'Glob', 'Grep'],
           prompt: about ? `${about}\n\n${message.trim()}` : message.trim(),
-          system: askSystemPrompt({ episode: e, step, playbookName: pb.name, playbookDir: pb.rootDir, playbookText: stepContext(pb, step, e).text, changeBlocked: blocked }),
+          system: askSystemPrompt({ episode: e, step, playbookName: pb.name, playbookDir: pb.rootDir, playbookText: stepContext(pb, step, e).text }),
           systemFile: 'system-prompt-ask.md',
           sessionId,
           model: e.brain.model || settings.claude.model,
@@ -1428,8 +1437,8 @@ export class Pipeline {
           onEvent: (b) => {
             if (b.kind === 'tool') say('tool', b.text);
             if (b.kind !== 'text') return;
-            const part = splitProposal(b.text);
-            if (part.change) proposal = part.change;
+            const part = splitProposal(b.text, step);
+            if (part.changes.length) proposal = part.changes;
             if (part.text) say('text', part.text);
           },
           usageFor: { episodeId: id, step, label: 'Claude · chat' },
@@ -1446,12 +1455,17 @@ export class Pipeline {
         });
       say(res.ok ? 'result' : 'error', res.ok ? 'Respondido' : res.error ?? 'No se pudo responder.');
       // Last, so the chat can tell it is the change waiting for an answer.
-      if (res.ok && proposal && !blocked) {
-        const sceneId = step === 'script' || step === 'images' || step === 'videos' ? target?.sceneId : undefined;
-        const mark = step === 'render' ? target?.mark : undefined;
-        const request = `${message.trim()}\n\nLo acordado en el chat: ${proposal}`;
-        this.activity(id, step, 'proposal', proposal, 'ask', { message: request, ...(sceneId ? { sceneId } : {}), ...(mark ? { mark } : {}) });
+      const changes = res.ok ? proposal.filter((p) => !changeBlocked(this.get(id), p.step)) : [];
+      if (!changes.length) return;
+      // What was picked on screen belongs to this step's change; the others name their scene.
+      const picked = (s: StepId) =>
+        s !== step ? {} : s === 'render' ? (target?.mark ? { mark: target.mark } : {}) : ['script', 'images', 'videos'].includes(s) && target?.sceneId ? { sceneId: target.sceneId } : {};
+      if (changes.length === 1 && changes[0].step === step && step !== 'voice') {
+        const { change } = changes[0];
+        return this.activity(id, step, 'proposal', change, 'ask', { message: `${message.trim()}\n\nLo acordado en el chat: ${change}`, ...picked(step) });
       }
+      this.activity(id, step, 'proposal', changes.map((c) => `${STEPS.find((s) => s.id === c.step)!.label}: ${c.change}`).join('\n'), 'ask', undefined,
+        changes.map((c) => ({ step: c.step, summary: c.change, message: `La persona pidió en el chat: «${message.trim()}»\n\nEn este paso haz solo esto: ${c.change}`, ...picked(c.step) })));
     } catch (err) {
       say('error', String((err as Error)?.message ?? err));
     } finally {
@@ -1465,24 +1479,103 @@ export class Pipeline {
    */
   private async confirmChange(id: string, accept: boolean): Promise<unknown> {
     const last = this.recentActivity(id).filter((a) => a.mode === 'ask').pop();
-    if (!last || last.kind !== 'proposal' || !last.change) return;
+    if (!last || last.kind !== 'proposal' || !(last.change || last.changes?.length)) return;
     const step = last.step;
     if (!accept) return void this.activity(id, step, 'info', 'No se aplicó el cambio: no se tocó nada.', 'ask');
+    if (last.changes?.length) {
+      // Another step's, or several: each one waits in its step, where the person applies it.
+      const { changes } = last;
+      this.update(id, (e) => {
+        changes.forEach(({ step: s, ...c }, i) => (e.steps[s] = { ...e.steps[s], pending: [...(e.steps[s].pending ?? []), { ...c, at: `${now()}#${i}` }] }));
+      });
+      const names = [...new Set(changes.map((c) => STEPS.find((s) => s.id === c.step)!.label))].join(', ');
+      return void this.activity(id, step, 'info', `Confirmado: el cambio espera en ${names}. Aplícalo allí con su botón.`, 'ask');
+    }
     const e = this.get(id);
     const blocked = changeBlocked(e, step) ?? (e.steps[step].status === 'working' ? 'Claude todavía trabaja en este paso: espera a que termine y vuelve a confirmar.' : undefined);
     if (blocked) throw new Error(blocked.charAt(0).toUpperCase() + blocked.slice(1));
-    const { message, sceneId, mark } = last.change;
+    if (!last.change) return;
     this.activity(id, step, 'info', 'Cambio confirmado: Claude lo aplica en este paso.', 'ask');
-    const action: PipelineAction =
-      step === 'render'
-        ? { step, type: 'feedback', message, mark }
-        : step === 'publish'
-          ? { step, type: 'feedback', message }
-          : step === 'script' || step === 'images' || step === 'videos'
-            ? { step, type: 'feedback', message, sceneId }
-            : { step, type: 'cancel' };
-    if (action.type === 'cancel') return;
-    return this.act(id, action);
+    return this.sendChange(id, step, last.change);
+  }
+
+  /** A change agreed in the chat, as its step's change request. */
+  private async sendChange(id: string, step: StepId, { message, sceneId, mark }: ChatChange): Promise<unknown> {
+    if (step === 'render') return this.act(id, { step, type: 'feedback', message, mark });
+    if (step === 'publish') return this.act(id, { step, type: 'feedback', message });
+    if (step === 'script' || step === 'images' || step === 'videos') return this.act(id, { step, type: 'feedback', message, sceneId });
+  }
+
+  private dropPending(id: string, step: StepId, at?: string[]): void {
+    this.update(id, (e) => {
+      const left = at ? (e.steps[step].pending ?? []).filter((c) => !at.includes(c.at)) : [];
+      e.steps[step] = { ...e.steps[step], pending: left.length ? left : undefined };
+    });
+  }
+
+  /** «Corregir con estos cambios»: the step's pending changes, in one request. They stay if it fails. */
+  private async applyPending(id: string, step: StepId): Promise<void> {
+    const e = this.get(id);
+    const list = e.steps[step].pending ?? [];
+    if (!list.length || step === 'voice') return;
+    const first = firstPending(e.steps);
+    const why = first !== step ? `aplica antes los cambios de ${STEPS.find((s) => s.id === first)!.label}.` : e.steps[step].status === 'working' ? 'este paso todavía está trabajando.' : changeBlocked(e, step);
+    if (why) throw new Error(`No se pudo aplicar: ${why}`);
+    // One alone keeps the scene or moment it was about.
+    await this.sendChange(id, step, list.length === 1 ? list[0] : { message: `Haz todos estos cambios:\n\n${list.map((c, i) => `${i + 1}. ${c.sceneId ? `[Escena ${c.sceneId}] ` : ''}${c.mark ? `[Momento ${formatMark(c.mark.at)} del video] ` : ''}${c.message}`).join('\n\n')}` });
+    if (this.get(id).steps[step].status !== 'error') this.dropPending(id, step, list.map((c) => c.at));
+  }
+
+  /**
+   * «Regenerar»: what is not kept is moved to .adflow/versions/regenerar-N (never deleted) and its steps start
+   * over. All or nothing: if a file cannot be moved (open in another program), everything goes back.
+   */
+  regenerate(id: string, opts: RegenOptions): EpisodeState {
+    const e = this.get(id);
+    if (e.auto?.state === 'queued' || e.auto?.state === 'running') throw new Error('El episodio está en modo automático: quítalo de la cola antes de regenerar.');
+    if (STEP_IDS.some((s) => e.steps[s].status === 'working') || e.covers?.status === 'working') throw new Error('Hay un paso trabajando: espera a que termine o detenlo antes de regenerar.');
+    const keep = keptPieces(e.steps, opts.keep);
+    const fromPrep = !!opts.fromPrep && !keep.length;
+    if (!remadePieces(e.steps, keep).length) throw new Error('No hay nada que hacer de nuevo.');
+    const steps = regeneratedSteps(e.steps, keep, fromPrep);
+    const newScript = !keep.includes('script');
+    if (opts.auto && !fromPrep) {
+      const blocked = autoBlock({ ...e, steps }, newScript ? 0 : this.clipScenes(id).length, newScript);
+      if (blocked) throw new Error(`No puede seguir en automático. ${blocked}`);
+    }
+    const gone = REGEN_PIECES.filter((p) => !keep.includes(p.id) && !e.steps[p.id].skipped);
+    const files = gone.flatMap((p) => p.files);
+    if (gone.some((p) => p.id === 'render')) files.push(...fs.readdirSync(e.dir).filter((f) => /\.mp4$/i.test(f)));
+    const versions = path.join(e.dir, '.adflow', 'versions');
+    let n = 1;
+    while (fs.existsSync(path.join(versions, `regenerar-${n}`))) n++;
+    const moved: [string, string][] = [];
+    try {
+      for (const f of files) {
+        const from = path.join(e.dir, f);
+        if (!fs.existsSync(from)) continue;
+        const to = path.join(versions, `regenerar-${n}`, f);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.renameSync(from, to);
+        moved.push([from, to]);
+      }
+    } catch (err) {
+      for (const [from, to] of moved.reverse()) fs.renameSync(to, from);
+      throw new Error(`No se cambió nada: un archivo está en uso (${path.basename(String((err as NodeJS.ErrnoException).path ?? ''))}). Ciérralo en otros programas y vuelve a intentar.`);
+    }
+    const out = this.update(id, (x) => {
+      const delivered = !!x.delivered || !!x.publication || x.reworking;
+      x.steps = steps;
+      x.current = STEP_IDS.find((s) => steps[s].status !== 'approved') ?? 'publish';
+      for (const p of gone) delete x.brain.sessions[p.id];
+      if (!keep.includes('publish')) x.covers = x.caption = undefined;
+      x.auto = undefined;
+      x.delivered = undefined;
+      x.reworking = delivered || undefined;
+    });
+    this.activity(id, out.current, 'info', `Regenerar: ${keep.length ? `se conserva ${REGEN_PIECES.filter((p) => keep.includes(p.id)).map((p) => p.label).join(', ')}` : 'todo de nuevo'}. Lo anterior quedó en .adflow/versions/regenerar-${n}.`);
+    if (opts.auto && !fromPrep) this.queueAuto(id, 'ambas', newScript ? 'approve' : undefined);
+    return this.get(id);
   }
 
   /** Runs the brain for a step, then validates what it wrote. Returns the brain's final text. */
@@ -1567,7 +1660,12 @@ export class Pipeline {
   private styleScript(id: string): string {
     const web = P.webScriptNote(this.webPage(id));
     const { style, config } = episodeStyle(activePlaybook(loadSettings()), this.get(id));
-    return web + P.styleScriptNote(style) + (config?.scriptNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del tipo de escenas): ${config.scriptNote}` : '');
+    return web + P.styleScriptNote(style) + (config?.scriptNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del tipo de escenas): ${config.scriptNote}` : '') + (this.get(id).steps.voice.skipped ? '' : P.voicedScenesNote(isTalkingStyle(style)));
+  }
+
+  /** The characters speak with voice takes, also in clips (Caricatura 2D, Cómic). */
+  private talking(id: string): boolean {
+    return isTalkingStyle(episodeStyle(activePlaybook(loadSettings()), this.get(id)).style);
   }
 
   /** The script rules of the episode's format, in place of the Episodio ones (undefined for an Episodio). */
@@ -1590,7 +1688,13 @@ export class Pipeline {
       const bad = check('escenas.json', scriptSchema);
       if (bad) return bad;
       const script = scriptSchema.parse(readJsonFile<unknown>(path.join(dir, 'escenas.json')));
-      const problems = [...longClipProblems(script), ...dialogueProblems(script), tooManyClipsProblem(script)].filter(Boolean);
+      const problems = [
+        ...longClipProblems(script),
+        // A talking style's lines are takes of Voz: the clip's own speech limits do not apply.
+        ...(this.talking(id) ? [] : dialogueProblems(script)),
+        tooManyClipsProblem(script),
+        ...(this.get(id).steps.voice.skipped ? [] : [...silentProblems(script), ...overlapProblems(script)]),
+      ].filter(Boolean);
       return problems.length ? problems.join('\n') : null;
     }
     if (step === 'images') return check('prompts_imagenes.json', imagePromptsSchema);
@@ -1641,6 +1745,8 @@ export class Pipeline {
     const scenes = new Map((this.script(id).script?.escenas ?? []).map((s) => [s.id, s]));
     const state = this.imageState(id);
     const credits = readCredits(e.dir);
+    // A "working" with no job in the queue (stopped, or AdFlow was closed) is not working anymore.
+    const busy = this.queue.isBusy(id, 'images');
     const alive = this.hasLife(id) ? lifeScenes(parsed.data.imagenes, (s) => !!scenes.get(s) && isClipScene(scenes.get(s)!)) : [];
     return parsed.data.imagenes.map((img) => {
       const abs = path.join(e.dir, img.archivo);
@@ -1654,7 +1760,7 @@ export class Pipeline {
         references: img.referencias,
         exists,
         url: exists ? fileUrl(abs) : undefined,
-        status: st?.status === 'working' ? 'working' : st?.status === 'error' ? 'error' : exists ? 'done' : 'pending',
+        status: st?.status === 'working' && busy ? 'working' : st?.status === 'error' ? 'error' : exists ? 'done' : 'pending',
         error: st?.error,
         description: scene?.descripcion,
         narration: scene ? sceneNarration(scene)?.text : undefined,
@@ -1706,11 +1812,17 @@ export class Pipeline {
     const robly = this.playbookImages([episodeStyle(pbk, e).config?.roblyReference ?? episodeFormat(pbk, e)?.roblyReference ?? ROBLY_REFERENCE])[0];
     // Generate in order: an image may use an earlier one as reference.
     const waitFor = new Map<string, Promise<void>>();
+    // «Detener» also stops the images that were waiting for another one, which are not in the queue yet.
+    let stopped = false;
     const jobs = list.map((img) => {
       const deps = img.references.map((r) => waitFor.get(r)).filter(Boolean) as Promise<void>[];
       this.setImageState(id, img.sceneId, { status: 'working' });
-      const job = Promise.all(deps).then(() =>
-        this.queue.add(id, 'images', 'image', `Imagen ${img.sceneId}`, async (signal) => {
+      const job = Promise.all(deps).then(async () => {
+        if (stopped) return;
+        let ran = false;
+        await this.queue.add(id, 'images', 'image', `Imagen ${img.sceneId}`, async (signal) => {
+          ran = true;
+          signal.addEventListener('abort', () => (stopped = true));
           const abs = path.join(e.dir, img.file);
           // Only its second drawing is missing: the approved image stays as it is.
           if (!only && img.exists && img.status !== 'error') {
@@ -1751,8 +1863,9 @@ export class Pipeline {
           this.activity(id, 'images', res.ok ? 'result' : 'error', res.ok ? `${img.sceneId} lista` : `${img.sceneId}: ${res.error}`);
           // A failed image still used Codex: its tokens are recorded too.
           if (res.ok || res.tokens) this.update(id, (x) => x.costs.push({ at: now(), step: 'images', provider: prov, label: `Imagen ${img.sceneId}${res.ok ? '' : ' (falló)'}`, tokens: res.tokens }));
-        }),
-      );
+        });
+        if (!ran) stopped = true;
+      });
       waitFor.set(img.file, job);
       return job;
     });
@@ -1781,11 +1894,12 @@ export class Pipeline {
 
   /** Clip scenes of the script that have an image (the clip's first frame), in script order. */
   private clipScenes(id: string): P.ClipScene[] {
+    const talking = this.talking(id);
     return (this.script(id).script?.escenas ?? [])
       .filter((s) => isClipScene(s) && !!s.imagen)
       .map((s) => {
         const d = (s as { dialogo?: { texto?: string } | null }).dialogo;
-        return { id: s.id, image: s.imagen!, dialogue: d?.texto?.trim() || undefined };
+        return { id: s.id, image: s.imagen!, [talking ? 'acted' : 'dialogue']: d?.texto?.trim() || undefined };
       });
   }
 
@@ -2187,7 +2301,7 @@ export class Pipeline {
     // The 3D and Cinemático pieces live in the Episodio template (plantilla-proyecto) only.
     const styled = !format?.template || style === '25d';
     if (!styled && style && style !== 'normal') log(`Estilo ${styleLabel(style)}: este tipo de video usa su propia plantilla y todavía no lo tiene; sale con su estilo de siempre.`, 'info');
-    const styleNote = styled ? P.styleRenderNote(style, clips25d) + (styleConfig?.renderNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del montaje de las escenas): ${styleConfig.renderNote}` : '') + P.lifeRenderNote(alive.map((i) => ({ scene: i.sceneId, file: path.basename(i.file) }))) : '';
+    const styleNote = (styled ? P.styleRenderNote(style, clips25d) + (styleConfig?.renderNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del montaje de las escenas): ${styleConfig.renderNote}` : '') + P.lifeRenderNote(alive.map((i) => ({ scene: i.sceneId, file: path.basename(i.file) }))) : '') + (e.steps.voice.skipped ? '' : P.castRenderNote(this.narration(id)));
     if (mode === 'build') await brain(P.renderPrompt(material, music, e.feed45 !== false, format?.renderNote) + (this.webPage(id) ? P.WEB_RENDER_NOTE : '') + styleNote, !e.brain.sessions.render);
     if (mode === 'feedback' && message) {
       // A change asked in the chat only edits the project: the person renders when they want to see it
@@ -2512,33 +2626,37 @@ export class Pipeline {
 
   narration(id: string): NarrationLine[] {
     const e = this.get(id);
-    const scenes = this.script(id).script?.escenas ?? [];
+    const script = this.script(id).script;
+    const scenes = script?.escenas ?? [];
+    const talking = this.talking(id);
     const takes = this.readTakes(id);
     const lines: NarrationLine[] = [];
     let n = 0;
-    const closing = episodeConfig(activePlaybook(loadSettings()), e).closingLine;
-    for (const s of scenes) {
-      const kind = sceneKind(s.tipo);
-      if (kind === 'logo') continue;
-      // The end scene says the playbook's fixed closing line, in the narrator's voice (take «cierre»).
-      const l = kind === 'final' ? (closing ? { who: 'Narrador', tone: '', text: e.voice?.provider === 'elevenlabs' ? closing : plainText(closing) } : undefined) : sceneNarration(s);
-      if (!l || !/narrador/i.test(l.who)) continue;
-      const lineId = kind === 'final' ? 'cierre' : `n${String(++n).padStart(2, '0')}`;
+    const add = (lineId: string, sceneId: string, l: Pick<NarrationLine, 'who' | 'tone' | 'text' | 'character' | 'gender'>) => {
       const file = ['wav', 'mp3'].map((ext) => path.join(e.dir, 'voces', `${lineId}.${ext}`)).find((f) => fs.existsSync(f));
       // A take is compared with what the voice was given: a take of «punto a i» (before the voice spelled
       // the brand «ei ai») is out of date even though the playbook's text did not change.
       const stale = isStale(spoken(l.text), !!file, takes[lineId]);
       lines.push({
         id: lineId,
-        sceneId: s.id,
-        who: l.who,
-        tone: l.tone,
-        text: l.text,
+        sceneId,
+        ...l,
         file,
         url: file ? fileUrl(file) : undefined,
         takenAt: file ? fs.statSync(file).mtime.toISOString() : undefined,
         ...(stale ? { stale, recordedText: takes[lineId] } : {}),
       });
+    };
+    const closing = episodeConfig(activePlaybook(loadSettings()), e).closingLine;
+    for (const s of scenes) {
+      const kind = sceneKind(s.tipo);
+      if (kind === 'logo') continue;
+      // The end scene says the playbook's fixed closing line, in the narrator's voice (take «cierre»).
+      const l = kind === 'final' ? (closing ? { who: 'Narrador', tone: '', text: e.voice?.provider === 'elevenlabs' ? closing : plainText(closing) } : undefined) : sceneNarration(s);
+      if (l && /narrador/i.test(l.who)) add(kind === 'final' ? 'cierre' : `n${String(++n).padStart(2, '0')}`, s.id, l);
+      // A character's take is named after its scene, so the narrator's numbers never shift.
+      const c = characterLine(s, talking, script?.bloque_personajes);
+      if (c) add(`p-${s.id.replace(/[^\w-]/g, '')}`, s.id, { ...c, tone: '', character: true });
     }
     return lines;
   }
@@ -2596,7 +2714,9 @@ export class Pipeline {
     const e = this.get(id);
     const dir = path.join(e.dir, '.adflow', 'preview', 'narracion');
     const sha1 = (s: string) => createHash('sha1').update(s).digest('hex');
-    const lines = this.narration(id).map((l): PreviewLine => ({ sceneId: l.sceneId, text: l.text }));
+    const script = this.narration(id);
+    const lines = script.map((l): PreviewLine => ({ sceneId: l.sceneId, text: l.text }));
+    const voices = script.map((l) => (l.character ? characterPreviewVoice(voiceId, l.gender) : voiceId));
     if (!lines.length) return { lines, error: 'El guion no tiene frases del narrador.' };
     // Edge TTS (or Python) missing: say so once, with the way to install it, instead of failing per line.
     const notInstalled = (reason = '') => /No module named edge_tts|not recognized|no se reconoce|ENOENT/i.test(reason);
@@ -2604,10 +2724,11 @@ export class Pipeline {
     let next = 0;
     const worker = async () => {
       while (next < lines.length && !missingEdge) {
+        const voice = voices[next];
         const line = lines[next++];
-        const out = path.join(dir, previewFileName(voiceId, line.text, sha1));
+        const out = path.join(dir, previewFileName(voice, line.text, sha1));
         if (!fs.existsSync(out)) {
-          const res = await synthesize('edge-tts', voiceId, spoken(line.text), out);
+          const res = await synthesize('edge-tts', voice, spoken(line.text), out);
           if (!res.ok) {
             line.error = res.error;
             if (notInstalled(res.error)) missingEdge = true;
@@ -2624,12 +2745,36 @@ export class Pipeline {
     return { lines, error: failed[0]?.error?.split(/\r?\n/).pop()?.slice(0, 300) || 'Edge TTS no devolvió audio.' };
   }
 
+  /** The voice of each line: the narrator's, or the character's own (picked here the first time and saved). */
+  private async lineVoices(id: string, lines: NarrationLine[]): Promise<(l: NarrationLine) => string> {
+    const e = this.get(id);
+    const narrator = e.voice!;
+    const people = [...new Map(this.narration(id).filter((l) => l.character).map((l) => [l.who, { who: l.who, gender: l.gender }])).values()];
+    if (!lines.some((l) => l.character)) return () => narrator.voiceId;
+    const voices = await listVoices(narrator.provider, keys(), { dataDir: getDataDir() }).catch((err) => {
+      this.activity(id, 'voice', 'error', `No se pudo leer la lista de voces para los personajes: ${String((err as Error)?.message ?? err)}`);
+      return [];
+    });
+    const cast = castVoices(people, voices, narrator, e.cast);
+    // The narrator's voice as a last resort is not a choice: next time it looks for one again.
+    this.update(id, (x) => void (x.cast = Object.fromEntries(Object.entries(cast).filter(([, v]) => v.voiceId !== narrator.voiceId))));
+    this.activity(id, 'voice', 'info', `Voces de los personajes: ${people.map((p) => `${p.who} → ${cast[p.who].voiceName}`).join(' · ')}`);
+    return (l) => (l.character ? cast[l.who].voiceId : narrator.voiceId);
+  }
+
+  /** New takes of characters on a video already rendered: the next render brings them in. */
+  private noteCharacterTakes(id: string, lines: NarrationLine[]): void {
+    const done = new Set(this.narration(id).filter((l) => !needsTake(l)).map((l) => l.id));
+    for (const l of lines) if (l.character && done.has(l.id)) this.noteForRender(id, `Voz de ${l.who} en ${l.sceneId}: «${l.text}»`);
+  }
+
   /** The narration through the HeyGen MCP: one Claude run, one call per line, credits measured. */
   private async generateHeygenVoices(id: string, lineIds?: string[]): Promise<void> {
     const e = this.get(id);
     const lines = this.narration(id).filter((l) => !lineIds?.length || lineIds.includes(l.id));
     if (!lines.length) return;
     this.setStatus(id, 'voice', 'working', { error: undefined });
+    const voiceOf = await this.lineVoices(id, lines);
     let failed = 0;
     await this.queue.add(id, 'voice', 'voice', `Voces HeyGen (${lines.length})`, async (signal) => {
       this.activity(id, 'voice', 'tool', `Generando ${lines.length} frase(s) con HeyGen (una solicitud por frase)`);
@@ -2637,7 +2782,7 @@ export class Pipeline {
         dir: e.dir,
         outDir: path.join(e.dir, 'voces', '.heygen'),
         voiceId: e.voice!.voiceId,
-        lines: lines.map((l) => ({ id: l.id, text: spoken(l.text) })),
+        lines: lines.map((l) => ({ id: l.id, text: spoken(l.text), voiceId: voiceOf(l) })),
         creditLimit: Infinity,
         signal,
         onEvent: (b) => this.activity(id, 'voice', b.kind, b.text),
@@ -2667,6 +2812,7 @@ export class Pipeline {
       );
       this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'heygen-voice', label: `Voz del narrador (HeyGen)${spent !== null ? ` · ${spent} créditos premium` : ''}`, credits: spent ?? undefined }));
     });
+    this.noteCharacterTakes(id, lines);
     const missing = this.narration(id).filter(needsTake).length;
     this.setStatus(id, 'voice', missing ? 'error' : 'review', missing ? { error: `${missing} frase(s) sin audio o con el texto cambiado` } : { outdated: undefined });
   }
@@ -2695,6 +2841,7 @@ export class Pipeline {
     const toSend = lines.slice(0, plan.fits);
     const stoppedAt: string | null = plan.fits < lines.length ? lines[plan.fits].id : null;
     this.setStatus(id, 'voice', 'working', { error: undefined });
+    const voiceOf = await this.lineVoices(id, toSend);
     const key = keys().elevenlabs;
     const before = paid && key ? await elevenUsedCredits(key).catch(() => null) : null;
     if (paid) {
@@ -2714,7 +2861,7 @@ export class Pipeline {
           // A new take replaces the old one in either format.
           for (const ext of ['wav', 'mp3']) fs.rmSync(path.join(e.dir, 'voces', `${l.id}.${ext}`), { force: true });
           if (paid) spent += lineCredits(l.text);
-          const res = await synthesize(e.voice!.provider, e.voice!.voiceId, spoken(l.text), path.join(e.dir, 'voces', `${l.id}.wav`), keys());
+          const res = await synthesize(e.voice!.provider, voiceOf(l), spoken(l.text), path.join(e.dir, 'voces', `${l.id}.wav`), keys());
           if (res.ok) this.recordTake(id, l.id, spoken(l.text));
           else this.activity(id, 'voice', 'error', `${l.id}: ${res.error}`);
         }),
@@ -2726,6 +2873,7 @@ export class Pipeline {
       this.activity(id, 'voice', 'result', `Consumido en esta ejecución: ≈ ${spent.toLocaleString('es-PE')} créditos${real !== null ? ` (ElevenLabs registra ${real.toLocaleString('es-PE')})` : ''} de un límite de ${limit.toLocaleString('es-PE')}.`);
       this.update(id, (x) => x.costs.push({ at: now(), step: 'voice', provider: 'elevenlabs', label: `Voz del narrador · ${real ?? spent} créditos`, credits: real ?? spent, estimated: real === null }));
     }
+    this.noteCharacterTakes(id, lines);
     const missing = this.narration(id).filter(needsTake).length;
     if (stoppedAt) {
       this.setStatus(id, 'voice', 'error', { error: `Límite de ${limit.toLocaleString('es-PE')} créditos: se detuvo en ${stoppedAt}. Aumenta el límite y vuelve a generar para completar.` });

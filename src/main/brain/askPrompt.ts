@@ -10,13 +10,15 @@ import { provider } from '../providers/registry';
  * Version of the chat's rules. A conversation started under other rules is not continued: Claude would
  * follow what it answered before (e.g. «en el modo Preguntar no puedo cambiar nada») over the new prompt.
  */
-export const CHAT_RULES_VERSION = 2;
+export const CHAT_RULES_VERSION = 3;
 
-/** The line that closes a proposal: `[[CAMBIO]] <the change, as an instruction for the step>`. */
-export const CHANGE_MARKER = '[[CAMBIO]]';
+/** The line that closes a proposal, one per step: `[[CAMBIO guion]] <the change, as an instruction for the step>`. */
+const MARKER_NAME: Partial<Record<StepId, string>> = { script: 'guion', images: 'imagenes', videos: 'videos', voice: 'voz', render: 'render', publish: 'entrega' };
+export const changeMarker = (step: StepId) => `[[CAMBIO ${MARKER_NAME[step]}]]`;
+const MARKER = /^\s*\[\[CAMBIO(?:\s+([^\]]+))?\]\]\s*(.*)$/i;
 
-/** Steps whose files Claude changes from the chat. */
-export const CHAT_CHANGE_STEPS: readonly StepId[] = ['script', 'images', 'videos', 'render', 'publish'];
+/** Steps the chat can change, from any step. In Voz the person does it: Claude edits no file there. */
+export const CHAT_CHANGE_STEPS: readonly StepId[] = ['script', 'images', 'videos', 'voice', 'render', 'publish'];
 
 const STATUS: Record<EpisodeState['steps'][StepId]['status'], string> = {
   locked: 'bloqueado (falta aprobar un paso anterior)',
@@ -54,9 +56,13 @@ y la persona aprueba cada paso antes de pasar al siguiente:
 Aprobar y reabrir: un paso aprobado se puede reabrir. Si cambia la locución del guion, la Voz y el
 Render, si estaban aprobados, vuelven a revisión.
 
-El chat de la derecha es uno solo: ahí se pregunta y se piden cambios. Antes de tocar nada, Claude
-propone el cambio y la persona lo confirma con «Sí, aplicar»; entonces Claude edita los archivos del paso
-(guion, prompts, proyecto de Remotion, textos). En Imágenes, un cambio regenera las imágenes afectadas.
+El chat de la derecha es uno solo para todo el episodio: desde cualquier paso se pregunta y se piden cambios
+de cualquier otro. Antes de tocar nada, Claude propone el cambio y la persona lo confirma. Si es del paso donde
+está, se aplica ahí mismo. Si es de otro paso, o de varios, AdFlow la lleva al primero y deja un aviso en cada
+uno con el botón «Corregir con este cambio». En Imágenes, un cambio regenera las imágenes afectadas.
+
+Regenerar: el botón «Regenerar» de arriba hace el video de nuevo. La persona marca qué conservar (guion,
+imágenes, clips, voces, video final, textos y miniaturas) o regenera todo; lo anterior queda guardado.
 
 Proveedores: Claude Code (el agente, con la suscripción de Claude), Codex (imágenes, con la suscripción
 de ChatGPT), ElevenLabs y HeyGen (clips, voz y música, con créditos), voces gratis de Windows y Edge,
@@ -69,6 +75,16 @@ salida; la lectura de caché se muestra aparte porque pesa mucho menos en el lí
 Ajustes tiene pestañas: Playbook, Proveedores (modelo y esfuerzo de Claude, cuentas, proveedores por
 defecto, claves), Cola y lotes (cuántas imágenes, clips, voces y renders van a la vez), Diagnóstico y Acerca de.`;
 
+/** What the chat may ask of each step. */
+const CHANGES: Partial<Record<StepId, string>> = {
+  script: 'escenas, orden, duración, lo que se dice (narrador y personajes), textos en pantalla, qué escena es clip.',
+  images: 'cómo se ve la imagen de una escena.',
+  videos: 'el movimiento de un clip.',
+  voice: 'otra voz o repetir una toma. Lo hace la persona en ese paso: la línea le dice qué hacer. Lo que se dice va en Guion.',
+  render: 'montaje, subtítulos, ritmo, transiciones, música y efectos.',
+  publish: 'los textos de las redes (las miniaturas se cambian con su propio botón en Entrega).',
+};
+
 export function askSystemPrompt(opts: {
   episode: EpisodeState;
   step: StepId;
@@ -76,8 +92,6 @@ export function askSystemPrompt(opts: {
   playbookDir?: string;
   /** The playbook's fragment for the step the person is on. */
   playbookText: string;
-  /** Why a change cannot be applied in this step now (undefined: it can). */
-  changeBlocked?: string;
 }): string {
   const e = opts.episode;
   const stepLabel = (id: StepId) => STEPS.find((s) => s.id === id)?.label ?? id;
@@ -85,17 +99,26 @@ export function askSystemPrompt(opts: {
   const providers = Object.entries(e.providers)
     .map(([cap, id]) => `${cap}: ${provider(id)?.name ?? id}`)
     .join(' · ');
-  const changes = opts.changeBlocked
-    ? `- Ahora NO se pueden aplicar cambios desde el chat en este paso: ${opts.changeBlocked} Si la persona pide
-  un cambio, díselo y explica qué hacer (o qué botón usar). No escribas la línea ${CHANGE_MARKER}.`
-    : `- Si la persona pide un cambio (aunque lo diga como pregunta, p. ej. «¿puedes poner…?»), NO lo hagas:
+  const where = CHAT_CHANGE_STEPS.map((s) => {
+    const why = changeBlocked(e, s);
+    return `  - ${changeMarker(s)} ${stepLabel(s)}: ${CHANGES[s]}${why ? ` AHORA NO SE PUEDE: ${why}` : ''}`;
+  }).join('\n');
+  const changes = `- Si la persona pide un cambio (aunque lo diga como pregunta, p. ej. «¿puedes poner…?»), NO lo hagas:
   léelo en los archivos y responde en 1 a 3 líneas qué vas a cambiar exactamente y qué no, para que lo
-  confirme. Termina con una última línea, sola, así:
-  ${CHANGE_MARKER} <el cambio como instrucción concreta para el paso, en una sola línea>
-  AdFlow le muestra a la persona «¿Aplicar este cambio?» y solo si confirma se edita el paso. No preguntes
-  tú «¿lo aplico?»: de eso se encarga AdFlow.
-- Si no está claro qué cambio quiere, pregúntale lo que falte y NO escribas la línea ${CHANGE_MARKER}.
-- Si solo pregunta (qué hiciste, por qué, cómo), responde y NO escribas la línea ${CHANGE_MARKER}.`;
+  confirme. Termina con una línea por cada paso que haya que cambiar, en el orden de los pasos, así:
+  ${changeMarker('script')} <el cambio como instrucción concreta para ese paso, en una sola línea>
+  AdFlow le pide confirmación y solo entonces se edita. No preguntes tú «¿lo aplico?»: de eso se encarga AdFlow.
+- El video es una cadena: puedes proponer cambios de CUALQUIER paso, no solo del que tiene abierto. Nunca la
+  mandes a preguntar en otro paso ni a otro chat. Los pasos y lo que se cambia en cada uno:
+${where}
+- Propón el cambio en el paso donde nace, y agrega una línea por cada paso posterior que quedaría distinto (si una
+  escena muestra otra cosa: guion, su imagen y su clip). No agregues los que no cambian. Lo que AdFlow ya hace solo
+  no se propone: si cambia una frase, marca su voz por regenerar; y si cambia una imagen, un clip o una voz, avisa al Render.
+- Cada línea se entiende sola: nombra la escena o el segundo, aunque la persona lo haya marcado en pantalla.
+- Si el cambio es de un paso donde ahora no se puede, dilo con su motivo y no escribas su línea.
+- Si quiere rehacer el video entero o casi todo, no lo propongas aquí: dile que use «Regenerar», arriba.
+- Si no está claro qué cambio quiere, pregúntale lo que falte y NO escribas ninguna línea [[CAMBIO …]].
+- Si solo pregunta (qué hiciste, por qué, cómo), responde y NO escribas ninguna línea [[CAMBIO …]].`;
   return `# AdFlow · chat del episodio
 
 Eres el asistente de AdFlow en el chat del episodio. La persona pregunta sobre cómo funciona la app, sobre
@@ -130,18 +153,28 @@ ${opts.playbookText}
 
 /** Why a change asked in the chat cannot go to this step now (undefined: it can). */
 export function changeBlocked(e: EpisodeState, step: StepId): string | undefined {
-  if (!CHAT_CHANGE_STEPS.includes(step)) return 'los cambios por chat están en Guion, Imágenes, Videos, Render final y Entrega.';
+  if (!CHAT_CHANGE_STEPS.includes(step)) return 'Preparación se cambia en su pantalla, o con «Regenerar» si el guion ya está escrito.';
+  if (e.steps[step].skipped) return 'este tipo de video no usa ese paso.';
   if (e.steps[step].status === 'locked') return 'este paso todavía está bloqueado.';
-  if (!e.brain.sessions[step]) return 'este paso todavía no se ha generado.';
+  if (step !== 'voice' && !e.brain.sessions[step]) return 'este paso todavía no se ha generado.';
   return undefined;
 }
 
-/** Splits Claude's answer into what the person reads and the proposed change (the CHANGE_MARKER line). */
-export function splitProposal(text: string): { text: string; change?: string } {
-  const lines = text.split(/\r?\n/);
-  const i = lines.findIndex((l) => l.trim().startsWith(CHANGE_MARKER));
-  if (i < 0) return { text };
-  const change = lines[i].trim().slice(CHANGE_MARKER.length).trim();
-  const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n').trim();
-  return change ? { text: rest, change } : { text: rest };
+/** Splits Claude's answer into what the person reads and the proposed changes (its marker lines, any step). */
+export function splitProposal(text: string, current: StepId): { text: string; changes: { step: StepId; change: string }[] } {
+  const changes: { step: StepId; change: string }[] = [];
+  const rest: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = MARKER.exec(line);
+    if (!m) {
+      rest.push(line);
+      continue;
+    }
+    const name = (m[1] ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    // Without a name (or one it made up) it is about the step on screen.
+    const step = STEPS.find((s) => MARKER_NAME[s.id] === name || s.id === name)?.id ?? current;
+    if (m[2].trim()) changes.push({ step, change: m[2].trim() });
+  }
+  const order = (s: StepId) => STEPS.findIndex((x) => x.id === s);
+  return { text: rest.join('\n').trim(), changes: changes.sort((a, b) => order(a.step) - order(b.step)) };
 }

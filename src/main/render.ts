@@ -415,7 +415,7 @@ export async function writeMaterialList(project: string): Promise<string> {
   for (const [dir, label] of [
     ['escenas', 'Imágenes de las escenas'],
     ['clips', 'Clips'],
-    ['voz', 'Voces del narrador'],
+    ['voz', 'Voces (narrador y personajes)'],
     ['musica', 'Música'],
   ] as const) {
     const abs = path.join(pub, dir);

@@ -360,6 +360,7 @@ function registerIpc() {
   handle('episode', (id: string) => pipeline.get(id));
   handle('createEpisode', (sourceEpisodeId: string) => pipeline.createFromSource(sourceEpisodeId));
   handle('patchEpisode', (id: string, patch) => pipeline.patch(id, patch));
+  handle('regenerate', (id: string, opts) => pipeline.regenerate(id, opts));
   handle('act', (id: string, action) => {
     // Long actions run in the background; progress arrives as events.
     pipeline.act(id, action).catch((err) => {

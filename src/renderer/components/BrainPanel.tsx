@@ -1,6 +1,5 @@
-// Right-hand panel: Claude's chat, in two modes the person always sees which one is on:
-// · Pedir cambios: the message is an order; Claude edits the step's files (live activity of the step).
-// · Preguntar: Claude only answers (read-only tools in main), a conversation of its own.
+// Right-hand panel: Claude's chat, one for the whole episode. Claude answers and proposes changes of any step;
+// one of this step is made on «Sí, aplicar», the others wait in their steps (PendingChanges).
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -90,12 +89,14 @@ export function BrainPanel({
   step,
   target,
   onClearTarget,
+  goTo,
   onCollapse,
 }: {
   episode: EpisodeState;
   step: StepId;
   target?: ChatTarget;
   onClearTarget: () => void;
+  goTo: (step: StepId) => void;
   /** Hides the panel (the episode view keeps a thin bar to show it again). */
   onCollapse?: () => void;
 }) {
@@ -120,8 +121,8 @@ export function BrainPanel({
   // A message left open by an AdFlow that closed comes back already closed from main (recentActivity).
   const asking = sending || (!!lastAsk && lastAsk.kind !== 'result' && lastAsk.kind !== 'error' && lastAsk.kind !== 'proposal' && lastAsk.kind !== 'info');
   /** The change Claude proposed, waiting for «Sí, aplicar» or «No». */
-  const pending = lastAsk?.kind === 'proposal' && lastAsk.change ? lastAsk : undefined;
-  const pendingBusy = !!pending && episode.steps[pending.step].status === 'working';
+  const pending = lastAsk?.kind === 'proposal' && (lastAsk.change || lastAsk.changes?.length) ? lastAsk : undefined;
+  const pendingBusy = !!pending?.change && episode.steps[pending.step].status === 'working';
   const blocked = asking || confirming;
   const busy = asking || working;
 
@@ -146,6 +147,7 @@ export function BrainPanel({
     setConfirmError('');
     try {
       await api.act(episode.id, { step, type: 'confirmChange', accept });
+      if (accept && pending?.changes?.length) goTo(pending.changes[0].step);
     } catch (err) {
       setConfirmError(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
@@ -205,7 +207,7 @@ export function BrainPanel({
             <MessageCircleQuestion className="mx-auto size-6 text-brand-2/70" />
             <p className="mt-2 text-[12.5px] font-medium text-ink">Pregunta o pide un cambio</p>
             <p className="mt-1 text-[12px] leading-relaxed text-faint">
-              Sobre cómo funciona AdFlow o sobre este episodio.
+              Sobre AdFlow o sobre cualquier paso de este episodio.
               <br />
               Antes de cambiar algo, Claude te pedirá confirmación.
             </p>
@@ -233,9 +235,14 @@ export function BrainPanel({
               return (
                 <motion.div key={`${a.at}-${i}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="rounded-xl border border-brand/40 bg-brand/[0.07] px-3 py-2.5">
                   <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#c4b5ff]">
-                    <PencilLine className="size-3.5" /> {open ? '¿Aplicar este cambio?' : 'Cambio propuesto'}
+                    <PencilLine className="size-3.5" /> {!open ? 'Cambio propuesto' : a.changes?.length ? '¿Seguro que quieres corregir esto?' : '¿Aplicar este cambio?'}
                   </p>
                   <p className="selectable mt-1.5 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink">{a.text}</p>
+                  {open && !!a.changes?.length && (
+                    <p className="mt-1.5 text-[11.5px] leading-relaxed text-mute">
+                      {new Set(a.changes.map((c) => c.step)).size > 1 ? 'Quedará un aviso en cada paso' : `Te llevo a ${STEPS.find((s) => s.id === a.changes![0].step)!.label}`}: ahí lo aplicas con su botón.
+                    </p>
+                  )}
                   {open && (
                     <>
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -244,7 +251,7 @@ export function BrainPanel({
                           disabled={confirming || pendingBusy}
                           onClick={() => void confirm(true)}
                         >
-                          <CircleCheck className="size-3.5" /> Sí, aplicar
+                          <CircleCheck className="size-3.5" /> {a.changes?.length ? 'Sí, corregir' : 'Sí, aplicar'}
                         </button>
                         <button className="no-drag inline-flex h-8 items-center rounded-lg px-3 text-[12px] text-mute hover:bg-panel-2 hover:text-ink disabled:opacity-40" disabled={confirming} onClick={() => void confirm(false)}>
                           No
@@ -316,7 +323,7 @@ export function BrainPanel({
         )}
         <div className="mb-2 flex items-center gap-1.5 text-[11px] text-brand-2">
           <ShieldCheck className="size-3.5" />
-          <span>Pregunta o pide cambios: antes de tocar algo, Claude te pide confirmación.</span>
+          <span>Pregunta o pide cambios de cualquier paso: antes de tocar algo, Claude te pide confirmación.</span>
         </div>
         {dictation.state === 'recording' && (
           <div className="mb-2 flex items-center justify-between rounded-md bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad" role="status">
