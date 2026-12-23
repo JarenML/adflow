@@ -261,6 +261,8 @@ const textHash = (t: string) => createHash('sha256').update(t).digest('hex').sli
 export interface HeygenLine {
   id: string;
   text: string;
+  /** Another voice than the run's (a character's line). */
+  voiceId?: string;
 }
 
 export interface HeygenSpeechResult {
@@ -302,16 +304,15 @@ export async function heygenSpeech(opts: {
     prompt: `Las herramientas de HeyGen pueden tardar en cargar: si aún no aparecen, espera con \`sleep 10\` y vuelve a
 intentar (hasta 2 minutos). No escribas el resultado hasta terminar.
 
-Genera la voz del narrador con HeyGen, una sola vez por frase.
+Genera las voces con HeyGen, una sola vez por frase.
 
-Voz: ${opts.voiceId}
-Frases (usa el texto exacto, sin cambiar una letra):
-${opts.lines.map((l) => `- ${l.id}: ${JSON.stringify(l.text)}`).join('\n')}
+Frases, cada una con su voz (usa el texto exacto, sin cambiar una letra):
+${opts.lines.map((l) => `- ${l.id} · voiceId "${l.voiceId ?? opts.voiceId}": ${JSON.stringify(l.text)}`).join('\n')}
 
 Receta:
 1. get_current_user: anota subscription.credits.premium_credits.remaining como credits_before.
 2. Para cada frase, en orden:
-   a. Una sola llamada a create_speech_without_player con voiceId "${opts.voiceId}", text (exacto), language "es"
+   a. Una sola llamada a create_speech_without_player con el voiceId de esa frase, text (exacto), language "es"
       y outputFormat {"encoding": "mp3"}. Cada llamada gasta cuota: NUNCA la repitas, ni si falla; si falla,
       anota el error de esa frase y sigue con la siguiente.
    b. get_current_user otra vez (AdFlow mide así lo gastado; sin esta consulta no deja pasar la siguiente frase).

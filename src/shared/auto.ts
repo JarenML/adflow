@@ -3,7 +3,7 @@
 // with the video. It never marks the episode delivered nor approves Entrega: that is the person's. Queued
 // episodes run one after another, never at the same time (renders share the computer).
 import { COVER_STYLES, STYLE_VARIANT, type CoverItem, type CoverState, type CoverStyle } from './covers';
-import type { EpisodeState, StepId } from './types';
+import { firstPending, STEPS, type EpisodeState, type StepId } from './types';
 
 /** queued: waiting its turn · running: on `step` · review: done, waiting for your approval · error: stopped on `error`. */
 export interface AutoState {
@@ -27,7 +27,7 @@ export const AUTO_STEPS = ['images', 'videos', 'voice', 'render'] as const;
 
 /** One choice the episode needs before it can run alone. `step`: where it is made. */
 export interface AutoCheck {
-  id: 'script' | 'voice' | 'clips' | 'feed' | 'delivered';
+  id: 'pending' | 'script' | 'voice' | 'clips' | 'feed' | 'delivered';
   label: string;
   ok: boolean;
   detail: string;
@@ -44,6 +44,8 @@ export function autoChecklist(e: AutoEpisode, clipScenes: number, fromScript = f
   const out: AutoCheck[] = [];
   const s = e.steps;
   if (!fromScript) out.push({ id: 'script', label: 'Guion aprobado', ok: s.script.status === 'approved', detail: 'El modo automático empieza después del guion.', step: 'script' });
+  const pending = firstPending(s);
+  if (pending) out.push({ id: 'pending', label: 'Cambios del chat', ok: false, detail: `Aplica o descarta los de ${STEPS.find((x) => x.id === pending)!.label}.`, step: pending });
   if (!s.voice.skipped && s.voice.status !== 'approved')
     out.push({
       id: 'voice',

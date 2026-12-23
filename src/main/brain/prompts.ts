@@ -5,6 +5,7 @@ import { SCRIPT_STYLES, VISUAL_STYLES, type VisualStyle } from '@shared/visualSt
 import type { EpisodeState, StepId } from '@shared/types';
 import { INVITE_RULE } from '@shared/invite';
 import { lifeFile, MAX_LIFE } from '@shared/life';
+import type { NarrationLine } from '@shared/types';
 import { MAX_CLIP_S, MAX_CLIPS, MAX_DIALOGUE_WORDS } from '@shared/schemas';
 
 /**
@@ -76,7 +77,7 @@ video usa como máximo 3. Duraciones para reels:
 - pizarra: razona paso a paso, un «por qué» → una frase dicha, una frase escrita; al final la cámara se
   aleja y se ve todo el razonamiento. 3–5 s.
 - historia: una experiencia o un chiste de un personaje → la voz manda: la pose cambia de golpe y se
-  congela, y el remate cae en el plano de reacción, en silencio. 1–2 s.
+  congela, y el remate cae en el plano de reacción, con una exclamación del personaje o del narrador. 1–2 s.
 - texto: lista, pasos, frase memorable → la palabra es la protagonista y cae en el acento de la voz, un
   solo foco. 1,5–2 s por palabra clave.
 - transformacion: un concepto se convierte en otro → sobre fondo limpio, solo lo que se explica; cada
@@ -225,7 +226,7 @@ const SCENE_FORMAT = `Formato de escenas.json (el mismo de los episodios anterio
       "gramatica": "divulgacion | collage | pizarra | historia | texto | transformacion | producto | grafico (no en logo ni final)",
       "imagen": "images-9x16/01.png (solo tipos real_*)",
       "locucion": { "quien": "Narrador", "tono": "[tense, low]", "texto": "solo las palabras que dice el narrador" },
-      "dialogo": { "quien": "Sofía", "texto": "la frase del personaje, si habla en el clip (opcional)" },
+      "dialogo": { "quien": "Sofía", "voz": "mujer | hombre", "texto": "la frase del personaje, si habla en la escena (opcional)" },
       "texto_pantalla": ["…"],
       "descripcion": "qué se ve, en español",
       "prompt_imagen": "solo tipos real_*: la escena en inglés (el estilo y los personajes van en sus bloques)",
@@ -351,6 +352,8 @@ export interface ClipScene {
   image: string;
   /** The character's line, when the scene has dialogue (the clip then carries audio). */
   dialogue?: string;
+  /** What the character says in a talking style (cast.ts): acted without sound, its voice is a take of Voz. */
+  acted?: string;
 }
 
 const CLIP_FORMAT = (example: ClipScene) => `{
@@ -371,7 +374,7 @@ const CLIP_TIMING = `Cada clip dura exactamente ${MAX_CLIP_S} s. Si la escena ti
 tiene que poder decir con calma antes de los ${MAX_CLIP_S - 0.5} s (${MAX_DIALOGUE_WORDS} palabras como máximo): usa la del guion tal cual,
 no le agregues palabras, y pide que la diga apenas empieza el clip. Describe una sola acción que quepa en ese tiempo.`;
 
-const clipLine = (s: ClipScene) => `- ${s.id} · ${s.image} · ${s.dialogue ? `con diálogo (audio true): «${s.dialogue}»` : 'sin diálogo (audio false)'}`;
+const clipLine = (s: ClipScene) => `- ${s.id} · ${s.image} · ${s.dialogue ? `con diálogo (audio true): «${s.dialogue}»` : s.acted ? `sin audio (audio false): el personaje mueve la boca como si dijera «${s.acted}» desde el inicio del clip; su voz la pone AdFlow aparte` : 'sin diálogo (audio false)'}`;
 
 /** Paso 4: the clips are already decided by the script; the brain only writes their prompts. */
 export function videosPrompt(scenes: ClipScene[], model: string): string {
@@ -1024,6 +1027,45 @@ Ponlo en el proyecto antes de renderizar:
 4. Ajusta la duración de esas escenas para que la voz del clip no se corte (que la escena dure al menos
    hasta donde termina la voz) y que lo que sigue no se monte encima.
 No cambies nada más: el resto del video ya está aprobado.${keep}`;
+}
+
+/** The script rule that leaves no scene with music alone; it goes last because it corrects older playbook notes. */
+export function voicedScenesNote(talking: boolean): string {
+  return `
+
+Nunca un hueco sin voz (manda sobre el playbook y el estilo; decisión del 23 dic 2026). Mucha gente escucha el video sin
+mirarlo: en cada escena, salvo el logo y la escena final, se oye a alguien, y la historia se entiende solo con el audio.
+- El narrador va en "locucion"; la frase de un personaje, en "dialogo" con "quien", "voz" ("mujer" u "hombre") y "texto". ${
+    talking
+      ? `Cada
+  personaje habla en voz alta con su propia voz, que AdFlow genera aparte (también en los real_clip, que van sin audio).
+  Queda sin efecto que «el chiste lo cuentan los globos» o que la voz en off «solo presenta y cierra».`
+      : `En un
+  real_clip la voz sale del clip; en las demás escenas AdFlow la genera aparte, con una voz propia del personaje.`
+  }
+- Todo globo de diálogo y todo grito del remate está en el "dialogo" de su escena, con las mismas palabras que se leen
+  (sin etiquetas ni acotaciones). Un solo personaje habla por escena; la respuesta de otro va en la escena siguiente.
+- Nadie habla encima de otro. Si en una escena hablan el narrador y un personaje, van uno después del otro y la escena
+  dura lo que duran las dos frases (≈ 2,6 palabras por segundo, más 0,4 s). En un real_clip habla uno solo.
+- Lo que solo se ve y hace falta para entender (lo que dice una pantalla, un cartel, un gesto) lo dice alguien.`;
+}
+
+/** The characters' takes, for the montage (empty when nobody but the narrator speaks). */
+export function castRenderNote(lines: NarrationLine[]): string {
+  const said = lines.filter((l) => l.character && l.file);
+  if (!said.length) return '';
+  const file = (l: NarrationLine) => `voz/${l.file!.split(/[\\/]/).pop()}`;
+  const narrator = (l: NarrationLine) => lines.find((x) => !x.character && x.file && x.sceneId === l.sceneId);
+  return `
+
+Voces de los personajes (manda sobre el playbook y el estilo): cada una es una toma aparte y tiene que oírse en su escena.
+${said.map((l) => `- ${l.sceneId}: ${file(l)} · ${l.who}: «${l.text}»${narrator(l) ? ` · aquí también habla el narrador (${file(narrator(l)!)}): la segunda voz empieza cuando la primera ya terminó` : ''}`).join('\n')}
+- Pon cada toma en una <Sequence> con <Audio src={staticFile('voz/…')} />: empieza cuando entra su globo, al mismo volumen
+  que el narrador, y la música baja igual que con él. Su texto se lee en el globo, sin subtítulo; si no tiene globo, con subtítulo.
+- Nunca suena encima del narrador ni de otra toma: una después de la otra, en el orden de la escena. Si no caben, alarga
+  la escena y corre las siguientes; ninguna frase se corta. Compruébalo
+  con las duraciones de MATERIAL.md (inicio + duración ÷ rate de una toma ≤ inicio de la siguiente). El clip de esa escena va en silencio.
+- En ninguna escena, salvo el logo, queda más de 1,5 s solo con música.`;
 }
 
 /** What the script adds for a visual style other than Normal (empty for Normal). */
