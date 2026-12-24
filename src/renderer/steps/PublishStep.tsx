@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   CloudUpload,
   Copy,
+  FileArchive,
   PackageCheck,
   FolderOpen,
   Info,
@@ -892,6 +893,20 @@ function DeliverCard({ episode, items, onSent }: { episode: EpisodeState; items:
       setBusy(false);
     }
   };
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState<{ text: string; bad?: boolean } | null>(null);
+  const exportZip = async () => {
+    setExported(null);
+    setExporting(true);
+    try {
+      const r = await api.exportProject(episode.id);
+      if (r) setExported({ text: `Guardado en ${r.file}.${r.missing.length ? ` Le falta: ${r.missing.join(', ')}.` : ' Está completo.'}` });
+    } catch (err) {
+      setExported({ text: `No se pudo exportar: ${String((err as Error).message ?? err).replace(/^.*?Error: /, '')}`, bad: true });
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <Card className="p-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -939,6 +954,14 @@ function DeliverCard({ episode, items, onSent }: { episode: EpisodeState; items:
           No se pudo enviar todo: {sendError}
         </p>
       )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        <p className={cx('selectable min-w-0 flex-1 break-words text-[12px] leading-snug', exported?.bad ? 'text-bad' : 'text-mute')} role={exported?.bad ? 'alert' : 'status'}>
+          {exported?.text ?? 'También puedes guardar el proyecto en un ZIP (guion, videos, textos y miniaturas) y subirlo en el panel: Producción de redes → Importar.'}
+        </p>
+        <Button icon={<FileArchive className="size-4" />} loading={exporting} onClick={() => void exportZip()}>
+          Exportar ZIP
+        </Button>
+      </div>
     </Card>
   );
 }
