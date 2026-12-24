@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { AdflowApi, NewEpisodeInput } from '@shared/api';
 import { checkScript, formatList } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
+import { projectEntries, writeZip } from './exportProject';
 import { fileUrl, Pipeline } from './pipeline';
 import { mcpSetup, mcpState, runMcp, setMcp } from './mcp';
 import { COVER_FORMATS, coversToSend, type CoverVariant } from '@shared/covers';
@@ -15,7 +16,7 @@ import { clearMonitor, errorDetail, monitor, monitorFile, onMonitor, readMonitor
 import type { MonitorEntry } from '@shared/monitor';
 import { episodeConfig, loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, fetchTeamEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -186,7 +187,7 @@ function episodeOf(args: unknown[]): { episodeId?: string; episodeTitle?: string
 }
 
 /** Calls that only read: their failures are logged as warnings (the screen shows them already). */
-const READS = /^(episode|episodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|playbookStatus|monitor\w*)$/;
+const READS = /^(episode|episodes|deletedEpisodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|playbookStatus|monitor\w*)$/;
 
 function handle<K extends keyof AdflowApi>(name: K, fn: (...args: any[]) => unknown) {
   ipcMain.handle(`adflow:${name}`, async (_e, ...args) => {
@@ -262,10 +263,25 @@ function registerIpc() {
       return { team: true, storage: false, videos: [], error: String((err as Error).message ?? err) };
     }
   });
-  handle('uploadFinalVideo', (id: string) => awakeWhile(() => uploadVideo(id)));
-  autoUpload = (id, variant) => sendAll(id, variant);
+  /** Episodes with something on its way to the panel: they are not deleted meanwhile. */
+  const sending: string[] = [];
+  async function whileSending<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    sending.push(id);
+    try {
+      return await awakeWhile(fn);
+    } finally {
+      sending.splice(sending.indexOf(id), 1);
+    }
+  }
+  handle('deleteEpisode', (id: string) => {
+    if (sending.includes(id)) throw new Error('Se está enviando al panel: espera a que termine y vuelve a eliminarlo.');
+    return pipeline.deleteEpisode(id);
+  });
+  handle('deletedEpisodes', () => pipeline.deletedEpisodes());
+  handle('uploadFinalVideo', (id: string) => whileSending(id, () => uploadVideo(id)));
+  autoUpload = (id, variant) => whileSending(id, () => sendAll(id, variant));
   // «Enviar todo al panel»: what is missing of the video, the texts and the miniaturas, in one go (never delivered).
-  handle('sendAll', (id: string, preferred?: CoverVariant) => awakeWhile(() => sendAll(id, preferred)));
+  handle('sendAll', (id: string, preferred?: CoverVariant) => whileSending(id, () => sendAll(id, preferred)));
   async function sendAll(id: string, preferred?: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay panel al que enviar.');
@@ -305,10 +321,33 @@ function registerIpc() {
     return videos;
   }
   // «Marcar como entregado»: the panel checks video, texts and covers and makes it Terminado.
-  handle('deliver', async (id: string) => {
+  handle('deliver', (id: string) =>
+    whileSending(id, async () => {
+      const remote = teamEpisode(id);
+      if (remote) await deliverEpisode(remote);
+      return pipeline.markDelivered(id);
+    }),
+  );
+  // «Exportar ZIP»: what the panel would get, in a file to import there by hand (no connection needed).
+  handle('exportProject', async (id: string) => {
     const remote = teamEpisode(id);
-    if (remote) await deliverEpisode(remote);
-    return pipeline.markDelivered(id);
+    const { entries, missing } = projectEntries({
+      episode: pipeline.get(id),
+      remote: remote ? await fetchTeamEpisode(remote).catch(() => null) : null,
+      adCopy: pipeline.adCopy(id),
+      video: pipeline.finalVideo(id)?.file ?? null,
+      feed: pipeline.feedVideo(id)?.file ?? null,
+      covers: pipeline.coverItems(id),
+    });
+    const r = await dialog.showSaveDialog(win!, {
+      title: 'Exportar proyecto',
+      defaultPath: path.join(app.getPath('downloads'), `${pipeline.get(id).slug}.zip`),
+      filters: [{ name: 'ZIP', extensions: ['zip'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    await awakeWhile(() => writeZip(r.filePath, entries));
+    shell.showItemInFolder(r.filePath);
+    return { file: r.filePath, missing };
   });
   // Miniaturas: the plan, the local images and the cover versions the panel keeps.
   handle('coversView', async (id: string) => {
@@ -328,7 +367,7 @@ function registerIpc() {
     }
   });
   // One miniatura, both formats, as a new cover version: the panel makes it the current one.
-  handle('uploadCovers', (id: string, variant: CoverVariant) => awakeWhile(() => uploadCover(id, variant)));
+  handle('uploadCovers', (id: string, variant: CoverVariant) => whileSending(id, () => uploadCover(id, variant)));
   async function uploadCover(id: string, variant: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
@@ -554,6 +593,7 @@ void app.whenReady().then(() => {
       const r = await dialog.showOpenDialog(win!, { title, properties: ['openFile'], filters: [{ name: 'Video', extensions }] });
       return r.canceled ? null : r.filePaths[0];
     },
+    trash: (dir) => shell.trashItem(dir),
     autoUpload: (id, variant) => autoUpload(id, variant),
   });
   registerIpc();

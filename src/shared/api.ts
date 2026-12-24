@@ -159,6 +159,10 @@ export interface AdflowApi {
   act(id: string, action: PipelineAction): Promise<void>;
   /** Makes the episode again keeping what was chosen; what is not kept goes to .adflow/versions. */
   regenerate(id: string, opts: import('./regenerate').RegenOptions): Promise<EpisodeState>;
+  /** Deletes the episode from this computer (its folder goes to the recycle bin) and, while in production, its files in the panel. */
+  deleteEpisode(id: string): Promise<void>;
+  /** What is kept of the deleted episodes (state and spending, no files). */
+  deletedEpisodes(): Promise<EpisodeState[]>;
   /** Monitoreo: the app-wide log (oldest first), clearing it, its file, and an error of the window. */
   monitorEntries(): Promise<import('./monitor').MonitorEntry[]>;
   monitorClear(): Promise<void>;
@@ -205,6 +209,8 @@ export interface AdflowApi {
   uploadCovers(id: string, variant: import('./covers').CoverVariant): Promise<RemoteCover[]>;
   /** «Marcar como entregado»: with the video (9:16 and 4:5), texts and covers in the panel, the episode is Terminado. */
   deliver(id: string): Promise<EpisodeState>;
+  /** «Exportar ZIP»: saves the project as a ZIP the panel can import; `missing` says what it does not have yet. Null: cancelled. */
+  exportProject(id: string): Promise<{ file: string; missing: string[] } | null>;
   renderReport(id: string): Promise<RenderReport | null>;
 
   openPath(p: string): Promise<void>;
@@ -280,6 +286,7 @@ export const API_METHODS = [
   'coversView',
   'uploadCovers',
   'deliver',
+  'exportProject',
   'renderReport',
   'library',
   'newEpisodeBusinessTypes',
@@ -292,6 +299,8 @@ export const API_METHODS = [
   'patchEpisode',
   'act',
   'regenerate',
+  'deleteEpisode',
+  'deletedEpisodes',
   'sendAll',
   'monitorEntries',
   'monitorClear',

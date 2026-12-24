@@ -7,6 +7,7 @@ import { api, useEpisode } from '../lib/api';
 import { BrainPanel, type ChatTarget } from '../components/BrainPanel';
 import { PendingChanges } from '../components/PendingChanges';
 import { RegenerateButton } from '../components/RegenerateButton';
+import { DeleteEpisodeButton } from '../components/DeleteEpisodeButton';
 import { AutoButton } from '../components/AutoMode';
 import { EpisodeClaudeUsage } from '../components/ClaudeUsage';
 import { CompactTimeline, STEP_ICONS } from '../components/Timeline';
@@ -144,6 +145,7 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
           <Button size="sm" variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)}>
             Carpeta
           </Button>
+          <DeleteEpisodeButton episode={episode} onDeleted={onBack} />
         </div>
       </header>
 

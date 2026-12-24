@@ -48,7 +48,7 @@ import { episodeConfig, episodeFormat, episodeSkips, episodeStyle, stepContext }
 import { getSource } from './sources';
 import { NETWORK_INFO, NETWORKS, composeCaptions, composeComments, fillLinks, hasLinkToken, tooLong } from '@shared/adCopy';
 import { ensureTeamPlaybook } from './teamPlaybook';
-import { toTeamStatus } from '@shared/progress';
+import { deletesFromPanel, toTeamStatus } from '@shared/progress';
 import { adLinkData, adReference, scriptReference } from '@shared/brief';
 import { generateWithCodex } from './providers/codexImage';
 import { archivePhoto, readCredits, saveCredit } from './providers/commonsPhoto';
@@ -106,11 +106,16 @@ export interface PipelineEvents {
   activity: (a: ActivityEvent) => void;
   queue: (q: QueueSnapshot) => void;
   pickFile: (title: string, extensions: string[]) => Promise<string | null>;
+  /** Moves a folder to the recycle bin. */
+  trash: (dir: string) => Promise<void>;
   /** Modo automático: sends what is missing of the video (9:16 and 4:5), the texts and the miniaturas, `variant` last. Not delivered. */
   autoUpload: (id: string, variant: CoverVariant) => Promise<void>;
 }
 
 const now = () => new Date().toISOString();
+
+/** What is kept of each deleted episode, one per line, in the data folder. */
+const DELETED = 'eliminados.jsonl';
 
 /** API keys saved in Settings (loaded lazily: secrets need Electron's safeStorage). */
 function keys(): Record<string, string> {
@@ -208,6 +213,11 @@ export class Pipeline {
   /** The question each episode's chat is answering (questions mode), to stop it. */
   private asking = new Map<string, AbortController>();
 
+  /** Actions and automatic runs still going, per episode. */
+  private going = new Map<string, number>();
+  /** Episodes being deleted: they take no new work and report nothing. */
+  private deleting = new Set<string>();
+
   constructor(private ev: PipelineEvents) {
     // Every Claude run made for an episode (steps, format fixes, clips, voices) lands in its costs.
     onBrainUsage((tag, res) => {
@@ -300,8 +310,7 @@ export class Pipeline {
     }
     const mine = toTeamStatus(e);
     if (e.source && (mine.status !== remote.status || (mine.status === 'en_produccion' && mine.step !== remote.step))) {
-      const settings = loadSettings();
-      getSource(e.source.id).report(activePlaybook(settings), e.source.episodeId, mine, settings.userName).catch(() => {});
+      this.report(e);
     }
     return e;
   }
@@ -331,12 +340,81 @@ export class Pipeline {
     fn(e);
     saveEpisode(e);
     this.ev.episode(e);
-    const after = toTeamStatus(e);
-    if (e.source && JSON.stringify(after) !== before) {
-      const settings = loadSettings();
-      getSource(e.source.id).report(activePlaybook(settings), e.source.episodeId, after, settings.userName).catch(() => {});
-    }
+    if (JSON.stringify(toTeamStatus(e)) !== before) this.report(e);
     return e;
+  }
+
+  private report(e: EpisodeState): void {
+    if (!e.source || this.deleting.has(e.id)) return;
+    const settings = loadSettings();
+    getSource(e.source.id).report(activePlaybook(settings), e.source.episodeId, toTeamStatus(e), settings.userName).catch(() => {});
+  }
+
+  private async track<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    this.going.set(id, (this.going.get(id) ?? 0) + 1);
+    try {
+      return await fn();
+    } finally {
+      const left = this.going.get(id)! - 1;
+      if (left) this.going.set(id, left);
+      else this.going.delete(id);
+    }
+  }
+
+  /**
+   * Deletes the episode from this computer: stops its work, deletes what it had sent to the panel when it is
+   * still in production (first, so a failure there leaves everything as it was) and moves its folder to the
+   * recycle bin. Its state and spending are kept in eliminados.jsonl.
+   */
+  async deleteEpisode(id: string): Promise<void> {
+    const fromPanel = deletesFromPanel(this.get(id));
+    if (this.deleting.has(id)) throw new Error('Este episodio ya se está eliminando.');
+    this.deleting.add(id);
+    try {
+      if (this.get(id).auto) {
+        this.autoStopped.add(id);
+        this.setAuto(id, undefined);
+      }
+      this.asking.get(id)?.abort();
+      // Again on each turn: an action of several jobs may queue the next one after a job is stopped.
+      for (let i = 0; this.queue.isBusy(id) || this.going.has(id); i++) {
+        if (i === 120) throw new Error('No se pudo detener lo que está haciendo el episodio. No se borró nada: espera a que termine y vuelve a intentar.');
+        this.queue.cancel(id);
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      const e = this.get(id);
+      let panel = '';
+      if (fromPanel && e.source) {
+        const gone = await getSource(e.source.id).discard?.(activePlaybook(loadSettings()), e.source.episodeId);
+        panel = gone ? ' También se borraron sus archivos del panel.' : ' Lo que hay en el panel se conserva: solo se elimina desde ahí.';
+      }
+      // A program just stopped can hold a file for a moment.
+      for (let i = 0; ; i++) {
+        try {
+          await this.ev.trash(e.dir);
+          break;
+        } catch (err) {
+          if (i === 2) throw new Error(`No se pudo borrar la carpeta: un archivo está en uso. Ciérralo en otros programas y vuelve a intentar.${panel} (${String((err as Error)?.message ?? err)})`);
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+      fs.appendFileSync(path.join(getDataDir(), DELETED), `${JSON.stringify(e)}\n`);
+      this.log(id, 'info', 'paso', `Eliminado de este equipo: «${e.title}».${panel}`);
+      this.dirs.delete(id);
+      this.ev.episode(e);
+    } finally {
+      this.deleting.delete(id);
+    }
+  }
+
+  /** The kept state of the deleted episodes, but those brought back from the recycle bin. */
+  deletedEpisodes(): EpisodeState[] {
+    const file = path.join(getDataDir(), DELETED);
+    if (!fs.existsSync(file)) return [];
+    const here = new Set(this.list().map((e) => e.id + e.createdAt));
+    const kept = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as EpisodeState);
+    // Deleted, brought back and deleted again: only the last one counts.
+    return [...new Map(kept.map((e) => [e.id + e.createdAt, e])).entries()].filter(([k]) => !here.has(k)).map(([, e]) => e);
   }
 
   patch(id: string, patch: Partial<Pick<EpisodeState, 'providers' | 'voice' | 'cast' | 'voiceCreditLimit' | 'voiceUnlimited' | 'closingVoice' | 'videoConfig' | 'brain' | 'feed45' | 'format' | 'formatOptions' | 'visualStyle' | 'life'>>): EpisodeState {
@@ -508,7 +586,7 @@ export class Pipeline {
     this.autoBusy = true;
     try {
       // ponytail: one episode at a time, in queue order; parallel runs would fight for the CPU.
-      for (let next = nextAuto(this.list()); next; next = nextAuto(this.list())) await this.runAuto(next.id);
+      for (let next = nextAuto(this.list()); next; next = nextAuto(this.list())) await this.track(next.id, () => this.runAuto(next.id));
     } finally {
       this.autoBusy = false;
     }
@@ -614,6 +692,11 @@ export class Pipeline {
   // ── Actions ───────────────────────────────────────────────────────────────────────────────
 
   async act(id: string, a: PipelineAction): Promise<unknown> {
+    if (this.deleting.has(id)) throw new Error('Este episodio se está eliminando.');
+    return this.track(id, () => this.perform(id, a));
+  }
+
+  private async perform(id: string, a: PipelineAction): Promise<unknown> {
     // The chat touches no step: it runs beside whatever the step is doing. A change goes to the step
     // only when the person confirms what Claude proposed.
     if (a.type === 'ask') return this.ask(id, a.step, a.message, a.target);
