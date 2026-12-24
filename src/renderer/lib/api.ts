@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { AdflowApi, ClaudeUsage, CodexUsage, TeamIdentity } from '@shared/api';
+import type { AdflowApi, ClaudeUsage, CodexUsage, TeamIdentity, TeamUser } from '@shared/api';
 import type { ActivityEvent, EpisodeState, QueueSnapshot } from '@shared/types';
 
 declare global {
@@ -52,21 +52,37 @@ export function useClaudeUsage(): ClaudeUsage | undefined {
   return u;
 }
 
-/** The team of the connected panel (name and logo), read now and every 10 minutes. */
-export function useTeamIdentity(): TeamIdentity | null | undefined {
-  const [team, setTeam] = useState<TeamIdentity | null>();
+/** Something of the connected panel, read now, every 10 minutes, on focus and when the connection changes. */
+function useFromPanel<T>(load: () => Promise<T>): T | undefined {
+  const [data, setData] = useState<T>();
   useEffect(() => {
-    const read = () => void api.teamIdentity().then(setTeam).catch(() => {});
+    let asked = 0;
+    let shown = 0;
+    const read = () => {
+      // An answer never replaces that of a later question: a slow one could be about the previous token.
+      const mine = ++asked;
+      load().then((x) => { if (mine > shown) { shown = mine; setData(x); } }).catch(() => {});
+    };
     read();
     const timer = setInterval(read, 10 * 60_000);
     window.addEventListener('focus', read);
+    const off = api.on('teamConnection', read);
     return () => {
+      shown = Infinity;
       clearInterval(timer);
       window.removeEventListener('focus', read);
+      off();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return team;
+  return data;
 }
+
+/** The team of the connected panel (name and logo). */
+export const useTeamIdentity = (): TeamIdentity | null | undefined => useFromPanel(() => api.teamIdentity());
+
+/** The person the saved token belongs to (null without a token). */
+export const useTeamUser = (): TeamUser | null | undefined => useFromPanel(() => api.teamUser());
 
 /** The Codex account's limits, read every minute while shown (Codex writes them as it runs). */
 export function useCodexUsage(): CodexUsage | undefined {

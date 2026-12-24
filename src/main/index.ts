@@ -16,7 +16,7 @@ import { clearMonitor, errorDetail, monitor, monitorFile, onMonitor, readMonitor
 import type { MonitorEntry } from '@shared/monitor';
 import { episodeConfig, loadConfig, sectionStatus } from './playbook';
 import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, fetchTeamEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
+import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, fetchTeamEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, fetchTeamUser, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -187,7 +187,7 @@ function episodeOf(args: unknown[]): { episodeId?: string; episodeTitle?: string
 }
 
 /** Calls that only read: their failures are logged as warnings (the screen shows them already). */
-const READS = /^(episode|episodes|deletedEpisodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|playbookStatus|monitor\w*)$/;
+const READS = /^(episode|episodes|deletedEpisodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|teamUser|playbookStatus|monitor\w*)$/;
 
 function handle<K extends keyof AdflowApi>(name: K, fn: (...args: any[]) => unknown) {
   ipcMain.handle(`adflow:${name}`, async (_e, ...args) => {
@@ -232,13 +232,18 @@ function registerIpc() {
   handle('episodeSources', () => sourceInfos());
   handle('teamConnect', async (url: string, newToken?: string) => {
     const s = loadSettings();
-    saveSettings({ ...s, team: { ...s.team, url: url.trim() } });
+    // A new token may be another person's: the previous name is forgotten until the panel confirms it.
+    saveSettings({ ...s, team: { ...s.team, url: url.trim(), ...(newToken && { userName: undefined }) } });
     if (newToken) setSecret(TEAM_TOKEN_SECRET, newToken.trim());
-    const me = await checkTeamConnection();
-    const after = loadSettings();
-    saveSettings({ ...after, team: { ...after.team, userName: me.name } });
-    void syncTeamPlaybook();
-    return me;
+    try {
+      const me = await checkTeamConnection();
+      const after = loadSettings();
+      saveSettings({ ...after, team: { ...after.team, userName: me.name } });
+      void syncTeamPlaybook();
+      return me;
+    } finally {
+      broadcast('teamConnection', null);
+    }
   });
   handle('playbookStatus', () => teamPlaybookStatus());
   handle('playbookSync', () => syncTeamPlaybook());
@@ -483,6 +488,7 @@ function registerIpc() {
     if (loadSettings().episodeSource !== 'produccion-redes') return null;
     return fetchTeamIdentity().catch(() => cachedTeam());
   });
+  handle('teamUser', () => fetchTeamUser());
   handle('refreshClaudeUsage', () => refreshClaudeUsage());
   handle('defaults', (cap) => loadSettings().defaults[cap as keyof ReturnType<typeof loadSettings>['defaults']]);
 }

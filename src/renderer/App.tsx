@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Activity, BriefcaseBusiness, Gauge, Library, Settings as SettingsIcon, WandSparkles } from 'lucide-react';
 import type { AppInfo } from '@shared/api';
 import type { Settings, StepId } from '@shared/types';
-import { api, useQueue, useTeamIdentity } from './lib/api';
+import { api, useQueue, useTeamIdentity, useTeamUser } from './lib/api';
 import { cx, Logo } from './components/ui';
 import { TeamCard } from './components/TeamCard';
 import { Dashboard } from './views/Dashboard';
@@ -42,6 +42,7 @@ export default function App() {
   const monitorEntries = useMonitor();
   const errors = route.view === 'monitor' ? 0 : unseenErrors(monitorEntries);
   const team = useTeamIdentity();
+  const user = useTeamUser();
   const running = q ? Object.values(q.lanes).reduce((a, l) => a + l.running, 0) : 0;
   useEffect(() => {
     api.getSettings().then(setSettings);
@@ -62,6 +63,11 @@ export default function App() {
     { id: 'settings', label: 'Ajustes', icon: SettingsIcon },
   ] as const;
   const active = route.view === 'episode' ? 'jobs' : route.view;
+  /** Ajustes → Playbook, where the token is; the hash also switches the tab when Ajustes is already open. */
+  const openConnection = () => {
+    history.replaceState(null, '', '#settings:playbook');
+    window.dispatchEvent(new Event('hashchange'));
+  };
   const open = (id: string, step?: StepId) => setRoute({ view: 'episode', id, step });
 
   return (
@@ -114,7 +120,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <TeamCard team={team} fallbackName={pb?.name} />
+        <TeamCard team={team} fallbackName={pb?.name} user={user} onUser={openConnection} />
       </aside>
 
       <main className="min-w-0 flex-1 overflow-hidden">
