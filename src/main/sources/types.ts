@@ -12,6 +12,11 @@ export interface EpisodeSource extends EpisodeSourceInfo {
   claim(playbook: Playbook, episodeId: string, user: string): Promise<void>;
   /** Called after every change of a local episode (see shared/progress.ts). */
   report(playbook: Playbook, episodeId: string, progress: TeamProgress, user: string): Promise<void>;
+  /**
+   * The episode was deleted here while in production: deletes the files it had sent and gives it back as
+   * Pendiente. False when the source keeps them (finished there, or someone else has it).
+   */
+  discard?(playbook: Playbook, episodeId: string): Promise<boolean>;
   /** The approved script someone already saved there (to continue the episode on another computer). */
   script?(playbook: Playbook, episodeId: string): Promise<EpisodeScript | null>;
   /** Keeps the approved script with the team. */

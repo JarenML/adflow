@@ -49,16 +49,16 @@ export function WatchView({ item, mine = false, onBack, onRefresh }: { item: Lib
             {!mine
               ? `Este episodio lo está desarrollando ${item.assignee ?? 'otra persona'}`
               : item.status === 'publicado'
-                ? 'Este episodio se terminó en otro dispositivo y ya está publicado'
+                ? 'Este episodio ya está publicado y su material no está en este equipo'
                 : done
-                  ? 'Este episodio se terminó en otro dispositivo'
+                  ? 'Este episodio está terminado y su material no está en este equipo'
                   : 'Este episodio se está trabajando en otro dispositivo'}
           </p>
           <p className="mt-1 text-[13px] text-mute">
             {!mine
               ? `${describeWatch(item.status, item.step)}. Solo puedes ver en qué paso va: el material está en su computadora.`
               : done
-                ? 'Su video final ya está subido. Aquí solo puedes consultarlo: el material está en ese dispositivo.'
+                ? 'Su video final ya está subido. Aquí solo puedes consultarlo: se terminó en otro dispositivo o se eliminó de este.'
                 : `${describeWatch(item.status, item.step)}. Para continuarlo, ábrelo en ese dispositivo: el material está ahí.`}
           </p>
         </div>

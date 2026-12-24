@@ -393,7 +393,8 @@ export function UsageView() {
     void Promise.all([
       api.diagnostics().then(setDiag),
       api.providerUsage().then(setReport),
-      api.episodes().then(setEpisodes),
+      // What was spent on a deleted episode was spent all the same.
+      Promise.all([api.episodes(), api.deletedEpisodes()]).then((l) => setEpisodes(l.flat())),
     ]).finally(() => setLoading(false));
   };
   useEffect(load, []);

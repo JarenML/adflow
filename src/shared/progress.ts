@@ -39,6 +39,14 @@ export function toTeamStatus(e: Pick<EpisodeState, 'steps' | 'current' | 'public
   return { status: 'en_produccion', step, waitingForYou: st === 'review', error: st === 'error' };
 }
 
+/**
+ * Deleting the episode here also deletes what it had sent to the panel: only while it is in production.
+ * Once finished (also while it is made again) the panel's copy is only deleted from the panel.
+ */
+export function deletesFromPanel(e: Pick<EpisodeState, 'steps' | 'current' | 'publication' | 'delivered' | 'reworking' | 'source'>): boolean {
+  return !!e.source && !e.reworking && toTeamStatus(e).status === 'en_produccion';
+}
+
 export function stepLabel(step?: StepId): string {
   return STEPS.find((s) => s.id === step)?.label ?? '';
 }
