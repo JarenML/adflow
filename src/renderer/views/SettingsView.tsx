@@ -148,7 +148,7 @@ export function SettingsView() {
             <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
               <SectionTitle title="Conexión con «Producción de redes»" hint="Sincroniza los episodios y el playbook con el panel de administración, y reporta el avance de cada episodio." />
               <div className="rounded-xl border border-line bg-panel-2/30 p-4">
-                <p className="text-[12px] text-faint">Genera tu token en el panel de administración, en Producción de redes → Conectar AdFlow. Se almacena cifrado en esta computadora.</p>
+                <p className="text-[12px] text-faint">Genera tu token en el panel de administración, en Producción de redes → Conectar AdFlow, o usa el que te dio un administrador. Se almacena cifrado en esta computadora.</p>
                 <div className="mt-3 grid items-end gap-3 @min-[42rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                   <Field label="Dirección del panel de administración">
                     <input className={inputCls} placeholder="https://robles.ai" value={teamUrl} onChange={(e) => setTeamUrl(e.target.value)} />
