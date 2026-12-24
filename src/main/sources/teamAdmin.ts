@@ -10,9 +10,9 @@ import type { Playbook, SourceEpisode, StepId, TeamProgress, TeamStatus } from '
 import { stepLabel } from '@shared/progress';
 import { videoContentType, type RemoteVideo, type VideoFormat } from '@shared/finalVideo';
 import type { RemoteCover } from '@shared/covers';
-import { getDataDir, loadSettings, writeJson } from '../store';
+import { getDataDir, loadSettings, saveSettings, writeJson } from '../store';
 import type { EpisodeSource } from './types';
-import type { NewEpisodeBusinessType, NewEpisodeInput, NewEpisodeSuggestion, TeamIdentity } from '@shared/api';
+import type { NewEpisodeBusinessType, NewEpisodeInput, NewEpisodeSuggestion, TeamIdentity, TeamUser } from '@shared/api';
 
 /** What the admin returns for an episode (shared/socialProduction.ts in robles.ai). */
 interface RemoteEpisode {
@@ -74,19 +74,41 @@ export class TeamApiError extends Error {
   }
 }
 
+/** Pauses before asking again when a read gets no connection (a DNS or Wi-Fi blip lasts a moment). */
+const READ_RETRIES_MS = [400, 1200];
+
+/** What really failed: fetch only says «fetch failed» and keeps the reason (ENOTFOUND, ECONNRESET…) in its cause. */
+function connectionError(err: unknown): string {
+  const e = err as Error & { cause?: { code?: string; message?: string } };
+  if (e?.name === 'TimeoutError') return 'no respondió a tiempo';
+  return e?.cause?.code || e?.cause?.message || String(e?.message ?? err);
+}
+
+/** Only reads are asked again: a write may have arrived even if its answer did not. A timeout already waited enough. */
+async function fetchPanel(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const pauses = (init.method ?? 'GET') === 'GET' ? READ_RETRIES_MS : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      if (attempt >= pauses.length || (err as Error)?.name === 'TimeoutError') throw err;
+      await new Promise((r) => setTimeout(r, pauses[attempt]));
+    }
+  }
+}
+
 async function api<T>(route: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const t = token();
   if (!t) throw new TeamApiError('Falta el token de AdFlow. Genéralo en el panel de administración (Producción de redes → Conectar AdFlow).', 401);
   let res: Response;
   try {
-    res = await fetch(`${baseUrl()}/api/adflow${route}`, {
+    res = await fetchPanel(`${baseUrl()}/api/adflow${route}`, {
       method: init.method ?? 'GET',
       headers: { Authorization: `Bearer ${t}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
       body: init.body ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(15_000),
-    });
+    }, 15_000);
   } catch (err) {
-    throw new TeamApiError(`No se pudo conectar con el panel de administración (${baseUrl()}): ${String((err as Error).message ?? err)}`, 0);
+    throw new TeamApiError(`No se pudo conectar con el panel de administración (${baseUrl()}): ${connectionError(err)}`, 0);
   }
   const json = (await res.json().catch(() => ({}))) as { error?: string; code?: string; by?: string; missing?: string[] };
   if (!res.ok) {
@@ -253,12 +275,11 @@ export const fetchPlaybookManifest = () => api<PlaybookManifest>('/playbook');
 export async function fetchPlaybookFile(rel: string): Promise<Buffer> {
   let res: Response;
   try {
-    res = await fetch(`${baseUrl()}/api/adflow/playbook/file?path=${encodeURIComponent(rel)}`, {
+    res = await fetchPanel(`${baseUrl()}/api/adflow/playbook/file?path=${encodeURIComponent(rel)}`, {
       headers: { Authorization: `Bearer ${token()}` },
-      signal: AbortSignal.timeout(60_000),
-    });
+    }, 60_000);
   } catch (err) {
-    throw new TeamApiError(`No se pudo descargar ${rel}: ${String((err as Error).message ?? err)}`, 0);
+    throw new TeamApiError(`No se pudo descargar ${rel}: ${connectionError(err)}`, 0);
   }
   if (!res.ok) throw new TeamApiError(`El panel de administración no devolvió ${rel} (${res.status}).`, res.status);
   return Buffer.from(await res.arrayBuffer());
@@ -374,7 +395,6 @@ function sendProgress(episodeId: string, p: TeamProgress) {
   });
 }
 
-/** Checks the address and token; returns who the token belongs to. */
 // ── Nuevo episodio ───────────────────────────────────────────────────────────────────────────
 // The same form as the panel's «Nuevo episodio» (Producción de redes): the panel creates it as
 // Pendiente, numbered inside its type of business, exactly as when it is created there.
@@ -422,8 +442,30 @@ export async function createTeamEpisode(input: NewEpisodeInput): Promise<string>
   }
 }
 
+/** Checks the address and token; returns who the token belongs to. */
 export async function checkTeamConnection(): Promise<{ name: string; email: string }> {
   return api<{ name: string; email: string }>('/me');
+}
+
+/** Who the saved token belongs to, for the sidebar. Never throws: without connection it gives the last name confirmed. */
+export async function fetchTeamUser(): Promise<TeamUser | null> {
+  const asked = token();
+  if (!asked) return null;
+  let user: TeamUser;
+  try {
+    const me = await checkTeamConnection();
+    if (!me.name) throw new Error('El panel de administración no dijo de quién es el token.');
+    user = { state: 'connected', name: me.name, email: me.email };
+  } catch (err) {
+    const error = String((err as Error).message ?? err);
+    const rejected = err instanceof TeamApiError && (err.status === 401 || err.status === 403);
+    user = rejected ? { state: 'rejected', error } : { state: 'offline', name: loadSettings().team.userName, error };
+  }
+  // The token was changed while the panel answered: that answer is about somebody else.
+  if (token() !== asked) return fetchTeamUser();
+  const s = loadSettings();
+  if (user.state === 'connected' && s.team.userName !== user.name) saveSettings({ ...s, team: { ...s.team, userName: user.name } });
+  return user;
 }
 
 export const teamAdminSource: EpisodeSource = {

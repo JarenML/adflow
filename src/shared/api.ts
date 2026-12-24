@@ -80,6 +80,19 @@ export interface TeamIdentity {
   logo: string | null;
 }
 
+/**
+ * Who the saved AdFlow token belongs to.
+ * connected: the panel just confirmed it; offline: the panel did not answer, so the name is the last
+ * one confirmed (if any); rejected: the token is not valid, was revoked or has no access.
+ */
+export interface TeamUser {
+  state: 'connected' | 'offline' | 'rejected';
+  name?: string;
+  email?: string;
+  /** Why it is not connected, ready to show. */
+  error?: string;
+}
+
 export interface AppInfo extends UpdateState {
   version: string;
   /** False when running from source (npm run dev): the patch number is only set by the release workflow. */
@@ -229,6 +242,8 @@ export interface AdflowApi {
   refreshCodexUsage(): Promise<CodexUsage>;
   /** The team of the connected admin panel (null when not working with a team panel). */
   teamIdentity(): Promise<TeamIdentity | null>;
+  /** The person this AdFlow is signed in as, according to its token (null without a token). */
+  teamUser(): Promise<TeamUser | null>;
   /** ElevenLabs subscription (read now, free) and HeyGen's last known balance. */
   providerUsage(): Promise<ProviderUsageReport>;
   /** Claude Code's MCP servers and whether they are connected (a health check; spends nothing). */
@@ -248,6 +263,8 @@ export interface AdflowApi {
   on(channel: 'update', cb: (u: UpdateState) => void): () => void;
   on(channel: 'claudeUsage', cb: (u: ClaudeUsage) => void): () => void;
   on(channel: 'videoUpload', cb: (p: VideoUploadProgress) => void): () => void;
+  /** The panel's address or token changed: the team and the person must be read again. */
+  on(channel: 'teamConnection', cb: () => void): () => void;
   on(channel: 'monitor', cb: (e: import('./monitor').MonitorEntry) => void): () => void;
 }
 
@@ -323,6 +340,7 @@ export const API_METHODS = [
   'codexUsage',
   'refreshCodexUsage',
   'teamIdentity',
+  'teamUser',
   'providerUsage',
   'mcpServers',
   'mcpState',
