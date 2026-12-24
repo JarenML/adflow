@@ -15,7 +15,7 @@ import type { EpisodeSource } from './types';
 import type { NewEpisodeBusinessType, NewEpisodeInput, NewEpisodeSuggestion, TeamIdentity, TeamUser } from '@shared/api';
 
 /** What the admin returns for an episode (shared/socialProduction.ts in robles.ai). */
-interface RemoteEpisode {
+export interface RemoteEpisode {
   id: number;
   businessType: string;
   number: number;
@@ -31,7 +31,7 @@ interface RemoteEpisode {
   brief?: string;
   scriptText?: { guion: string; escenas: string | null; at: string; by: string | null } | null;
   /** The kind of video chosen at «Nuevo episodio» (newer admins): a format of the playbook and its options. */
-  details?: { format?: string; options?: Record<string, string> } | null;
+  details?: { before?: string; after?: string; format?: string; options?: Record<string, string> } | null;
   /** Sent by newer admins; older ones leave the library ordered by id. */
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -97,7 +97,7 @@ async function fetchPanel(url: string, init: RequestInit, timeoutMs: number): Pr
   }
 }
 
-async function api<T>(route: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+async function api<T>(route: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
   const t = token();
   if (!t) throw new TeamApiError('Falta el token de AdFlow. Genéralo en el panel de administración (Producción de redes → Conectar AdFlow).', 401);
   let res: Response;
@@ -106,7 +106,7 @@ async function api<T>(route: string, init: { method?: string; body?: unknown } =
       method: init.method ?? 'GET',
       headers: { Authorization: `Bearer ${t}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
       body: init.body ? JSON.stringify(init.body) : undefined,
-    }, 15_000);
+    }, init.timeoutMs ?? 15_000);
   } catch (err) {
     throw new TeamApiError(`No se pudo conectar con el panel de administración (${baseUrl()}): ${connectionError(err)}`, 0);
   }
@@ -286,7 +286,7 @@ export async function fetchPlaybookFile(rel: string): Promise<Buffer> {
 }
 
 /** Limits of the admin (SCRIPT_LIMITS in robles.ai). */
-const SCRIPT_LIMITS = { guion: 40_000, escenas: 55_000 };
+export const SCRIPT_LIMITS = { guion: 40_000, escenas: 55_000 };
 
 // Scripts that could not be sent yet wait here (the latest per episode).
 const scriptOutboxFile = () => path.join(getDataDir(), 'team-script-outbox.json');
@@ -442,6 +442,9 @@ export async function createTeamEpisode(input: NewEpisodeInput): Promise<string>
   }
 }
 
+/** The episode as the panel has it now. */
+export const fetchTeamEpisode = (episodeId: string) => api<RemoteEpisode>(`/episodes/${remoteId(episodeId)}`);
+
 /** Checks the address and token; returns who the token belongs to. */
 export async function checkTeamConnection(): Promise<{ name: string; email: string }> {
   return api<{ name: string; email: string }>('/me');
@@ -467,6 +470,9 @@ export async function fetchTeamUser(): Promise<TeamUser | null> {
   if (user.state === 'connected' && s.team.userName !== user.name) saveSettings({ ...s, team: { ...s.team, userName: user.name } });
   return user;
 }
+
+/** Progress reports on their way to the panel. */
+const reports = new Set<Promise<unknown>>();
 
 export const teamAdminSource: EpisodeSource = {
   id: 'produccion-redes',
@@ -551,16 +557,40 @@ export const teamAdminSource: EpisodeSource = {
   },
 
   async report(_p, episodeId, progress) {
+    const sending = flushOutbox().then(() => sendProgress(episodeId, progress));
+    reports.add(sending);
     try {
-      await flushOutbox();
-      await sendProgress(episodeId, progress);
+      await sending;
     } catch (err) {
       if (err instanceof TeamApiError && err.status === 0) {
         writeJson(outboxFile(), { ...readOutbox(), [episodeId]: progress });
         return;
       }
       throw err;
+    } finally {
+      reports.delete(sending);
     }
+  },
+
+  async discard(_p, episodeId) {
+    // A report still on its way would put the episode back in production.
+    await Promise.allSettled(reports);
+    let kept = false;
+    try {
+      // Deleting big files one by one takes Google a while.
+      await api(`/episodes/${remoteId(episodeId)}/discard`, { method: 'POST', timeoutMs: 60_000 });
+    } catch (err) {
+      if (panelOutdated(err)) throw new TeamApiError('El panel de administración aún no permite eliminar lo sincronizado: actualízalo. No se borró nada.', 404);
+      kept = err instanceof TeamApiError && ['social_episode_finished', 'social_episode_taken', 'social_episode_not_found'].includes(err.code ?? '');
+      if (!kept) throw err;
+    }
+    // Nothing of this episode is sent later.
+    for (const file of [outboxFile(), scriptOutboxFile(), captionOutboxFile()]) {
+      if (!fs.existsSync(file)) continue;
+      const { [episodeId]: _gone, ...rest } = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      writeJson(file, rest);
+    }
+    return !kept;
   },
 };
 
