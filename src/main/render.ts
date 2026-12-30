@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Playbook } from '@shared/types';
-import { runCli, startCli } from './proc';
+import { runCli, killTree, startCli } from './proc';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { getDataDir, resolveIn } from './store';
@@ -601,7 +601,7 @@ export function renderVideo(
     };
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
-    const abort = () => child.kill();
+    const abort = () => killTree(child);
     signal?.addEventListener('abort', abort);
     child.on('close', (code) => {
       signal?.removeEventListener('abort', abort);

@@ -246,7 +246,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
   const missing = assets.filter((a) => a.have < a.total).map((a) => a.label.toLowerCase());
   // What the project has that the video does not: a new narrator voice and the changes asked in the chat.
   const pending = [
-    ...(episode.steps.render.outdated ? [{ voice: true, upstream: false, text: 'Voz del narrador nueva (cambió una frase del guion)' }] : []),
+    ...(episode.steps.render.outdated ? [{ voice: true, upstream: false, text: 'Voz del narrador nueva' }] : []),
     ...(episode.steps.render.upstream ?? []).map((text) => ({ voice: false, upstream: true, text })),
     ...(episode.steps.render.unrendered ?? []).map((text) => ({ voice: false, upstream: false, text })),
   ];
@@ -272,7 +272,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
         : report?.feedNote
           ? report.feedNote
           : 'Todavía no se ha creado';
-  const canMakeFeed = !data?.feed && episode.feed45 !== false && (data?.ownProject === false || !report?.feedNote);
+  const canMakeFeed = !data?.feed && episode.feed45 !== false;
 
   if (!data) return <div className="shimmer h-[420px] rounded-2xl" aria-busy="true" />;
 
@@ -466,7 +466,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                 <Tooltip content="Abrir la carpeta del episodio">
                   <Button size="sm" variant="ghost" icon={<FolderOpen className="size-4" />} onClick={() => api.openPath(episode.dir)} aria-label="Abrir carpeta" />
                 </Tooltip>
-                <ApproveButton episode={episode} step="render" disabled={working} variant={pending.length > 0 ? 'secondary' : 'primary'} />
+                <ApproveButton episode={episode} step="render" disabled={working || pending.length > 0} variant={pending.length > 0 ? 'secondary' : 'primary'} />
               </div>
             </div>
 
@@ -532,7 +532,7 @@ export function RenderStep({ episode, target, onTarget }: { episode: EpisodeStat
                 action={
                   canMakeFeed ? (
                     <Button size="sm" icon={<Plus className="size-3.5" />} loading={working || cropping} onClick={() => (data.ownProject === false ? void crop() : rerender())}>
-                      {data.ownProject === false ? 'Recortar a 4:5' : 'Crear 4:5'}
+                      {data.ownProject === false ? 'Recortar a 4:5' : report?.feedNote ? 'Reintentar 4:5' : 'Crear 4:5'}
                     </Button>
                   ) : undefined
                 }

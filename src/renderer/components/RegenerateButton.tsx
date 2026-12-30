@@ -19,9 +19,9 @@ export function RegenerateButton({ episode, goTo }: { episode: EpisodeState; goT
   );
 }
 
-function RegenerateModal({ episode, onClose, goTo }: { episode: EpisodeState; onClose: () => void; goTo: (s: StepId) => void }) {
+export function RegenerateModal({ episode, onClose, goTo, initialKeep = ['script'] }: { episode: EpisodeState; initialKeep?: RegenPiece[]; onClose: () => void; goTo: (s: StepId) => void }) {
   const { steps } = episode;
-  const [keep, setKeep] = useState<RegenPiece[]>(['script']);
+  const [keep, setKeep] = useState<RegenPiece[]>(initialKeep);
   const [fromPrep, setFromPrep] = useState(false);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);

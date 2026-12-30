@@ -5,8 +5,9 @@ import { AudioLines, Bot, Clapperboard, ImageIcon, Mic, RefreshCw, Settings2, Us
 import type { LimitWindow, McpBalances, McpServer, ProviderUsageReport } from '@shared/api';
 import type { DiagnosticItem, EpisodeState } from '@shared/types';
 import { api, useClaudeUsage, useCodexUsage, useTeamIdentity } from '../lib/api';
-import { Button, Card, cx } from '../components/ui';
-import { elevenConnector, heygenInUse } from '../lib/mcp';
+import { Button, Card, cx, Updated } from '../components/ui';
+import { elevenConnector } from '../lib/mcp';
+import { heygenConnector, heygenLocal } from '@shared/heygen';
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const day = (ms: number) => new Date(ms).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -96,7 +97,7 @@ function ProviderCard({
         </span>
       </div>
       <div className="mt-5 flex flex-1 flex-col justify-center">{children}</div>
-      {action && <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-line pt-3">{action}</div>}
+      {action && <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">{action}</div>}
     </Card>
   );
 }
@@ -350,11 +351,14 @@ function SettingsLink({ onClick }: { onClick: () => void }) {
   );
 }
 
-function McpReadButton({ reading, onClick }: { reading: boolean; onClick: () => void }) {
+function McpReadButton({ reading, at, onClick }: { reading: boolean; at?: string; onClick: () => void }) {
   return (
+    <>
+    <Updated at={at} />
     <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', reading && 'animate-spin')} />} disabled={reading} onClick={onClick} title="Claude lee el saldo con el MCP (solo lectura; usa un poco de tu límite de Claude)">
       {reading ? 'Leyendo…' : 'Leer saldo por MCP'}
     </Button>
+    </>
   );
 }
 
@@ -367,6 +371,7 @@ export function UsageView() {
   const [episodes, setEpisodes] = useState<EpisodeState[]>([]);
   const [codexRefreshing, setCodexRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [at, setAt] = useState<number>();
   const [mcp, setMcp] = useState<McpServer[] | null>();
   const [mcpBal, setMcpBal] = useState<McpBalances | null>(null);
   const [reading, setReading] = useState(false);
@@ -395,7 +400,7 @@ export function UsageView() {
       api.providerUsage().then(setReport),
       // What was spent on a deleted episode was spent all the same.
       Promise.all([api.episodes(), api.deletedEpisodes()]).then((l) => setEpisodes(l.flat())),
-    ]).finally(() => setLoading(false));
+    ]).then(() => setAt(Date.now())).finally(() => setLoading(false));
   };
   useEffect(load, []);
   const refreshAll = () => {
@@ -409,8 +414,10 @@ export function UsageView() {
   const ok = (id: string) => diag?.find((d) => d.id === id)?.ok;
   // The MCP servers AdFlow calls: the ElevenLabs connector of the Claude account and the «heygen» server.
   const elevenMcp = elevenConnector(mcp);
-  // The HeyGen connector of the Claude account first; the local «heygen» server is the fallback.
-  const heygenMcp = heygenInUse(mcp);
+  const hgServers = [heygenConnector(mcp), heygenLocal(mcp)];
+  const heygenMcp = hgServers.find((m) => m?.status === 'connected') ?? hgServers.find(Boolean);
+  // Only there when the API key goes first (Ajustes → Proveedores).
+  const hgApi = report?.heygenApi;
   const apiEleven = report?.elevenlabs;
   // The balance: from the API key when there is one, otherwise the last one read through MCP.
   const eleven = apiEleven?.limit ? { ...apiEleven, via: 'API' } : mcpBal?.elevenlabs?.limit ? { ...mcpBal.elevenlabs, via: 'MCP' } : undefined;
@@ -422,7 +429,7 @@ export function UsageView() {
     !diag ? 'pending' : ok('claude') ? 'ok' : 'off',
     !diag ? 'pending' : ok('codex') ? 'ok' : 'off',
     (apiEleven?.connected && !apiEleven.error) || elevenMcp?.status === 'connected' ? 'ok' : !report || mcp === undefined ? 'pending' : apiEleven?.error ? 'error' : 'off',
-    heygenMcp?.status === 'connected' ? 'ok' : mcp === undefined ? 'pending' : heygenMcp ? 'error' : 'off',
+    hgApi ? (hgApi.error ? 'error' : 'ok') : heygenMcp?.status === 'connected' ? 'ok' : mcp === undefined ? 'pending' : heygenMcp ? 'error' : 'off',
     !diag ? 'pending' : ok('edge') ? 'ok' : 'off',
     team === undefined ? 'pending' : team ? 'ok' : 'off',
   ];
@@ -434,13 +441,16 @@ export function UsageView() {
     <div className="@container flex min-h-0 flex-1 flex-col">
       {/* Title stays put; the dashboard scrolls under it. */}
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b border-line px-4 py-5 @min-[64rem]:px-8 @min-[64rem]:pt-8">
-        <div>
+        <div className="min-w-[20rem] flex-1">
           <h1 className="text-2xl font-semibold tracking-tight">Uso</h1>
           <p className="mt-1 text-[13px] text-mute">Cuánto de su límite llevan usado los proveedores de AdFlow y la actividad de los episodios. Las conexiones se configuran en Ajustes → Proveedores. Consultar no consume uso, salvo «Leer saldo por MCP», que usa un poco de Claude.</p>
         </div>
+        <span className="flex items-center gap-2">
+        <Updated at={at} />
         <Button icon={<RefreshCw className={cx('size-4', loading && 'animate-spin')} />} disabled={loading} onClick={refreshAll}>
           Actualizar todo
         </Button>
+        </span>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 @min-[64rem]:px-8 @min-[64rem]:py-6">
@@ -465,9 +475,10 @@ export function UsageView() {
           status={statuses[0]}
           action={
             statuses[0] === 'ok' && (
+              <><Updated at={claude?.at} />
               <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', claude?.refreshing && 'animate-spin')} />} disabled={claude?.refreshing} onClick={() => void api.refreshClaudeUsage()}>
                 {claude?.refreshing ? 'Consultando…' : 'Consultar ahora'}
-              </Button>
+              </Button></>
             )
           }
         >
@@ -488,9 +499,10 @@ export function UsageView() {
           status={statuses[1]}
           action={
             statuses[1] === 'ok' && (
+              <><Updated at={codex?.at} />
               <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', codexRefreshing && 'animate-spin')} />} disabled={codexRefreshing} onClick={() => { setCodexRefreshing(true); void api.refreshCodexUsage().finally(() => setCodexRefreshing(false)); }}>
                 {codexRefreshing ? 'Consultando…' : 'Consultar ahora'}
-              </Button>
+              </Button></>
             )
           }
         >
@@ -512,7 +524,7 @@ export function UsageView() {
           action={
             <>
               {statuses[2] !== 'ok' && statuses[2] !== 'pending' && <SettingsLink onClick={() => goSettings()} />}
-              {elevenMcp?.status === 'connected' && <McpReadButton reading={reading} onClick={readBalances} />}
+              {elevenMcp?.status === 'connected' && <McpReadButton at={mcpBal?.at} reading={reading} onClick={readBalances} />}
             </>
           }
         >
@@ -550,12 +562,21 @@ export function UsageView() {
 
         <ProviderCard
           name="HeyGen"
-          role="Voz del narrador (a través de Claude Code)"
+          role={`Voz del narrador (${hgApi ? 'con tu clave de API' : 'a través de Claude Code'})`}
           icon={<Mic className="size-5" />}
           status={statuses[3]}
-          action={heygenMcp?.status === 'connected' ? <McpReadButton reading={reading} onClick={readBalances} /> : statuses[3] !== 'pending' ? <SettingsLink onClick={() => goSettings()} /> : undefined}
+          action={hgApi ? (hgApi.error ? <SettingsLink onClick={() => goSettings()} /> : undefined) : heygenMcp?.status === 'connected' ? <McpReadButton at={mcpBal?.at} reading={reading} onClick={readBalances} /> : statuses[3] !== 'pending' ? <SettingsLink onClick={() => goSettings()} /> : undefined}
         >
-          {heygen ? (
+          {hgApi ? (
+            hgApi.remaining != null ? (
+              <div className="text-center">
+                <p className="text-[34px] font-semibold tabular-nums leading-none text-ink">{fmt(hgApi.remaining)}</p>
+                <p className="mt-1.5 text-[12px] text-mute">{hgApi.unit} de saldo en la API de HeyGen</p>
+              </div>
+            ) : (
+              <Note>{hgApi.error ?? 'Tu cuenta de API paga por uso, sin saldo que mostrar.'}</Note>
+            )
+          ) : heygen ? (
             <div className="text-center">
               <p className="text-[34px] font-semibold tabular-nums leading-none text-ink">{fmt(heygen.remaining)}</p>
               <p className="mt-1.5 text-[12px] text-mute">créditos premium restantes{mcpBal?.heygen?.plan && hgMcpAt > hgApiAt ? ` · plan ${mcpBal.heygen.plan}` : ''}</p>

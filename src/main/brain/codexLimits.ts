@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CodexUsage, LimitWindow } from '@shared/api';
-import { startCli } from '../proc';
+import { killTree, startCli } from '../proc';
 
 interface RawWindow {
   used_percent?: number;
@@ -139,8 +139,7 @@ export function refreshCodexUsage(timeoutMs = 25_000): Promise<CodexUsage> {
       done = true;
       clearTimeout(timer);
       // Through a shell on Windows: stop the whole tree, not only the shell.
-      if (process.platform === 'win32' && child.pid) startCli('taskkill', ['/pid', String(child.pid), '/T', '/F'], { shell: false, stdio: 'ignore' }).on('error', () => {});
-      else child.kill();
+      killTree(child);
       if (err) reject(err);
       else resolve(value!);
     };

@@ -6,7 +6,7 @@ import os from 'node:os';
 import type { VoiceOption } from '@shared/types';
 import { runCli } from '../proc';
 import { elevenSpeech } from './elevenlabs';
-import { heygenVoiceById, heygenVoices } from './heygenMcp';
+import { heygenVoiceById, heygenVoices } from './heygen';
 
 const ps = (script: string, timeoutMs = 60_000) =>
   runCli('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
@@ -96,9 +96,9 @@ export async function voiceSample(dataDir: string, voiceId: string, previewUrl: 
 export async function listVoices(providerId: string, secrets: Record<string, string>, opts: { dataDir?: string; refresh?: boolean } = {}): Promise<VoiceOption[]> {
   switch (providerId) {
     case 'heygen-voice':
-      // Through the HeyGen MCP of Claude Code (listing is free); cached for a week.
+      // By the connection chosen in Ajustes (listing is free); cached for a week.
       if (!opts.dataDir) throw new Error('Falta la carpeta de datos de AdFlow.');
-      return heygenVoices(opts.dataDir, { refresh: opts.refresh });
+      return heygenVoices(opts.dataDir, opts.refresh);
     case 'windows-sapi':
       return sapiVoices();
     case 'edge-tts': {

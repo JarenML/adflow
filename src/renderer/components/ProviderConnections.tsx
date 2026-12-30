@@ -8,8 +8,9 @@ import type { McpServer, ProviderUsageReport } from '@shared/api';
 import { CODEX_EFFORTS, CODEX_MODELS } from '@shared/types';
 import type { CodexEffort, CodexModel, DiagnosticItem, Settings } from '@shared/types';
 import { api } from '../lib/api';
-import { CONNECTORS_URL, MCP_DOT, MCP_LABEL, elevenConnector, heygenConnector, heygenInUse, heygenLocal, isAccountConnector } from '../lib/mcp';
-import { Button, Card, cx, Field, inputCls, SectionTitle, Select } from './ui';
+import { CONNECTORS_URL, MCP_DOT, MCP_LABEL, elevenConnector, isAccountConnector } from '../lib/mcp';
+import { heygenConnector, heygenInUse, heygenLocal, type HeygenWay } from '@shared/heygen';
+import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Updated } from './ui';
 
 const CODEX_MODEL_LABEL: Record<CodexModel, string> = { 'gpt-6.2-sol': 'GPT 6.2 Sol' };
 const CODEX_EFFORT_LABEL: Record<CodexEffort, string> = { medium: 'Medio', high: 'Alto' };
@@ -30,6 +31,8 @@ const WAY: Record<'cli' | 'api' | 'mcp' | 'connector' | 'local', { label: string
   connector: { label: 'Conector de tu cuenta de Claude', icon: Cloud },
   local: { label: 'Instalado en esta computadora', icon: Monitor },
 };
+
+const HEYGEN_NAME: Record<HeygenWay, string> = { connector: 'el conector de tu cuenta de Claude', mcp: 'el MCP local', api: 'tu clave de API' };
 
 const mcpState = (m: McpServer | undefined, all: McpServer[] | null | undefined): State =>
   all === undefined ? 'pending' : m?.status === 'connected' ? 'ok' : m && m.status !== 'unknown' ? 'error' : 'off';
@@ -128,10 +131,11 @@ export function ProviderConnections({
   const [showOthers, setShowOthers] = useState(false);
   const [showSoon, setShowSoon] = useState(false);
 
+  const [at, setAt] = useState<number>();
   const loadMcp = () => {
     setMcp(undefined);
     setMcpError('');
-    api.mcpServers().then(setMcp, (e: Error) => {
+    return api.mcpServers().then(setMcp, (e: Error) => {
       setMcp(null);
       setMcpError(e.message);
     });
@@ -139,15 +143,13 @@ export function ProviderConnections({
   const loadAll = () => {
     setDiag(undefined);
     setUsage(undefined);
-    api.diagnostics().then(setDiag);
-    api.providerUsage().then(setUsage);
-    loadMcp();
+    void Promise.all([api.diagnostics().then(setDiag), api.providerUsage().then(setUsage), loadMcp()]).then(() => setAt(Date.now()));
   };
   useEffect(loadAll, []);
   // A key saved or removed changes what the API answers.
   useEffect(() => {
     api.providerUsage().then(setUsage);
-  }, [secrets.elevenlabs]);
+  }, [secrets.elevenlabs, secrets.heygen, s.heygenFirst]);
 
   const d = (id: string) => diag?.find((x) => x.id === id);
   const cliState = (id: string): State => (!diag ? 'pending' : d(id)?.ok ? 'ok' : 'off');
@@ -158,7 +160,10 @@ export function ProviderConnections({
   const elConn = elevenConnector(mcp);
   const hgConn = heygenConnector(mcp);
   const hgLocal = heygenLocal(mcp);
-  const hgUse = heygenInUse(mcp);
+  const hgUse = heygenInUse(s.heygenFirst, mcp, !!secrets.heygen);
+  // The key only counts as a connection when it goes first; it is checked by reading its balance.
+  const hgApi: State = !secrets.heygen ? 'off' : s.heygenFirst !== 'api' ? 'ok' : !usage ? 'pending' : usage.heygenApi?.error ? 'error' : 'ok';
+  const hgState = s.heygenFirst === 'api' && secrets.heygen ? hgApi : best([mcpState(hgConn, mcp), mcpState(hgLocal, mcp)]);
   const ours = new Set([elConn, hgConn, hgLocal].filter(Boolean));
   const others = (mcp ?? []).filter((m) => !ours.has(m));
 
@@ -168,9 +173,12 @@ export function ProviderConnections({
         title="Conexiones"
         hint="Cada proveedor con todas las formas en que AdFlow puede usarlo: tu suscripción en esta computadora, una clave de API, un MCP de Claude Code en esta computadora o un conector de tu cuenta de Claude. El uso y los saldos están en la vista Uso."
         right={
+          <>
+          <Updated at={at} />
           <Button size="sm" variant="ghost" icon={<RefreshCw className={cx('size-3.5', (mcp === undefined || !diag) && 'animate-spin')} />} disabled={mcp === undefined || !diag} onClick={loadAll}>
             {mcp === undefined || !diag ? 'Comprobando… (tarda unos segundos)' : 'Comprobar todo'}
           </Button>
+          </>
         }
       />
 
@@ -240,15 +248,21 @@ export function ProviderConnections({
           name="HeyGen"
           role="Voz del narrador"
           icon={<Mic className="size-5" />}
-          state={mcpState(hgUse, mcp)}
-          order={hgUse ? `AdFlow usa ${hgUse === hgConn ? 'el conector de tu cuenta' : 'el MCP local'}: primero el conector y, si no está conectado, el MCP local.` : 'AdFlow usa primero el conector de tu cuenta y, si no está conectado, el MCP local «heygen».'}
+          state={hgState}
+          order={`${hgUse ? `Ahora AdFlow usa ${HEYGEN_NAME[hgUse]}. ` : ''}${s.heygenFirst === 'api' ? (secrets.heygen ? 'Si la clave falla, AdFlow te avisa y no gasta por otra conexión.' : 'Falta la clave: mientras tanto usa el conector o el MCP local.') : `${s.heygenFirst === 'mcp' ? 'Si el MCP local no está conectado, usa el conector' : 'Si el conector no está conectado, usa el MCP local'}. La clave de API gasta otro saldo: solo se usa si la pones primero.`}`}
         >
-          <Way way="connector" state={mcpState(hgConn, mcp)} status={mcpText(hgConn, mcp)} use="Voz del narrador con tus voces de HeyGen. Gasta créditos premium de HeyGen.">
+          <li className="pb-1">
+            <Field label="Cuál va primero">
+              <Select value={s.heygenFirst} onChange={(v) => save({ ...s, heygenFirst: v as HeygenWay })} options={(['connector', 'mcp', 'api'] as const).map((w) => ({ value: w, label: WAY[w].label }))} />
+            </Field>
+          </li>
+          <Way way="connector" state={mcpState(hgConn, mcp)} status={mcpText(hgConn, mcp)} use="Voz del narrador con tus voces de HeyGen. Gasta créditos premium de tu plan." unused={hgUse !== 'connector'}>
             {mcp !== undefined && hgConn?.status !== 'connected' && <ConnectorLink text={hgConn ? 'Volver a autorizar en claude.ai' : 'Agregar el conector en claude.ai'} />}
           </Way>
-          <Way way="mcp" state={mcpState(hgLocal, mcp)} status={mcpText(hgLocal, mcp)} use="El servidor «heygen» configurado en Claude Code en esta computadora (claude mcp add). Mismo uso que el conector." unused={hgUse !== hgLocal} />
-          <Way way="api" state={secrets.heygen ? 'ok' : 'off'} status={secrets.heygen ? 'Guardada' : 'Sin clave'} use="Aún no se usa: servirá para «imagen a video» de HeyGen, que llegará más adelante." unused>
+          <Way way="mcp" state={mcpState(hgLocal, mcp)} status={mcpText(hgLocal, mcp)} use="El servidor «heygen» configurado en Claude Code en esta computadora (claude mcp add). Mismo uso y mismos créditos que el conector." unused={hgUse !== 'mcp'} />
+          <Way way="api" state={hgApi} status={!secrets.heygen ? 'Sin clave' : s.heygenFirst !== 'api' ? 'Guardada' : !usage ? 'Comprobando…' : usage.heygenApi?.error ? 'La clave no funciona' : 'Funciona'} use="Voz del narrador sin pasar por Claude. Gasta el saldo de la API de HeyGen (platform.heygen.com), aparte de los créditos premium de tu plan." unused={hgUse !== 'api'}>
             <SecretRow name="heygen" isSet={!!secrets.heygen} onSaved={setSecrets} />
+            {s.heygenFirst === 'api' && usage?.heygenApi?.error && <p className="mt-1.5 text-[11.5px] text-warn">{usage.heygenApi.error}</p>}
           </Way>
         </ProviderBox>
 

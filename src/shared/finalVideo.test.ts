@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feedCrop, uploadedAs, versionsOf, videoContentType, type RemoteVideo } from './finalVideo';
+import { feedCrop, uploadedAs, versionsOf, videoContentType, videosInPanel, type RemoteVideo } from './finalVideo';
 
 const v = (over: Partial<RemoteVideo>): RemoteVideo => ({ id: 1, version: 1, size: 100, fileName: 'final.mp4', isCurrent: true, uploadedBy: 'Jaren', createdAt: '2026-11-26T16:10:00Z', ...over });
 
@@ -17,6 +17,18 @@ describe('final video', () => {
     expect(uploadedAs({ file: 'final.mp4', size: 100 }, videos)?.version).toBe(1);
     expect(uploadedAs({ file: 'final.mp4', size: 300 }, videos)).toBeNull();
     expect(uploadedAs({ file: 'otro.mp4', size: 200 }, videos)).toBeNull();
+  });
+});
+
+describe('videosInPanel', () => {
+  const reel = { file: 'final.mp4', size: 100 };
+  const feed = { file: 'final-4x5.mp4', size: 80 };
+  const both = (version: number, isCurrent: boolean) => [v({ version, isCurrent }), v({ version, isCurrent, fileName: feed.file, size: 80, format: '4x5' })];
+  it('only the current version counts, with every file', () => {
+    expect(videosInPanel([reel, feed], both(1, true))).toBe(true);
+    expect(videosInPanel([reel, feed], [v({ version: 2, size: 300 }), ...both(1, false)])).toBe(false);
+    expect(videosInPanel([reel, feed], [v({})])).toBe(false);
+    expect(videosInPanel([], both(1, true))).toBe(false);
   });
 });
 

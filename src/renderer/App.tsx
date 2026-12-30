@@ -51,8 +51,8 @@ export default function App() {
 
   const nav = [
     { id: 'create', label: 'Crear', icon: WandSparkles },
-    { id: 'jobs', label: 'Jobs', icon: BriefcaseBusiness },
     { id: 'library', label: 'Biblioteca', icon: Library },
+    { id: 'jobs', label: 'Jobs', icon: BriefcaseBusiness },
     { id: 'usage', label: 'Uso', icon: Gauge },
     { id: 'monitor', label: 'Monitoreo', icon: Activity },
     { id: 'settings', label: 'Ajustes', icon: SettingsIcon },
@@ -125,7 +125,7 @@ export default function App() {
           <div className={route.view === 'library' || route.view === 'jobs' || route.view === 'usage' || route.view === 'monitor' ? 'flex h-full flex-col overflow-hidden' : 'h-full overflow-y-auto'}>
             <div className="drag h-10 shrink-0" />
             {route.view === 'create' && <CreateView key={route.pick ?? ''} initialPick={route.pick} onOpen={open} onLibrary={() => setRoute({ view: 'library' })} onSettings={() => setRoute({ view: 'settings' })} />}
-            {route.view === 'jobs' && <Dashboard onOpen={(id) => open(id)} onCreate={() => setRoute({ view: 'create' })} />}
+            {route.view === 'jobs' && <Dashboard onOpen={open} onCreate={() => setRoute({ view: 'create' })} onLibrary={() => setRoute({ view: 'library' })} />}
             {route.view === 'library' && <LibraryView onOpen={(id) => open(id)} onCreate={(pick) => setRoute({ view: 'create', pick })} />}
             {route.view === 'settings' && <SettingsView />}
             {route.view === 'usage' && <UsageView />}

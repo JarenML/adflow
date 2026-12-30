@@ -29,11 +29,15 @@ export interface FinalVideoUploads {
   error?: string;
 }
 
-/** Progress of an upload, sent as 'videoUpload' events. */
-export interface VideoUploadProgress {
+/** The parts of a delivery, in the order they go. */
+export type DeliveryPart = 'video' | 'texts' | 'covers' | 'deliver';
+
+/** Where a delivery goes, sent as 'delivery' events: a part starts (pct: how much of the video went up) or is in the panel. */
+export interface DeliveryProgress {
   episodeId: string;
-  sent: number;
-  total: number;
+  part: DeliveryPart;
+  state: 'working' | 'done';
+  pct?: number;
 }
 
 const TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm' };
@@ -48,6 +52,15 @@ export function videoContentType(file: string): string | null {
 export function uploadedAs(local: { file: string; size: number }, videos: RemoteVideo[]): RemoteVideo | null {
   return videos.find((v) => v.fileName === local.file && v.size === local.size) ?? null;
 }
+
+/**
+ * Pure: the version the panel publishes (the current one) is made of exactly these files. Having gone up in an
+ * older version does not count: the panel would publish another render.
+ */
+export const videosInPanel = (local: { file: string; size: number }[], videos: RemoteVideo[]) => {
+  const current = videos.filter((v) => v.isCurrent);
+  return local.length > 0 && local.every((l) => uploadedAs(l, current));
+};
 
 /** Pure: the formats of each version, newest first (one version = what one upload sent). */
 export function versionsOf(videos: RemoteVideo[]): { version: number; isCurrent: boolean; createdAt: string; formats: VideoFormat[] }[] {

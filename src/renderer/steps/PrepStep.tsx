@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { ArrowRight, FolderOpen, Info } from 'lucide-react';
 import type { EpisodeState, ProviderInfo, Settings } from '@shared/types';
 import { formatShape, type FormatInfo } from '@shared/playbookConfig';
@@ -8,6 +8,8 @@ import { api } from '../lib/api';
 import { Button, Card, cx, SectionTitle } from '../components/ui';
 import { PrepOptions, type PrepChoice } from '../components/PrepOptions';
 import { StyleChooser, StyleMatrix } from '../components/StyleChooser';
+import { StartSummary } from '../components/StartSummary';
+import { StepNavContext } from '../components/ApproveButton';
 import { WebPageCard } from '../components/WebPageCard';
 
 export { billingTag, planTag, providerLabel } from '../components/PrepOptions';
@@ -21,6 +23,7 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [settings, setSettings] = useState<Settings>();
   const [starting, setStarting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [formats, setFormats] = useState<FormatInfo[]>([]);
   const [matrix, setMatrix] = useState(false);
   useEffect(() => {
@@ -38,14 +41,20 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
   const change = (patch: Partial<PrepChoice>) =>
     api.patchEpisode(episode.id, {
       ...(patch.providers && { providers: patch.providers }),
+      // What was chosen in Voz or Videos belongs to the provider it had.
+      ...(patch.providers && episode.voice && patch.providers.voice !== episode.providers.voice && patch.providers.voice !== episode.voice.provider && { voice: undefined }),
+      ...(patch.providers && episode.videoConfig && patch.providers.video !== episode.providers.video && { videoConfig: { ...episode.videoConfig, provider: patch.providers.video } }),
       ...((patch.account || patch.model) && { brain: { ...episode.brain, account: patch.account ?? episode.brain.account, model: patch.model ?? episode.brain.model } }),
     });
 
+  const goTo = useContext(StepNavContext);
   const start = async () => {
     setStarting(true);
     await api.act(episode.id, { step: 'prep', type: 'approve' });
     await api.act(episode.id, { step: 'script', type: 'generate' });
     setStarting(false);
+    setConfirming(false);
+    goTo('script');
   };
 
   return (
@@ -181,11 +190,14 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
           </p>
         </div>
         {!locked && (
-          <Button variant="primary" size="lg" loading={starting} icon={<ArrowRight className="size-4" />} onClick={start}>
+          <Button variant="primary" size="lg" loading={starting} icon={<ArrowRight className="size-4" />} onClick={() => setConfirming(true)}>
             Comenzar con el guion
           </Button>
         )}
       </div>
+      {confirming && (
+        <StartSummary video={{ ...episode, style: episode.visualStyle ?? 'normal', episodeId: episode.id }} choice={choice} providers={providers} settings={settings} busy={starting} onAccept={() => void start()} onClose={() => setConfirming(false)} />
+      )}
     </div>
   );
 }

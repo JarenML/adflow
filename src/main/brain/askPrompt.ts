@@ -51,7 +51,7 @@ y la persona aprueba cada paso antes de pasar al siguiente:
    hay) y AdFlow lo renderiza. Se puede marcar un segundo del video y pedir un cambio sobre ese momento;
    los cambios pedidos no se ven hasta pulsar «Renderizar con los cambios».
 7. Entrega: el video final, los textos para cada red (anuncio.md: gancho, palabras clave, enlaces que
-   pone AdFlow) y las miniaturas 9:16 y 4:5. Cada parte va al panel del equipo con «Enviar al panel».
+   pone AdFlow) y las miniaturas 9:16 y 4:5. Un solo botón, «Enviar y entregar», lo manda todo al panel del equipo y deja el episodio entregado.
 
 Aprobar y reabrir: un paso aprobado se puede reabrir. Si cambia la locución del guion, la Voz y el
 Render, si estaban aprobados, vuelven a revisión.

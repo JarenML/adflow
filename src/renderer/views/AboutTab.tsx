@@ -4,7 +4,7 @@ import { CheckCircle2, CircleAlert, Download, ExternalLink, FileText, FolderOpen
 import type { AppInfo, UpdateState } from '@shared/api';
 import type { Settings } from '@shared/types';
 import { api, useQueue } from '../lib/api';
-import { Button, Card, cx, formatDate, Logo, SectionTitle, Tag } from '../components/ui';
+import { Button, Card, cx, Logo, SectionTitle, Tag, Updated } from '../components/ui';
 
 /** One line on where the updates stand. */
 function updateLine(u: UpdateState, auto: boolean): { tone: 'ok' | 'bad' | 'mute' | 'brand'; text: string } {
@@ -14,7 +14,7 @@ function updateLine(u: UpdateState, auto: boolean): { tone: 'ok' | 'bad' | 'mute
     case 'checking':
       return { tone: 'mute', text: 'Buscando actualizaciones…' };
     case 'latest':
-      return { tone: 'ok', text: `AdFlow está actualizado.${u.checkedAt ? ` Última comprobación: ${formatDate(u.checkedAt)}` : ''}` };
+      return { tone: 'ok', text: 'AdFlow está actualizado.' };
     case 'available':
       return { tone: 'brand', text: `Versión ${u.newVersion ?? ''} disponible.` };
     case 'downloading':
@@ -94,7 +94,8 @@ export function AboutTab({ settings, save }: { settings: Settings; save: (s: Set
                 Reiniciar e instalar
               </Button>
             ) : (
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
+                <Updated at={info.checkedAt} />
                 {info.status === 'available' && (
                   <Button variant="primary" size="sm" icon={<Download className="size-3.5" />} onClick={async () => merge(await api.downloadUpdate())}>
                     Descargar

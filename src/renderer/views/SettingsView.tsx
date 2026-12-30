@@ -4,7 +4,7 @@ import { BookOpen, Bot, CheckCircle2, CircleAlert, CircleDashed, Download, Folde
 import { MAX_RENDERS } from '@shared/types';
 import type { Capability, DiagnosticItem, PlaybookOutline, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
 import { api } from '../lib/api';
-import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
+import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag, Updated } from '../components/ui';
 import { ProviderConnections } from '../components/ProviderConnections';
 import { providerLabel } from '../steps/PrepStep';
 import { PlaybookMap } from '../components/PlaybookMap';
@@ -45,6 +45,8 @@ export function SettingsView() {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [secrets, setSecrets] = useState<Record<string, boolean>>({});
   const [diag, setDiag] = useState<DiagnosticItem[]>();
+  const [diagAt, setDiagAt] = useState<number>();
+  const checkTools = () => api.diagnostics().then((d) => { setDiag(d); setDiagAt(Date.now()); });
   const [outline, setOutline] = useState<PlaybookOutline>();
   const [saved, setSaved] = useState(false);
   const [cfgOrigin, setCfgOrigin] = useState<{ origin: string; error?: string }>();
@@ -88,7 +90,7 @@ export function SettingsView() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => {
-    if (tab === 'diagnostics' && !diag) api.diagnostics().then(setDiag);
+    if (tab === 'diagnostics' && !diag) void checkTools();
   }, [tab, diag]);
 
   if (!s) return null;
@@ -167,18 +169,18 @@ export function SettingsView() {
                   {cfgOrigin && cfgOrigin.origin !== 'playbook' && (
                     <Tag tone={cfgOrigin.origin === 'preset' ? 'warn' : 'bad'}>{cfgOrigin.origin === 'preset' ? 'Configuración predeterminada' : 'Sin configuración'}</Tag>
                   )}
+                  <Updated at={pbStatus?.syncedAt} />
                   <Button size="sm" icon={<RefreshCw className="size-4" />} loading={pbStatus?.syncing} onClick={() => void syncPlaybook()}>
                     Actualizar ahora
                   </Button>
                   </>
                 }
               />
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 {(
                   [
                     ['Versión', pbStatus?.version ?? '—'],
                     ['Archivos', String(pbStatus?.files ?? 0)],
-                    ['Actualizado', pbStatus?.syncedAt ? new Date(pbStatus.syncedAt).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' }) : 'Nunca'],
                   ] as const
                 ).map(([label, value]) => (
                   <div key={label} className="rounded-xl border border-line bg-panel-2/40 px-4 py-3">
@@ -363,15 +365,18 @@ export function SettingsView() {
               title="Diagnóstico del sistema"
               hint="Comprueba que las herramientas necesarias estén instaladas. No consume créditos."
               right={
-                <Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => { setDiag(undefined); api.diagnostics().then(setDiag); }}>
+                <>
+                <Updated at={diagAt} />
+                <Button size="sm" icon={<RefreshCw className="size-3.5" />} loading={!diag} onClick={() => { setDiag(undefined); void checkTools(); }}>
                   Volver a comprobar
                 </Button>
+                </>
               }
             />
             <div className="grid items-start gap-2 @min-[84rem]:grid-cols-2">
               {!diag && [0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-14 rounded-xl" />)}
               {diag?.map((d) => (
-                <DiagnosticRow key={d.id} d={d} onInstalled={() => api.diagnostics().then(setDiag)} />
+                <DiagnosticRow key={d.id} d={d} onInstalled={checkTools} />
               ))}
             </div>
           </Card>

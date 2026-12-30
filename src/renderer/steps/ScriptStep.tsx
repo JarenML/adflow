@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CircleAlert, CircleCheck, Clapperboard, Clock, FileText, Headphones, Info, MessageSquare, Mic, Play, RefreshCw, Sparkles, Square, Stethoscope, Volume2, Wand2, X } from 'lucide-react';
@@ -8,7 +8,9 @@ import type { EpisodeState } from '@shared/types';
 import { isClipScene, sceneDuration, sceneKind, sceneNarration, screenTexts, type Scene, type SceneKind } from '@shared/schemas';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Empty, SectionTitle, Tag } from '../components/ui';
-import { ApproveButton } from '../components/ApproveButton';
+import { ApproveButton, StepNavContext } from '../components/ApproveButton';
+import { RegenerateModal } from '../components/RegenerateButton';
+import { isMade, REGEN_PIECES } from '@shared/regenerate';
 
 export const KIND_STYLE: Record<SceneKind, { label: string; bar: string; tag: 'cyan' | 'brand' | 'warn' | 'ok' | 'default' }> = {
   real: { label: 'Real', bar: 'bg-brand-2', tag: 'cyan' },
@@ -486,6 +488,10 @@ export function ScriptStep({ episode, target, onTarget }: { episode: EpisodeStat
   const [playingScene, setPlayingScene] = useState<string>();
   const st = episode.steps.script.status;
   const script = data?.script;
+  const goTo = useContext(StepNavContext);
+  // With later steps made, another script leaves them telling the old story: they are made again too.
+  const [remaking, setRemaking] = useState(false);
+  const laterMade = REGEN_PIECES.some((p) => p.id !== 'script' && !episode.steps[p.id].skipped && isMade(episode.steps, p.id));
 
   if (!script && st === 'working') {
     return (
@@ -497,6 +503,20 @@ export function ScriptStep({ episode, target, onTarget }: { episode: EpisodeStat
       </div>
     );
   }
+  // The script is written once the episode is taken in Preparación: until then, why it is not.
+  if (!script && episode.steps.prep.status !== 'approved')
+    return (
+      <Empty
+        icon={<FileText className="size-5" />}
+        title={episode.steps.prep.error ? 'No se pudo empezar el guion' : 'Falta aprobar Preparación'}
+        hint={episode.steps.prep.error ?? 'El guion empieza cuando el episodio queda a tu nombre.'}
+        action={
+          <Button variant="primary" onClick={() => goTo('prep')}>
+            Ir a Preparación
+          </Button>
+        }
+      />
+    );
   if (!script) {
     return (
       <Empty
@@ -526,12 +546,13 @@ export function ScriptStep({ episode, target, onTarget }: { episode: EpisodeStat
             )}
           </div>
           <div className="flex gap-2">
-            <Button size="sm" icon={<RefreshCw className="size-3.5" />} disabled={st === 'working'} onClick={() => api.act(episode.id, { step: 'script', type: 'regenerate' })}>
+            <Button size="sm" icon={<RefreshCw className="size-3.5" />} disabled={st === 'working'} onClick={() => (laterMade ? setRemaking(true) : void api.act(episode.id, { step: 'script', type: 'regenerate' }))}>
               Otra versión
             </Button>
             <ApproveButton episode={episode} step="script" disabled={st === 'working'} />
           </div>
         </div>
+        {remaking && <RegenerateModal episode={episode} initialKeep={[]} onClose={() => setRemaking(false)} goTo={goTo} />}
         <DurationBar scenes={script.escenas} />
         {(() => {
           // The clips are decided here: Videos generates exactly these scenes.

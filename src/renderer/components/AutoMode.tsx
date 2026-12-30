@@ -1,4 +1,4 @@
-// Modo automático: the setup that checks every choice before queueing, and the queue shown in the library.
+// Modo automático: the setup that checks every choice before queueing. The queue itself is in Jobs.
 import { useState } from 'react';
 import { ArrowRight, Check, CircleAlert, Square, Zap } from 'lucide-react';
 import type { EpisodeState, StepId } from '@shared/types';
@@ -123,50 +123,3 @@ function AutoSetup({ episode, onClose, goTo }: { episode: EpisodeState; onClose:
 /** Saves the model Videos shows by default, as if it had been picked there. */
 const saveDefaultClips = (e: EpisodeState) =>
   api.patchEpisode(e.id, { videoConfig: { provider: e.providers.video, model: videoModelFor(e.providers.video, DEFAULT_VIDEO_MODEL).id, durationS: CLIP_S, resolution: '1080p' } });
-
-const STATE_LABEL = { queued: 'En cola', running: 'Trabajando', review: 'Para aprobar', error: 'Detenido' } as const;
-const STATE_TONE = { queued: 'text-mute', running: 'text-brand-2', review: 'text-ok', error: 'text-bad' } as const;
-
-/** The modo automático queue, in the order it runs, plus the ones done or stopped. Nothing when empty. */
-export function AutoQueue({ onOpen }: { onOpen: (id: string) => void }) {
-  const [episodes] = useLive(() => api.episodes(), []);
-  const order = { running: 0, queued: 1, error: 2, review: 3 } as const;
-  const list = (episodes ?? [])
-    .filter((e) => e.auto && e.steps.publish.status !== 'approved')
-    .sort((a, b) => order[a.auto!.state] - order[b.auto!.state] || a.auto!.queuedAt.localeCompare(b.auto!.queuedAt));
-  if (!list.length) return null;
-  let place = 0;
-  return (
-    <section className="mb-6 rounded-2xl border border-line bg-panel/60 p-4">
-      <h2 className="mb-3 flex items-center gap-2 text-[13px] font-semibold">
-        <Zap className="size-4 text-brand-2" /> Cola del modo automático
-        <span className="font-normal text-faint">· uno a la vez</span>
-      </h2>
-      <ul className="space-y-1.5">
-        {list.map((e) => {
-          const a = e.auto!;
-          const n = a.state === 'queued' ? ++place : null;
-          return (
-            <li key={e.id} className="flex items-center gap-3 rounded-xl bg-panel-2/40 px-3 py-2">
-              <span className="w-6 shrink-0 text-center font-mono text-[11px] text-faint">{n ?? ''}</span>
-              <button className="no-drag min-w-0 flex-1 truncate text-left text-[13px] text-ink hover:underline" onClick={() => onOpen(e.id)} title={e.title}>
-                {e.caseNumber ? `#${e.caseNumber} · ` : ''}
-                {e.title}
-              </button>
-              <span className={cx('shrink-0 text-[12px]', STATE_TONE[a.state])} title={a.error}>
-                {STATE_LABEL[a.state]}
-                {a.state === 'running' && a.step ? ` · ${stepLabel(a.step)}` : ''}
-                {a.state === 'review' && a.uploaded ? ' · en el panel' : ''}
-              </span>
-              {(a.state === 'queued' || a.state === 'running') && (
-                <Button size="sm" variant="ghost" icon={<Square className="size-3.5" />} onClick={() => api.act(e.id, { step: e.current, type: 'autoStop' })}>
-                  {a.state === 'queued' ? 'Quitar' : 'Detener'}
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
