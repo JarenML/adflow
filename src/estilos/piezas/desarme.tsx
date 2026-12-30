@@ -3,7 +3,7 @@
  *   <Desarme3D capas={[{ nombre: 'Vidrio', color: '#a5d8ff', opaco: 0.25 }, …]} desde? ancho? alto? />
  * Las capas van de adelante hacia atrás; `chips` pone piezas pequeñas encima de una capa (una placa).
  * El objeto puede ser un producto (un celular, una caja) o una idea en capas (lo que hay «dentro» de un
- * servicio: WhatsApp → AI → agenda → base de datos). Fondo azul oscuro de la marca.
+ * servicio: WhatsApp → IA → agenda → base de datos). Fondo azul oscuro de la marca.
  */
 import React, { useMemo } from 'react';
 import { ThreeCanvas } from '@remotion/three';
