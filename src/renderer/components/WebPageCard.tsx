@@ -54,7 +54,7 @@ export function WebPageCard({ episodeId, locked }: { episodeId: string; locked: 
           <input
             className="min-w-0 flex-1 rounded-xl border border-line bg-panel-2 px-3.5 py-2 text-[13px] text-ink outline-none placeholder:text-faint focus:border-brand/60"
             aria-label="Dirección de la página web"
-            placeholder="robles.ai/get-started"
+            placeholder="tupagina.com"
             value={url}
             disabled={busy}
             onChange={(e) => setUrl(e.target.value)}

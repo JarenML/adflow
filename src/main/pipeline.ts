@@ -13,6 +13,7 @@ import type {
   ImageItem,
   LibraryItem,
   NarrationLine,
+  Playbook,
   PipelineAction,
   Publication,
   RenderReport,
@@ -40,12 +41,14 @@ import { addAudio, cropToFeed, extractImage, fitImage, frameAt, hasFeedCompositi
 import { sceneSpans } from '@shared/montageRhythm';
 import { clipSpeechProblem } from '@shared/speechEnd';
 import { rumbleList } from '@shared/rumble';
+import { brandUrl } from '@shared/brand';
 import { mentionsRobly, ROBLY_REFERENCE } from '@shared/robly';
 import * as P from './brain/prompts';
 import { askSystemPrompt, CHAT_RULES_VERSION, changeBlocked, splitProposal } from './brain/askPrompt';
 import { episodeSlug, serieSlug } from './playbookParse';
 import { episodeConfig, episodeFormat, episodeSkips, episodeStyle, stepContext } from './playbook';
 import { getSource } from './sources';
+import { branded, brandFor, MASCOT_REFERENCE } from './ownPlaybook';
 import { NETWORK_INFO, NETWORKS, composeCaptions, composeComments, fillLinks, hasLinkToken, tooLong } from '@shared/adCopy';
 import { ensureTeamPlaybook } from './teamPlaybook';
 import { deletesFromPanel, toTeamStatus } from '@shared/progress';
@@ -93,6 +96,7 @@ import {
   loadEpisode,
   loadSettings,
   newEpisodeSteps,
+  OWN_PLAYBOOK,
   resolveIn,
   saveEpisode,
   writeJson,
@@ -279,7 +283,7 @@ export class Pipeline {
         // Same episode folder, here or in a repo (episodes made before the playbook came from the admin).
         (i.folder ? locals.find((e) => this.relFolder(e) === i.folder || slash(e.dir).endsWith(`/${i.folder}`)) : undefined) ??
         // Same case and title, made with no source or with another one (e.g. the local files before the admin).
-        locals.find((e) => e.source?.id !== src.id && e.caseNumber === i.caseNumber && e.title === i.title);
+        locals.find((e) => src.shared && e.source?.id !== 'local' && e.source?.id !== src.id && e.caseNumber === i.caseNumber && e.title === i.title);
       // The link follows the active source, so its progress is reported there.
       if (local && (local.source?.id !== src.id || local.source.episodeId !== i.id)) this.update(local.id, (x) => (x.source = { id: src.id, episodeId: i.id }));
       const synced = local && src.shared ? this.syncWithSource(local, i) : local;
@@ -316,7 +320,7 @@ export class Pipeline {
   }
 
   private relFolder(e: EpisodeState): string {
-    const pb = activePlaybook(loadSettings());
+    const pb = activePlaybook(loadSettings(), e);
     return path.relative(resolveIn(pb, pb.episodesRoot), e.dir).replace(/\\/g, '/');
   }
 
@@ -347,7 +351,7 @@ export class Pipeline {
   private report(e: EpisodeState): void {
     if (!e.source || this.deleting.has(e.id)) return;
     const settings = loadSettings();
-    getSource(e.source.id).report(activePlaybook(settings), e.source.episodeId, toTeamStatus(e), settings.userName).catch(() => {});
+    getSource(e.source.id).report(activePlaybook(settings, e), e.source.episodeId, toTeamStatus(e), settings.userName).catch(() => {});
   }
 
   private async track<T>(id: string, fn: () => Promise<T>): Promise<T> {
@@ -385,7 +389,7 @@ export class Pipeline {
       const e = this.get(id);
       let panel = '';
       if (fromPanel && e.source) {
-        const gone = await getSource(e.source.id).discard?.(activePlaybook(loadSettings()), e.source.episodeId);
+        const gone = await getSource(e.source.id).discard?.(activePlaybook(loadSettings(), e), e.source.episodeId);
         panel = gone ? ' También se borraron sus archivos del panel.' : ' Lo que hay en el panel se conserva: solo se elimina desde ahí.';
       }
       // A program just stopped can hold a file for a moment.
@@ -496,7 +500,8 @@ export class Pipeline {
     }
     const [serie, slug] = folder.split('/');
     const e: EpisodeState = {
-      id: folder,
+      // Apart from the team's: both may have the same series and title.
+      id: pb.id === OWN_PLAYBOOK ? `${OWN_PLAYBOOK}/${folder}` : folder,
       playbookId: pb.id,
       format: item.format,
       formatOptions: item.formatOptions,
@@ -632,7 +637,7 @@ export class Pipeline {
         if (s.status !== 'review') return fail('script', s.error ?? 'el guion no se terminó.');
         if (fromScript === 'review') return fail('script', 'el guion está escrito y espera que lo revisen.');
         const { script } = this.script(id);
-        const wrong = script ? checkScript(script, episodeConfig(activePlaybook(loadSettings()), this.get(id))).filter((c) => !c.ok) : [];
+        const wrong = script ? checkScript(script, episodeConfig(activePlaybook(loadSettings(), this.get(id)), this.get(id))).filter((c) => !c.ok) : [];
         if (!script || wrong.length) return fail('script', `el guion no pasó sus revisiones: ${wrong.map((c) => `${c.label} (${c.detail})`).join('; ') || 'no se pudo leer'}`);
         await this.act(id, { step: 'script', type: 'approve' });
         const blocked = autoBlock(this.get(id), this.clipScenes(id).length);
@@ -906,7 +911,7 @@ export class Pipeline {
     if (!e.source) return true;
     const settings = loadSettings();
     try {
-      await getSource(e.source.id).claim(activePlaybook(settings), e.source.episodeId, settings.userName);
+      await getSource(e.source.id).claim(activePlaybook(settings, e), e.source.episodeId, settings.userName);
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -919,7 +924,7 @@ export class Pipeline {
   private approve(id: string, step: StepId): EpisodeState {
     this.log(id, 'info', 'paso', 'Paso aprobado.', step);
     if (step === 'script') void this.shareScript(id);
-    const skip = step === 'prep' ? episodeSkips(activePlaybook(loadSettings()), this.get(id)) : [];
+    const skip = step === 'prep' ? episodeSkips(activePlaybook(loadSettings(), this.get(id)), this.get(id)) : [];
     // Videos goes in order: the person picks the model first, then asks for the prompts (they are
     // written for that model), then generates. So approving Imágenes prepares nothing by itself.
     return this.update(id, (e) => {
@@ -942,7 +947,7 @@ export class Pipeline {
     const guion = read('guion.md');
     if (!guion) return;
     try {
-      await src.saveScript(activePlaybook(loadSettings()), e.source.episodeId, { guion, escenas: read('escenas.json') });
+      await src.saveScript(activePlaybook(loadSettings(), e), e.source.episodeId, { guion, escenas: read('escenas.json') });
       this.activity(id, 'script', 'info', 'Guion guardado en el panel de administración');
     } catch (err) {
       this.activity(id, 'script', 'error', `No se pudo guardar el guion en el panel de administración: ${String((err as Error)?.message ?? err)}`);
@@ -976,7 +981,7 @@ export class Pipeline {
       return;
     }
     try {
-      const r = await src.saveCaption(activePlaybook(loadSettings()), e.source.episodeId, texts, comments);
+      const r = await src.saveCaption(activePlaybook(loadSettings(), e), e.source.episodeId, texts, comments);
       const pending = r === 'outdated' ? 'El panel de administración todavía no recibe estos textos (falta actualizar robles.ai). Se enviarán solos en cuanto lo haga.' : undefined;
       this.update(id, (x) => (x.caption = r === 'sent' ? { texts, comments, sentAt: now() } : { texts, comments, queued: true, pending }));
       this.activity(
@@ -1001,14 +1006,20 @@ export class Pipeline {
     if (!md) return;
     const e = this.get(id);
     const raw = await this.brief(id).catch(() => '');
-    const filled = fillLinks(md, adLinkData(raw, { title: e.title, businessType: e.businessType, solution: e.solution }));
+    const filled = fillLinks(md, { ...adLinkData(raw, { title: e.title, businessType: e.businessType, solution: e.solution }), ...this.ownWeb(e) });
     if (filled !== md.replace(/\r\n/g, '\n')) fs.writeFileSync(path.join(e.dir, 'anuncio.md'), filled);
+  }
+
+  /** The web the links go to, for an episode of one's own playbook (null: it has none). */
+  private ownWeb(e: EpisodeState): { web?: string | null } {
+    const brand = brandFor(activePlaybook(loadSettings(), e));
+    return brand ? { web: brandUrl(brand.web)?.href ?? null } : {};
   }
 
   /** The brief of the episode as its source tells it (case, characters, phrase…). */
   private async brief(id: string): Promise<string> {
     const e = this.get(id);
-    const pb = activePlaybook(loadSettings());
+    const pb = activePlaybook(loadSettings(), e);
     let source = e.source;
     if (!source) {
       const match = (await this.library()).find((i) => i.episodeId === id);
@@ -1023,7 +1034,7 @@ export class Pipeline {
     const raw = await this.brief(id).catch(() => '');
     const ep = { title: e.title, businessType: e.businessType, solution: e.solution };
     const ref = scriptReference(raw, ep);
-    return step === 'publish' ? [ref, adReference(raw, ep)].join('\n\n') : ref;
+    return step === 'publish' ? [ref, adReference(raw, ep, this.ownWeb(e).web)].join('\n\n') : ref;
   }
 
   /** «Marcar como entregado» worked (or the panel already has it Terminado): the episode is Terminado. */
@@ -1103,8 +1114,8 @@ export class Pipeline {
   }
 
   /** The playbook's brand images Codex can take as reference (PNG or JPG: the logo and Robly's PNGs, not its SVGs). */
-  private coverBrandFiles(): string[] {
-    return this.playbookImages(['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar']);
+  private coverBrandFiles(id: string): string[] {
+    return this.playbookImages(activePlaybook(loadSettings(), this.get(id)), ['public/images/logo.png', 'public/images/logo.jpg', 'public/robly-avatar', 'public/mascota']);
   }
 
   /** Frames spread over the final video (without its end scene): how its visual style really looks. */
@@ -1123,8 +1134,8 @@ export class Pipeline {
     return rels.filter((r) => r !== null);
   }
 
-  private playbookImages(rels: string[]): string[] {
-    const root = activePlaybook(loadSettings()).rootDir;
+  private playbookImages(pb: Playbook, rels: string[]): string[] {
+    const root = pb.rootDir;
     if (!root) return [];
     return rels
       .map((rel) => path.join(root, rel))
@@ -1147,9 +1158,9 @@ export class Pipeline {
     try {
       if (!opts.redraw) {
         let problem: string | null = null;
-        const { style } = episodeStyle(activePlaybook(loadSettings()), this.get(id));
+        const { style } = episodeStyle(activePlaybook(loadSettings(), this.get(id)), this.get(id));
         const frames = style ? await this.coverFrames(id) : [];
-        await this.brainStep(id, 'publish', (mid ? P.midCoversPrompt : P.coversPrompt)({ brandFiles: this.coverBrandFiles(), style, frames, feedback: opts.feedback, format: opts.format }), {
+        await this.brainStep(id, 'publish', (mid ? P.midCoversPrompt : P.coversPrompt)({ brandFiles: this.coverBrandFiles(id), style, frames, feedback: opts.feedback, format: opts.format }), {
           side: {
             check: () => {
               const json = readJsonFile<unknown>(inEpisode(planFile));
@@ -1268,7 +1279,7 @@ export class Pipeline {
     const inEpisode = (rel: string) => (path.isAbsolute(rel) ? rel : path.join(this.get(id).dir, rel));
     try {
       let problem: string | null = null;
-      await this.brainStep(id, 'publish', P.minimalCoversPrompt({ brandFiles: this.coverBrandFiles(), feedback: opts.feedback, format: opts.format }), {
+      await this.brainStep(id, 'publish', P.minimalCoversPrompt({ brandFiles: this.coverBrandFiles(id), feedback: opts.feedback, format: opts.format }), {
         side: {
           check: () => {
             const json = readJsonFile<unknown>(path.join(this.get(id).dir, MINIMAL_PLAN));
@@ -1493,8 +1504,8 @@ export class Pipeline {
     try {
       say('question', message.trim());
       const settings = loadSettings();
-      const pb = activePlaybook(settings);
       const e = this.get(id);
+      const pb = activePlaybook(settings, e);
       const account = brainAccount(settings.claude, e.brain.account);
       let proposal: ReturnType<typeof splitProposal>['changes'] = [];
       // What the person picked on screen (a scene, a moment of the video): Claude has to know it too.
@@ -1507,8 +1518,10 @@ export class Pipeline {
         runBrain({
           cwd: e.dir,
           tools: ['Read', 'Glob', 'Grep'],
+          ...branded(pb, {
           prompt: about ? `${about}\n\n${message.trim()}` : message.trim(),
           system: askSystemPrompt({ episode: e, step, playbookName: pb.name, playbookDir: pb.rootDir, playbookText: stepContext(pb, step, e).text }),
+          }),
           systemFile: 'system-prompt-ask.md',
           sessionId,
           model: e.brain.model || settings.claude.model,
@@ -1688,8 +1701,8 @@ export class Pipeline {
     return this.queue
       .add(id, step, 'brain', `Claude · ${step}`, async (signal) => {
         const settings = loadSettings();
-        const pb = activePlaybook(settings);
         const e = this.get(id);
+        const pb = activePlaybook(settings, e);
         const caseBlock = await this.briefFor(id, step);
         const ctx = stepContext(pb, step, e);
         const account = brainAccount(settings.claude, e.brain.account);
@@ -1699,6 +1712,7 @@ export class Pipeline {
             cwd: opts.cwd ?? e.dir,
             tools: opts.tools,
             allowedTools: opts.allowedTools,
+            ...branded(pb, {
             prompt: p,
             system: P.systemPrompt({
               episode: e,
@@ -1707,6 +1721,7 @@ export class Pipeline {
               playbookText: ctx.text,
               playbookDir: pb.rootDir,
               caseBlock,
+            }),
             }),
             sessionId,
             model: e.brain.model || settings.claude.model,
@@ -1742,18 +1757,18 @@ export class Pipeline {
   /** The script notes of the episode's visual style: AdFlow's (what its tools need) and the playbook's. */
   private styleScript(id: string): string {
     const web = P.webScriptNote(this.webPage(id));
-    const { style, config } = episodeStyle(activePlaybook(loadSettings()), this.get(id));
+    const { style, config } = episodeStyle(activePlaybook(loadSettings(), this.get(id)), this.get(id));
     return web + P.styleScriptNote(style) + (config?.scriptNote ? `\n\nEstilo visual ${styleLabel(style)} (manda sobre lo que el formato diga del tipo de escenas): ${config.scriptNote}` : '') + (this.get(id).steps.voice.skipped ? '' : P.voicedScenesNote(isTalkingStyle(style)));
   }
 
   /** The characters speak with voice takes, also in clips (Caricatura 2D, Cómic). */
   private talking(id: string): boolean {
-    return isTalkingStyle(episodeStyle(activePlaybook(loadSettings()), this.get(id)).style);
+    return isTalkingStyle(episodeStyle(activePlaybook(loadSettings(), this.get(id)), this.get(id)).style);
   }
 
   /** The script rules of the episode's format, in place of the Episodio ones (undefined for an Episodio). */
   private formatRules(id: string): string | undefined {
-    const f = episodeFormat(activePlaybook(loadSettings()), this.get(id));
+    const f = episodeFormat(activePlaybook(loadSettings(), this.get(id)), this.get(id));
     if (!f) return undefined;
     return f.scriptNote ?? `Este video es formato ${f.label}: sigue las reglas de ese formato en el playbook (tipos de escena, duración y cierre), no las de un episodio.`;
   }
@@ -1817,7 +1832,7 @@ export class Pipeline {
   /** «Personajes con vida» is on and the episode's style can have it. */
   private hasLife(id: string): boolean {
     const e = this.get(id);
-    return lifeOn(e) && canHaveLife(episodeStyle(activePlaybook(loadSettings()), e).style);
+    return lifeOn(e) && canHaveLife(episodeStyle(activePlaybook(loadSettings(), e), e).style);
   }
 
   images(id: string): ImageItem[] {
@@ -1891,8 +1906,8 @@ export class Pipeline {
     }
     this.setStatus(id, 'images', 'working', { error: undefined });
     // Where Robly appears, Codex also gets the official one (if the playbook has its PNG), or the format's own Robly.
-    const pbk = activePlaybook(loadSettings());
-    const robly = this.playbookImages([episodeStyle(pbk, e).config?.roblyReference ?? episodeFormat(pbk, e)?.roblyReference ?? ROBLY_REFERENCE])[0];
+    const pbk = activePlaybook(loadSettings(), e);
+    const robly = this.playbookImages(pbk, [brandFor(pbk) ? MASCOT_REFERENCE : episodeStyle(pbk, e).config?.roblyReference ?? episodeFormat(pbk, e)?.roblyReference ?? ROBLY_REFERENCE])[0];
     // Generate in order: an image may use an earlier one as reference.
     const waitFor = new Map<string, Promise<void>>();
     // «Detener» also stops the images that were waiting for another one, which are not in the queue yet.
@@ -1934,7 +1949,7 @@ export class Pipeline {
             this.activity(id, 'images', 'info', `${img.sceneId}: ${photo ?? 'no hay una foto libre para esa búsqueda'}; se dibuja con su prompt.`);
           }
           this.activity(id, 'images', 'tool', `Codex genera ${img.file}`);
-          const res = await generateWithCodex({ cwd: e.dir, file: img.file, prompt: img.prompt, references: img.references, roblyReference: robly && mentionsRobly(img.prompt, img.description) ? robly : undefined, signal });
+          const res = await generateWithCodex({ cwd: e.dir, file: img.file, prompt: img.prompt, references: img.references, roblyReference: robly && mentionsRobly(brandFor(pbk)?.mascotName, img.prompt, img.description) ? robly : undefined, mascot: brandFor(pbk) ? brandFor(pbk)?.mascotName || 'mascot' : undefined, signal });
           if (res.ok) {
             saveCredit(e.dir, img.file, undefined);
             // The old second drawing no longer matches the new image.
@@ -2311,7 +2326,7 @@ export class Pipeline {
    */
   private async buildRender(id: string, mode: 'build' | 'feedback' | 'rerender', message?: string, mark?: VideoMark): Promise<void> {
     const e = this.get(id);
-    const pb = activePlaybook(loadSettings());
+    const pb = activePlaybook(loadSettings(), e);
     const log = (t: string, kind: ActivityEvent['kind'] = 'tool') => this.activity(id, 'render', kind, t);
     const fail = (error: string) => {
       log(error, 'error');
@@ -2730,12 +2745,12 @@ export class Pipeline {
         ...(stale ? { stale, recordedText: takes[lineId] } : {}),
       });
     };
-    const closing = episodeConfig(activePlaybook(loadSettings()), e).closingLine;
+    const closing = episodeConfig(activePlaybook(loadSettings(), e), e).closingLine;
     for (const s of scenes) {
       const kind = sceneKind(s.tipo);
       if (kind === 'logo') continue;
       // The end scene says the playbook's fixed closing line, in the narrator's voice (take «cierre»).
-      const l = kind === 'final' ? (closing ? { who: 'Narrador', tone: '', text: e.voice?.provider === 'elevenlabs' ? closing : plainText(closing) } : undefined) : sceneNarration(s);
+      const l = kind === 'final' ? (closing ? { who: 'Narrador', tone: '', text: e.voice?.provider === 'elevenlabs' ? closing : plainText(closing) } : sceneNarration(s)) : sceneNarration(s);
       if (l && /narrador/i.test(l.who)) add(kind === 'final' ? 'cierre' : `n${String(++n).padStart(2, '0')}`, s.id, l);
       // A character's take is named after its scene, so the narrator's numbers never shift.
       const c = characterLine(s, talking, script?.bloque_personajes);

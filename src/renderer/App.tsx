@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, BriefcaseBusiness, Gauge, Library, Settings as SettingsIcon, WandSparkles } from 'lucide-react';
 import type { AppInfo } from '@shared/api';
-import type { Settings, StepId } from '@shared/types';
+import type { StepId } from '@shared/types';
 import { api, useQueue, useTeamIdentity } from './lib/api';
 import { cx, Logo } from './components/ui';
 import { TeamCard } from './components/TeamCard';
@@ -37,21 +37,16 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const [settings, setSettings] = useState<Settings>();
   const q = useQueue();
   const monitorEntries = useMonitor();
   const errors = route.view === 'monitor' ? 0 : unseenErrors(monitorEntries);
   const team = useTeamIdentity();
   const running = q ? Object.values(q.lanes).reduce((a, l) => a + l.running, 0) : 0;
-  useEffect(() => {
-    api.getSettings().then(setSettings);
-  }, [route.view]);
   const [appInfo, setAppInfo] = useState<AppInfo>();
   useEffect(() => {
     api.appInfo().then(setAppInfo);
     return api.on('update', (u) => setAppInfo((a) => a && { ...a, ...u }));
   }, []);
-  const pb = settings?.playbooks.find((p) => p.id === settings.activePlaybookId);
 
   const nav = [
     { id: 'create', label: 'Crear', icon: WandSparkles },
@@ -114,7 +109,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <TeamCard team={team} fallbackName={pb?.name} />
+        <TeamCard team={team} />
       </aside>
 
       <main className="min-w-0 flex-1 overflow-hidden">

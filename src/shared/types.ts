@@ -13,6 +13,18 @@ export const STEPS = [
 export type StepId = (typeof STEPS)[number]['id'];
 export const STEP_IDS: StepId[] = STEPS.map((s) => s.id);
 
+/** One section of the master prompt, as Ajustes shows it. */
+export interface PlaybookSection { id: string; title: string; found: boolean; text?: string }
+/** What the playbook holds, organized to be read (Ajustes → Playbook). */
+export interface PlaybookOutline {
+  general: PlaybookSection[];
+  /** What each step gets besides the general rules. */
+  steps: { id: StepId; label: string; hint: string; sections: PlaybookSection[] }[];
+  formats: { id: string; label: string; hint: string; sections: PlaybookSection[] }[];
+  /** `fromPlaybook`: the playbook replaces AdFlow's version. No text: the style only changes the montage. */
+  styles: { id: string; fromPlaybook: boolean; text?: string }[];
+}
+
 /** locked: an earlier step is not approved · ready: can start · working: the brain or a provider is busy ·
  * review: waiting for the person · approved: done · error: last run failed. */
 export type StepStatus = 'locked' | 'ready' | 'working' | 'review' | 'approved' | 'error';
@@ -263,8 +275,8 @@ export interface EpisodeSourceInfo {
 export interface Playbook {
   id: string;
   name: string;
-  /** folder: read from a repo on this computer; team: downloaded from the team admin into AdFlow's storage. */
-  origin?: 'folder' | 'team';
+  /** folder: read from a repo on this computer; team: downloaded from the team admin into AdFlow's storage; own: AdFlow's base with the person's brand. */
+  origin?: 'folder' | 'team' | 'own';
   /** Root of the repository that holds the playbook (e.g. a clone of robles.ai). */
   rootDir: string;
   masterPrompt: string;

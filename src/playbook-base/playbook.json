@@ -1,0 +1,250 @@
+{
+  "name": "Playbook base",
+  "always": [
+    "intro",
+    "3",
+    "5",
+    "6",
+    "9"
+  ],
+  "sections": {
+    "prep": [
+      "0"
+    ],
+    "script": [
+      "0",
+      "1",
+      "paso1",
+      "4"
+    ],
+    "images": [
+      "paso2"
+    ],
+    "videos": [
+      "paso3",
+      "paso4",
+      "paso5"
+    ],
+    "voice": [
+      "paso6"
+    ],
+    "render": [
+      "paso7",
+      "paso8",
+      "paso9",
+      "4",
+      "7",
+      "1-D"
+    ],
+    "publish": [
+      "0",
+      "11"
+    ]
+  },
+  "script": {
+    "durationS": [
+      28,
+      50
+    ],
+    "hookTipoIncludes": "clip",
+    "kindCount": {
+      "2d": [
+        2,
+        4
+      ],
+      "logo": [
+        0,
+        0
+      ]
+    },
+    "lastKind": "final",
+    "mentions": [
+      {
+        "id": "cambios",
+        "label": "Cambios anclados a palabras",
+        "pattern": "\"cambios\":\\s*\\[\\s*\\{",
+        "missing": "Las escenas no listan sus \"cambios\" (§1-A)"
+      },
+      {
+        "id": "golpe",
+        "label": "Un momento de máxima tensión",
+        "pattern": "\"momento\":\\s*\"golpe\"",
+        "missing": "Ninguna escena con momento \"golpe\" (§1-A)"
+      },
+      {
+        "id": "espejo",
+        "label": "Final espejo del gancho",
+        "pattern": "\"momento\":\\s*\"espejo\"",
+        "missing": "Ninguna escena con momento \"espejo\" (§1-A)"
+      }
+    ]
+  },
+  "formats": {
+    "informativo": {
+      "label": "Informativo",
+      "tagline": "Un concepto, explicado fácil.",
+      "description": "Explica un concepto de tu rubro con palabras simples, para alguien que no lo conoce. 30–60 s.",
+      "sections": {
+        "script": [
+          "14",
+          "1-D"
+        ],
+        "render": [
+          "14",
+          "1-D"
+        ]
+      },
+      "script": {
+        "durationS": [
+          28,
+          62
+        ],
+        "kindCount": {
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "analogia",
+            "label": "Una analogía cotidiana",
+            "pattern": "\"momento\":\\s*\"analogia\"",
+            "missing": "Ninguna escena con momento \"analogia\" (§14)"
+          },
+          {
+            "id": "ejemplo",
+            "label": "Un ejemplo de negocio",
+            "pattern": "\"momento\":\\s*\"ejemplo\"",
+            "missing": "Ninguna escena con momento \"ejemplo\" (§14)"
+          },
+          {
+            "id": "cambios",
+            "label": "Cambios anclados a palabras",
+            "pattern": "\"cambios\":\\s*\\[\\s*\\{",
+            "missing": "Las escenas no listan sus \"cambios\" (§14)"
+          }
+        ]
+      },
+      "brief": {
+        "summary": {
+          "label": "Qué se explica",
+          "placeholder": "Qué es la masa madre y por qué cambia el sabor del pan."
+        },
+        "before": {
+          "label": "La duda de la gente",
+          "placeholder": "Todos la nombran, pero pocos saben qué es ni para qué sirve."
+        },
+        "after": {
+          "label": "Qué se lleva quien lo ve",
+          "placeholder": "Que es harina y agua que fermentan solas, y por eso el pan dura más."
+        }
+      },
+      "options": [
+        {
+          "id": "visual",
+          "label": "Cómo se ve",
+          "choices": [
+            {
+              "id": "solo-2d",
+              "label": "Solo 2D",
+              "description": "Animaciones y diagramas 2D con la voz del narrador. Sin imágenes ni clips de IA: más rápido y barato.",
+              "skipSteps": [
+                "images",
+                "videos"
+              ],
+              "scriptNote": "Este video es formato Informativo (§14 del playbook), solo 2D: sigue §14. Todas las escenas son 2D (2d_concepto, 2d_analogia, 2d_diagrama, 2d_ejemplo) más la escena_final; no hay real_clip, real_imagen, imágenes, personajes ni diálogos. Lo dice el narrador (locucion con quien: \"Narrador\" y etiquetas de tono).",
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (todas 2D, más la escena final; sin logo intermedio ni puente al logo), crea las escenas en src/scenes/ con las piezas de ui.tsx y flat.tsx (BrowserLight, Cursor, Tile, Arrow…) y registra las tomas del narrador de public/voz/ en src/voz.tsx con subtítulos, y los efectos y la música en src/audio.tsx. Aplica los 5 pilares de §1-D: texto revelado con máscara, movimientos encadenados, cámara que sigue lo importante, un objeto que se transforma en la escena siguiente y todo sincronizado con la voz."
+            },
+            {
+              "id": "mixto",
+              "label": "2D + real",
+              "description": "Situaciones reales con imágenes y clips de IA, y el concepto explicado en 2D.",
+              "scriptNote": "Este video es formato Informativo (§14 del playbook), con escenas reales y 2D: sigue §14. Usa real_imagen (y como máximo 2 real_clip de 4 s, sin diálogo) para el ejemplo de negocio y la situación cotidiana, y escenas 2D (2d_concepto, 2d_analogia, 2d_diagrama) para explicar el concepto, más la escena_final. Lo dice el narrador; la escena final la dice el mismo narrador.",
+              "renderNote": "El proyecto es una copia de plantilla-proyecto. Arma src/Root.tsx con las escenas de escenas.json (real_imagen, real_clip y 2D) y la escena final estándar al cierre, como en un episodio pero sin logo intermedio ni puente al logo (§14). La voz es la del narrador, incluida la toma cierre sobre la escena final."
+            }
+          ]
+        }
+      ]
+    },
+    "ranking": {
+      "label": "Ranking",
+      "tagline": "Top 3, de la tercera a la primera.",
+      "description": "Una cuenta regresiva de tres cosas (productos, consejos, errores comunes), de la tercera a la primera, con un aviso antes del número uno y una pregunta para los comentarios. 25–45 s. Se ve con el estilo que elijas; en Normal, cajas misterio sobre un escritorio oscuro.",
+      "brief": {
+        "summary": {
+          "label": "De qué es el top",
+          "placeholder": "Tres errores al regar tus plantas."
+        },
+        "before": {
+          "label": "La promesa del gancho",
+          "placeholder": "¿Se te mueren las plantas? Tres errores que casi todos cometen."
+        },
+        "after": {
+          "label": "El número uno y la pregunta del cierre",
+          "placeholder": "El uno: regar todos los días. ¿Cuál cometías tú?"
+        }
+      },
+      "sections": {
+        "script": [
+          "23",
+          "1-D",
+          "1-E"
+        ],
+        "render": [
+          "23",
+          "1-D",
+          "1-E"
+        ]
+      },
+      "skipSteps": [
+        "images",
+        "videos"
+      ],
+      "script": {
+        "durationS": [
+          24,
+          46
+        ],
+        "kindCount": {
+          "2d": [
+            0,
+            99
+          ],
+          "real": [
+            0,
+            0
+          ],
+          "logo": [
+            0,
+            0
+          ]
+        },
+        "lastKind": "final",
+        "mentions": [
+          {
+            "id": "puestos",
+            "label": "Los tres puestos",
+            "pattern": "\"momento\":\\s*\"puesto_3\"[\\s\\S]*\"momento\":\\s*\"puesto_2\"[\\s\\S]*\"momento\":\\s*\"puesto_1\"",
+            "missing": "Faltan las escenas puesto_3, puesto_2 y puesto_1 en ese orden (§23)"
+          },
+          {
+            "id": "retencion",
+            "label": "Aviso antes del número uno",
+            "pattern": "\"momento\":\\s*\"retencion\"",
+            "missing": "Ninguna escena con momento \"retencion\" antes del número uno (§23)"
+          },
+          {
+            "id": "comentarios",
+            "label": "Pregunta para los comentarios",
+            "pattern": "coment",
+            "missing": "El cierre no pregunta nada para los comentarios (§23)"
+          }
+        ]
+      },
+      "scriptNote": "Este video es formato Ranking (§23 del playbook), no un episodio: sigue §23-A. Un Top 3, de la tercera a la primera: gancho con la promesa y las tres cajas misterio cerradas; después puesto_3, puesto_2, una escena corta de retención («guárdate esto, que viene la mejor») y puesto_1; cierra con la pregunta para los comentarios. Cada puesto dice qué es y un dato concreto que lo hace valer. Con el estilo Normal todas las escenas, salvo la escena_final, son 2d_ranking (si hay un estilo visual, sus tipos de escena mandan); sin real_imagen, real_clip, prompts de imagen ni logo intermedio, salvo que el estilo traiga sus propias imágenes. En texto_pantalla, solo lo que se lee (número del puesto, título, etiquetas de 1 a 3 palabras).",
+      "renderNote": "El proyecto es una copia de plantilla-proyecto. Sigue §23-B. Con el estilo Normal arma las escenas con las piezas de src/estilos/mascota.tsx (FondoEscritorio, TituloDoble, Pastilla, CajasMisterio, COLOR_PUESTO); con otro estilo usa sus piezas. En cualquier estilo cada puesto tiene su color (3 azul, 2 verde, 1 ámbar) en su título, su caja y sus etiquetas, y el número del puesto va grande arriba; las tres cajas (o los tres objetos tapados) aparecen en el gancho y se destapan en su puesto. Subtítulos de voz.tsx abajo. Cortes secos; sin logo intermedio ni puente al logo y la escena final estándar al cierre."
+    }
+  }
+}

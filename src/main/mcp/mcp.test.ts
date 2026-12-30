@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { STEP_IDS, type EpisodeState } from '@shared/types';
 
 const team = vi.hoisted(() => ({ createTeamEpisode: vi.fn(), suggestTeamEpisode: vi.fn(), teamBusinessTypes: vi.fn(async () => [{ id: 7, name: 'Ferreterías' }]) }));
-vi.mock('../sources/teamAdmin', () => team);
+vi.mock('../sources', () => ({ businessTypes: team.teamBusinessTypes, createEpisode: team.createTeamEpisode, suggestEpisode: team.suggestTeamEpisode }));
 vi.mock('../secrets', () => ({ getSecrets: () => ({}) }));
 vi.mock('../providers/voices', () => ({ listVoices: async () => [] }));
 vi.mock('../store', () => ({ activePlaybook: () => ({}), getDataDir: () => '', loadSettings: () => ({ defaults: { voice: 'edge-tts' } }) }));

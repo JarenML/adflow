@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Bot, CheckCircle2, ChevronRight, FileText, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
+import { BookOpen, Bot, CheckCircle2, CircleAlert, CircleDashed, Download, FolderOpen, Gauge, Info, Plug, Plus, RefreshCw, Stethoscope, Trash2, X } from 'lucide-react';
 import { MAX_RENDERS } from '@shared/types';
-import type { Capability, DiagnosticItem, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
+import type { Capability, DiagnosticItem, PlaybookOutline, PlaybookSyncStatus, ProviderInfo, Settings } from '@shared/types';
 import { api } from '../lib/api';
-import { Button, Card, cx, Field, inputCls, Modal, SectionTitle, Select, Tag } from '../components/ui';
+import { Button, Card, cx, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
 import { ProviderConnections } from '../components/ProviderConnections';
 import { providerLabel } from '../steps/PrepStep';
+import { PlaybookMap } from '../components/PlaybookMap';
+import { BrandCard, CreatePlaybook } from '../components/OwnPlaybook';
+import type { BrandView } from '@shared/brand';
 import { McpCard } from '../components/McpCard';
 import { AboutTab } from './AboutTab';
-import { looksLikeMarkdown, Markdown } from '../components/Markdown';
 
 type Tab = 'playbook' | 'providers' | 'mcp' | 'queue' | 'diagnostics' | 'about';
 const TABS: Tab[] = ['playbook', 'providers', 'mcp', 'queue', 'diagnostics', 'about'];
@@ -43,8 +45,7 @@ export function SettingsView() {
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [secrets, setSecrets] = useState<Record<string, boolean>>({});
   const [diag, setDiag] = useState<DiagnosticItem[]>();
-  const [sections, setSections] = useState<{ id: string; title: string; found: boolean; text?: string }[]>([]);
-  const [openSection, setOpenSection] = useState<string | null>(null);
+  const [outline, setOutline] = useState<PlaybookOutline>();
   const [saved, setSaved] = useState(false);
   const [cfgOrigin, setCfgOrigin] = useState<{ origin: string; error?: string }>();
   const [teamUrl, setTeamUrl] = useState('');
@@ -52,12 +53,14 @@ export function SettingsView() {
   const [teamState, setTeamState] = useState<{ busy?: boolean; ok?: string; error?: string }>({});
   const [pbStatus, setPbStatus] = useState<PlaybookSyncStatus>();
   const [storage, setStorage] = useState('');
+  const [brand, setBrand] = useState<BrandView>();
 
   /** Everything the Playbook tab shows that depends on the active playbook. */
   const refreshPlaybook = () => {
-    api.playbookSections().then(setSections).catch(() => setSections([]));
+    api.playbookOutline().then(setOutline).catch(() => setOutline(undefined));
     api.playbookConfigOrigin().then(setCfgOrigin);
     api.playbookStatus().then(setPbStatus);
+    api.brand().then(setBrand);
     api.storagePath().then(setStorage);
   };
   const syncPlaybook = async () => {
@@ -89,6 +92,14 @@ export function SettingsView() {
   }, [tab, diag]);
 
   if (!s) return null;
+  const hasTeam = Boolean(s.team?.userName || pbStatus?.version);
+  /** One's own playbook was created, changed or put in use: everything else follows, the sidebar too. */
+  const brandChanged = (v: BrandView) => {
+    setBrand(v);
+    void api.getSettings().then(setS);
+    refreshPlaybook();
+    window.dispatchEvent(new Event('focus'));
+  };
   const save = async (next: Settings) => {
     setS(next);
     await api.saveSettings(next);
@@ -144,9 +155,46 @@ export function SettingsView() {
       <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="space-y-5 px-4 pb-8 pt-6 @min-[64rem]:px-8">
         {tab === 'playbook' && (
-          <div className="grid gap-5 @min-[84rem]:grid-cols-2">
-            <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
-              <SectionTitle title="Conexión con «Producción de redes»" hint="Sincroniza los episodios y el playbook con el panel de administración, y reporta el avance de cada episodio." />
+          <div className="flex flex-col gap-5">
+            {brand?.brand && <div className={cx(!brand.active && 'order-1')}><BrandCard view={brand} onChange={brandChanged} hasTeam={hasTeam} /></div>}
+            {brand && !brand.brand && !hasTeam && <CreatePlaybook onDone={brandChanged} connect={() => document.getElementById('conectar-panel')?.scrollIntoView({ behavior: 'smooth' })} />}
+            {hasTeam && !brand?.active && <Card className="min-w-0 p-5">
+              <SectionTitle
+                title="Playbook del equipo"
+                hint="Las reglas, la configuración, las plantillas y la marca de tu equipo. Se mantiene en el panel de administración y se sincroniza automáticamente."
+                right={
+                  <>
+                  {cfgOrigin && cfgOrigin.origin !== 'playbook' && (
+                    <Tag tone={cfgOrigin.origin === 'preset' ? 'warn' : 'bad'}>{cfgOrigin.origin === 'preset' ? 'Configuración predeterminada' : 'Sin configuración'}</Tag>
+                  )}
+                  <Button size="sm" icon={<RefreshCw className="size-4" />} loading={pbStatus?.syncing} onClick={() => void syncPlaybook()}>
+                    Actualizar ahora
+                  </Button>
+                  </>
+                }
+              />
+              <div className="grid grid-cols-3 gap-3">
+                {(
+                  [
+                    ['Versión', pbStatus?.version ?? '—'],
+                    ['Archivos', String(pbStatus?.files ?? 0)],
+                    ['Actualizado', pbStatus?.syncedAt ? new Date(pbStatus.syncedAt).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' }) : 'Nunca'],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="rounded-xl border border-line bg-panel-2/40 px-4 py-3">
+                    <p className="text-[11px] uppercase tracking-wide text-faint">{label}</p>
+                    <p className={cx('mt-1 text-[14px] font-semibold', label === 'Versión' && 'font-mono text-[13px]')}>{value}</p>
+                  </div>
+                ))}
+              </div>
+              {cfgOrigin?.error && <p className="mt-3 text-[12px] text-bad">{cfgOrigin.error}</p>}
+              {pbStatus?.error && <p className="mt-3 text-[12px] text-bad">No se pudo sincronizar: {pbStatus.error}{pbStatus.version ? ' Se está usando la última copia descargada.' : ''}</p>}
+              {!pbStatus?.error && pbStatus?.changed ? <p className="mt-3 text-[12px] text-ok">Última sincronización: {pbStatus.changed} archivo(s) actualizados.</p> : null}
+            </Card>}
+            {outline && (hasTeam || brand?.active) && <PlaybookMap outline={outline} />}
+            {brand && !brand.brand && hasTeam && <div className="order-1"><CreatePlaybook hasTeam onDone={brandChanged} /></div>}
+            <div id="conectar-panel"><Card className="min-w-0 p-5">
+              <SectionTitle title="Conexión con «Producción de redes»" hint="Solo si tu equipo tiene un panel. Sincroniza los episodios y el playbook con el panel de administración, y reporta el avance de cada episodio." />
               <div className="rounded-xl border border-line bg-panel-2/30 p-4">
                 <p className="text-[12px] text-faint">Genera tu token en el panel de administración, en Producción de redes → Conectar AdFlow. Se almacena cifrado en esta computadora.</p>
                 <div className="mt-3 grid items-end gap-3 @min-[42rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
@@ -180,34 +228,7 @@ export function SettingsView() {
                 {teamState.error && <p className="mt-2 text-[12px] text-bad">{teamState.error}</p>}
                 {!teamState.ok && !teamState.error && s.team?.userName && <p className="mt-2 text-[12px] text-faint">Última conexión como {s.team.userName}.</p>}
               </div>
-            </Card>
-            <Card className="p-5">
-              <SectionTitle
-                title="Playbook del equipo"
-                hint="Prompts maestros, configuración, plantillas y el Robly oficial. Se mantiene en el panel de administración y se sincroniza automáticamente."
-                right={
-                  <Button size="sm" icon={<RefreshCw className="size-4" />} loading={pbStatus?.syncing} onClick={() => void syncPlaybook()}>
-                    Actualizar ahora
-                  </Button>
-                }
-              />
-              <div className="grid grid-cols-3 gap-3">
-                {(
-                  [
-                    ['Versión', pbStatus?.version ?? '—'],
-                    ['Archivos', String(pbStatus?.files ?? 0)],
-                    ['Actualizado', pbStatus?.syncedAt ? new Date(pbStatus.syncedAt).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' }) : 'Nunca'],
-                  ] as const
-                ).map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-line bg-panel-2/40 px-4 py-3">
-                    <p className="text-[11px] uppercase tracking-wide text-faint">{label}</p>
-                    <p className={cx('mt-1 text-[14px] font-semibold', label === 'Versión' && 'font-mono text-[13px]')}>{value}</p>
-                  </div>
-                ))}
-              </div>
-              {pbStatus?.error && <p className="mt-3 text-[12px] text-bad">No se pudo sincronizar: {pbStatus.error}{pbStatus.version ? ' Se está usando la última copia descargada.' : ''}</p>}
-              {!pbStatus?.error && pbStatus?.changed ? <p className="mt-3 text-[12px] text-ok">Última sincronización: {pbStatus.changed} archivo(s) actualizados.</p> : null}
-            </Card>
+            </Card></div>
             <Card className="p-5">
               <SectionTitle title="Almacenamiento de episodios" hint="Cada episodio se guarda en una carpeta con su guion, imágenes, clips y audio. Puedes ubicarla en otro disco si necesitas más espacio." />
               <div className="flex flex-wrap items-center gap-2">
@@ -230,46 +251,7 @@ export function SettingsView() {
                   </Button>
                 )}
               </div>
-              <p className="mt-2 text-[11.5px] text-faint">El cambio solo afecta a los episodios nuevos. El guion aprobado también se guarda en el panel de administración.</p>
-            </Card>
-            <Card className="min-w-0 p-5 @min-[84rem]:col-span-2">
-              <SectionTitle
-                title="Secciones del prompt maestro"
-                hint="Cada paso recibe solo las secciones que necesita, además de las reglas generales."
-                right={
-                  cfgOrigin && (
-                    <Tag tone={cfgOrigin.origin === 'playbook' ? 'ok' : cfgOrigin.origin === 'preset' ? 'warn' : 'bad'}>
-                      {cfgOrigin.origin === 'playbook' ? 'Playbook del equipo' : cfgOrigin.origin === 'preset' ? 'Configuración predeterminada' : 'Sin configuración'}
-                    </Tag>
-                  )
-                }
-              />
-              {cfgOrigin?.error && <p className="mb-3 text-[11.5px] text-bad">{cfgOrigin.error}</p>}
-              <p className="mb-3 text-[12px] text-faint">
-                {sections.filter((x) => x.found).length} de {sections.length} secciones encontradas. Haz clic en una para leer su contenido.
-              </p>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-2">
-                {sections.map((sec) => (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    disabled={!sec.found}
-                    onClick={() => setOpenSection(sec.id)}
-                    className={cx(
-                      'no-drag group flex min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors',
-                      sec.found ? 'border-line bg-panel-2/30 hover:border-brand/40 hover:bg-panel-2/70' : 'cursor-not-allowed border-bad/30 bg-bad/5',
-                    )}
-                  >
-                    {sec.found ? <CheckCircle2 className="size-4 shrink-0 text-ok" /> : <CircleAlert className="size-4 shrink-0 text-bad" />}
-                    <span className="shrink-0 whitespace-nowrap rounded-md bg-panel px-1.5 py-0.5 text-[11px] font-medium text-mute">{sectionId(sec.id)}</span>
-                    <span className={cx('min-w-0 flex-1 truncate text-[12.5px]', sec.found ? 'text-ink' : 'text-bad')} title={sectionTitle(sec.title)}>
-                      {sec.found ? sectionTitle(sec.title) || 'Sin título' : 'No encontrada en el prompt maestro'}
-                    </span>
-                    {sec.found && <ChevronRight className="size-4 shrink-0 text-faint transition-colors group-hover:text-ink" />}
-                  </button>
-                ))}
-              </div>
-              {openSection && <SectionsModal sections={sections.filter((x) => x.found)} current={openSection} onPick={setOpenSection} onClose={() => setOpenSection(null)} />}
+              <p className="mt-2 text-[11.5px] text-faint">El cambio solo afecta a los episodios nuevos. {!brand?.active && ' El guion aprobado también se guarda en el panel de administración.'}</p>
             </Card>
           </div>
         )}
@@ -459,54 +441,6 @@ function DiagnosticRow({ d, onInstalled }: { d: DiagnosticItem; onInstalled: () 
 }
 
 /** Adding, renaming and removing Claude accounts: rarely touched, so it lives behind "Gestionar". */
-/** «paso1» → «Paso 1», «intro» → «Intro», «1-B» stays: the § of the master prompt reads as a stray symbol. */
-function sectionId(id: string): string {
-  const paso = /^paso(\d+)$/i.exec(id);
-  if (paso) return `Paso ${paso[1]}`;
-  return id.charAt(0).toUpperCase() + id.slice(1);
-}
-
-/** Titles written (mostly) in capitals read better in sentence case. */
-function sectionTitle(t: string): string {
-  const letters = t.replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü]/g, '');
-  const upper = letters.replace(/[^A-ZÁÉÍÓÚÑÜ]/g, '').length;
-  if (!letters || upper / letters.length < 0.7) return t;
-  const lower = t.toLocaleLowerCase('es');
-  return lower.charAt(0).toLocaleUpperCase('es') + lower.slice(1);
-}
-
-/** Reads one section of the master prompt, with the others listed on the side to jump between them. */
-function SectionsModal({ sections, current, onPick, onClose }: { sections: { id: string; title: string; text?: string }[]; current: string; onPick: (id: string) => void; onClose: () => void }) {
-  const sec = sections.find((x) => x.id === current) ?? sections[0];
-  return (
-    <Modal title={`${sectionId(sec.id)} · ${sectionTitle(sec.title)}`} subtitle="Contenido de la sección tal como lo recibe Claude" icon={<FileText className="size-4" />} onClose={onClose}>
-      <div className="grid gap-4 @container md:grid-cols-[14rem_minmax(0,1fr)]">
-        <nav className="max-h-[60vh] space-y-0.5 overflow-y-auto pr-1">
-          {sections.map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              onClick={() => onPick(x.id)}
-              className={cx('no-drag flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px]', x.id === sec.id ? 'bg-brand/15 text-ink' : 'text-mute hover:bg-panel-2 hover:text-ink')}
-            >
-              <span className="w-12 shrink-0 text-[11px] text-faint">{sectionId(x.id)}</span>
-              <span className="truncate">{sectionTitle(x.title)}</span>
-            </button>
-          ))}
-        </nav>
-        {/* Markdown is formatted; plain text stays as written. */}
-        <div className="selectable max-h-[60vh] min-w-0 overflow-y-auto rounded-xl border border-line bg-[#0a0c11] p-4">
-          {sec.text && looksLikeMarkdown(sec.text) ? (
-            <Markdown text={sec.text} />
-          ) : (
-            <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-relaxed text-mute">{sec.text || 'Esta sección está vacía.'}</pre>
-          )}
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
 function AccountsModal({ s, save, onClose }: { s: Settings; save: (next: Settings) => Promise<void>; onClose: () => void }) {
   const setAccounts = (accounts: Settings['claude']['accounts']) => save({ ...s, claude: { ...s.claude, accounts } });
   useEffect(() => {

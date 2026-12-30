@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
-import { Check, Info } from 'lucide-react';
+import { Check, Clapperboard, Code2, Image, Info } from 'lucide-react';
+import type { StyleUse } from '@shared/visualStyles';
 import { Button, Modal, cx } from './ui';
 
 export interface PreviewItem {
@@ -11,8 +12,24 @@ export interface PreviewItem {
   detail?: string;
   /** A looping sample; without one the card shows a colour poster with the name. */
   video?: string;
+  /** What choosing it uses: tags on the card, explained in the enlarged preview. */
+  uses?: StyleUse[];
   /** Heading over the first item of each group (items come sorted by group); none if they are all in one. */
   group?: { label: string; hint: string };
+}
+
+const USE_LOOK = {
+  images: { Icon: Image, cls: 'bg-brand/15 text-brand-2' },
+  clips: { Icon: Clapperboard, cls: 'bg-warn/15 text-warn' },
+  claude: { Icon: Code2, cls: 'bg-ok/15 text-ok' },
+};
+function UseTag({ use }: { use: StyleUse }) {
+  const { Icon, cls } = USE_LOOK[use.id];
+  return (
+    <span className={cx('inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10.5px] font-medium leading-none', cls)}>
+      <Icon className="size-3" aria-hidden="true" />{use.label}
+    </span>
+  );
 }
 
 /**
@@ -64,6 +81,7 @@ export function PreviewPicker({ items, value, onChange, label, min = 150 }: { it
                 <span className={cx('block px-3 py-2.5', on ? 'bg-brand/[0.08]' : 'bg-panel-2/40')}>
                   <span className="block truncate text-[13px] font-semibold text-ink">{it.label}</span>
                   {it.text && <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-mute">{it.text}</span>}
+                  {it.uses && <span className="mt-1.5 flex flex-wrap gap-1">{it.uses.map((u) => <UseTag key={u.id} use={u} />)}</span>}
                 </span>
               </button>
               <button
@@ -92,7 +110,17 @@ export function PreviewPicker({ items, value, onChange, label, min = 150 }: { it
             </Button>
           }
         >
-          {shown.video && <video src={shown.video} autoPlay loop muted playsInline controls className="mx-auto h-[min(56vh,560px)] rounded-xl bg-black" />}
+          {shown.video && <video src={shown.video} autoPlay loop muted playsInline controls className="mx-auto h-[min(46vh,560px)] rounded-xl bg-black" />}
+          {shown.uses && (
+            <div className="mt-4">
+              <h4 className="text-[12.5px] font-semibold text-ink">Qué usa en este video</h4>
+              <ul className="mt-2 space-y-2">
+                {shown.uses.map((u) => (
+                  <li key={u.id} className="flex items-start gap-2 text-[12.5px] leading-relaxed text-mute"><UseTag use={u} /><span>{u.detail}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
           {shown.detail && <p className="mt-4 text-[13px] leading-relaxed text-mute">{shown.detail}</p>}
         </Modal>
       )}
