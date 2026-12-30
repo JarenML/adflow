@@ -28,12 +28,15 @@ import recortes from '../assets/styles/recortes.mp4';
 import manguera from '../assets/styles/manguera.mp4';
 import lowpoly from '../assets/styles/lowpoly.mp4';
 import voxel from '../assets/styles/voxel.mp4';
+import linograbado from '../assets/styles/linograbado.mp4';
+import risografia from '../assets/styles/risografia.mp4';
+import escenario from '../assets/styles/escenario.mp4';
 import maniqui from '../assets/styles/maniqui.mp4';
 import mural from '../assets/styles/mural.mp4';
 import { PreviewPicker } from './PreviewPicker';
 
 /** A 6 s looping sample of each style, each made to show what that style does best. */
-export const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly, voxel, maniqui, mural };
+export const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly, voxel, linograbado, risografia, escenario, maniqui, mural };
 
 /** Every style in the picker's order, with its group. */
 const STYLES = STYLE_GROUPS.flatMap((group) => group.styles.map((id) => ({ ...VISUAL_STYLES.find((s) => s.id === id)!, group })));

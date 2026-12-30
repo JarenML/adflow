@@ -10,7 +10,7 @@
  *   <Nota n texto x y a desde />            la nota numerada: círculo con el número sobre la pieza (a = [x, y]),
  *                                            línea guía hasta el texto a mano, que empieza en (x, y)
  *   <Flujo puntos desde dur? />             la flecha de recorrido por varios puntos, con una luz que corre
- *   <Rotulo titulo sub? hoja? desde />      el cuadro de datos del plano (abajo a la derecha)
+ *   <Rotulo titulo sub? hoja? desde />      el cuadro de datos del plano (abajo a la derecha); sub = el nombre de la marca
  *   <Lapiz x y desde />                     el eje de centro (cruz punteada) donde nace el dibujo
  *   AZUL · LINEA · TENUE_P                  los colores; trazos blancos, nada de relleno salvo el azul
  */
@@ -124,7 +124,7 @@ export const Flujo: React.FC<{ puntos: [number, number][]; desde: number; dur?: 
   );
 };
 
-export const Rotulo: React.FC<{ titulo: string; sub?: string; hoja?: string; desde: number; w?: number; h?: number }> = ({ titulo, sub = 'ROBLES.AI', hoja = '1/1', desde, w = 720, h = 1280 }) => {
+export const Rotulo: React.FC<{ titulo: string; sub?: string; hoja?: string; desde: number; w?: number; h?: number }> = ({ titulo, sub = '', hoja = '1/1', desde, w = 720, h = 1280 }) => {
   const f = useCurrentFrame();
   if (f < desde) return null;
   const o = avance(f, desde, 10);

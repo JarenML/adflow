@@ -13,7 +13,7 @@
  *              mira: 1 a la derecha, -1 a la izquierda (hacia dónde cava, martilla o camina)
  *       guion: [{ desde, pose?, cara?, marca?, accion? }, …]  los cambios en las palabras de la voz; entre poses el cuerpo
  *              pasa en 6 cuadros (sin saltos). `apunta` es el punto exacto al que señala la pose senala.
- *       figura: humana (por defecto: persona de caricatura con extremidades gruesas color piel, polera sin mangas
+ *       figura: humana (por defecto: persona de caricatura con extremidades gruesas color piel, camiseta sin mangas
  *              del color del personaje y zapatos; piel y pantalon cambian sus colores) | palito (el monito clásico,
  *              cabeza grande y palitos finos)
  *       Parpadea solo de vez en cuando; `parpadea` cierra los ojos ahora.
@@ -31,7 +31,7 @@
  *   <Hoyo x ancho suelo profundidad />          el hoyo en corte que crece (en el svg, con Escenario tipo noche)
  *   <Regla x suelo de? a paso? porUnidad unidad? />  la regla de profundidad al costado (en el svg)
  *   <g transform={`translate(0 ${-camara})`}>   la cámara que baja con el personaje: el mundo sube
- *   <Contador etiqueta de a desde hasta x y sufijo? color? />  el rótulo con el número que sube («MISMO LUGAR 36 ft»);
+ *   <Contador etiqueta de a desde hasta x y sufijo? color? />  el rótulo con el número que sube («MISMO LUGAR 36 m»);
  *                                                con `valor` en vez de de/a, el número lo pones tú
  *   <Particulas x y desde cada? color? />       tierra, chispas o papeles que saltan en cada repetición
  *   <Revelacion x y desde color? alto? />       el chorro con destello: el pago de la historia (agua, éxito)
@@ -254,7 +254,7 @@ export const Monito: React.FC<{ x: number; y: number; color: string; cara?: Cara
 
   if (figura === 'humana') {
     // Figura humana (como una persona de caricatura): extremidades gruesas color piel con contorno fino, manos redondas,
-    // zapatos, polera sin mangas del color del personaje y la cara mirando un poco hacia donde va (tres cuartos).
+    // zapatos, camiseta sin mangas del color del personaje y la cara mirando un poco hacia donde va (tres cuartos).
     const perna = pantalon ?? piel;
     const miembro = (h: P, [m1, m2]: [P, P], relleno: string, grosor = 13) => {
       const d = `M${h[0]} ${h[1]} L${m1[0]} ${m1[1]} L${m2[0]} ${m2[1]}`;
@@ -369,7 +369,7 @@ export const Regla: React.FC<{ x: number; suelo: number; de?: number; a: number;
   </g>
 );
 
-/** El rótulo con su número que sube (va fuera del svg): «MISMO LUGAR» y debajo «36 ft». */
+/** El rótulo con su número que sube (va fuera del svg): «MISMO LUGAR» y debajo «36 m». */
 export const Contador: React.FC<{ etiqueta: string; de?: number; a?: number; desde?: number; hasta?: number; valor?: number; x: number; y: number; sufijo?: string; color?: string; ancho?: number }> = ({ etiqueta, de = 0, a = 0, desde = 0, hasta = 1, valor, x, y, sufijo = '', color = '#ff6b6b', ancho = 320 }) => {
   const f = useCurrentFrame();
   const v = Math.round(valor ?? interpolate(f, [desde, hasta], [de, a], clamp));

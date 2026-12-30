@@ -274,6 +274,27 @@ ${MAX_DIALOGUE_WORDS} palabras (p. ej. «¡Rocky ya tiene cita!»), y una escena
 exactamente ${MAX_CLIP_S} s, el clip completo, para que la frase no se corte en el video. Si un momento
 necesita más, pártelo en dos escenas o deja que el narrador diga el resto.`;
 
+/**
+ * Why keep watching: the hook wins the first seconds and attention drops right after. From two reels the owner
+ * chose (Dec 2026): the answer is held back, partial answers open the next question, and the video ends on it.
+ */
+const RETENTION_RULES = `Reenganches: el gancho gana los primeros segundos y después la atención cae, así que cada 5–8 s el video da
+una razón nueva para seguir. Se suman a la estructura del formato, sin cambiar sus momentos ni su orden:
+- Una pregunta abierta de principio a fin: el gancho la deja en el aire y no la responde. Lo que viene
+  después da respuestas parciales, y cada una abre la pregunta siguiente («ya contesta sola… ¿y si preguntan
+  el precio?»). La respuesta completa llega recién al final.
+- Entre el gancho y la respuesta hay al menos 2 reenganches (1 si el video dura menos de 25 s), cada uno de un
+  tipo distinto. Elige los que nazcan del caso: un problema nuevo a mitad de camino; algo que contradice lo
+  que todos creen; el consejo de siempre, que falla; una comparación en la que todavía no se sabe quién gana;
+  una prueba en vivo en vez de una explicación; opciones que se descartan hasta que queda una; una cuenta o
+  una meta que avanza; dos finales posibles; un detalle que estaba a la vista y nadie notó; un adelanto de lo
+  que viene; un resultado mejor o peor de lo esperado.
+- El reenganche está en lo que pasa y en lo que se dice, no en pedir atención: nada de «quédate hasta el
+  final», «espera» o «no vas a creer», salvo que el formato pida esa frase. Lo que se promete se cumple, y
+  nunca se exagera ni se inventa un dato para retener.
+- Cuando llega la respuesta, el video termina: sin resumen ni idea nueva, directo a la invitación y al cierre
+  que pide el formato.`;
+
 /** `formatRules`: the rules of the episode's format (Presentador…), in place of the Episodio ones. */
 export function scriptPrompt(title: string, formatRules?: string): string {
   return `Paso 1 del playbook: guion y escenas del episodio «${title}».
@@ -288,8 +309,11 @@ ${formatRules ?? EPISODE_SCRIPT_RULES}
 
 ${SCRIPT_GRAMMAR_RULES}
 
+${RETENTION_RULES}
+
 ${ANTI_CLICHE_RULES}
-Al final de guion.md deja una línea: «Idea descartada: … Elegida: … porque …».
+Al final de guion.md deja una línea: «Idea descartada: … Elegida: … porque …», y otra:
+«Reenganches: segundo y tipo de cada uno. Respuesta completa: segundo …».
 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
