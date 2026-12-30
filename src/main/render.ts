@@ -8,6 +8,9 @@ import { runCli, startCli } from './proc';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { getDataDir, resolveIn } from './store';
+import { STYLES_DIR } from './playbook';
+import { brandProject } from './ownPlaybook';
+import { STYLE_PACKAGE_VERSIONS } from '@shared/visualStyles';
 
 /** Which kind of video the project is for: its format id and the template folder it starts from. */
 export interface ProjectFormat {
@@ -259,16 +262,35 @@ export async function prepareProject(
     for (const f of fs.readdirSync(sourceSfx)) if (f.endsWith('.wav') && f !== 'hit.wav') fs.copyFileSync(path.join(sourceSfx, f), path.join(sfx, f));
   }
 
-  // The visual styles' pieces (src/estilos/), always the playbook's version, and the packages they use.
+  // The visual styles' pieces (src/estilos/): AdFlow's, with the playbook's over them, and the packages they use.
   const template = path.join(social, fmt.template ?? DEFAULT_TEMPLATE);
+  if (!fmt.template) copyDir(path.join(STYLES_DIR, 'piezas'), path.join(dest, 'src', 'estilos'));
   if (fs.existsSync(path.join(template, 'src', 'estilos'))) copyDir(path.join(template, 'src', 'estilos'), path.join(dest, 'src', 'estilos'));
   const deps = (f: string) => ({ ...JSON.parse(fs.readFileSync(f, 'utf8')).dependencies });
-  if (fmt.needs?.some((n) => !(n in deps(path.join(dest, 'package.json'))))) {
-    if (!fmt.needs.every((n) => n in deps(path.join(template, 'package.json')))) throw new Error('La plantilla del playbook no trae los paquetes de este estilo. Actualiza el playbook en Ajustes.');
+  const lacks = () => (fmt.needs ?? []).filter((n) => !(n in deps(path.join(dest, 'package.json'))));
+  if (lacks().some((n) => n in deps(path.join(template, 'package.json')))) {
     log('Agrega al proyecto los paquetes del estilo visual');
     const pkg = { ...JSON.parse(fs.readFileSync(path.join(template, 'package.json'), 'utf8')), name: JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8')).name };
     fs.writeFileSync(path.join(dest, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
     if (fs.existsSync(path.join(template, 'package-lock.json'))) fs.copyFileSync(path.join(template, 'package-lock.json'), path.join(dest, 'package-lock.json'));
+  }
+  // What the template does not bring either: only the project's package files change; linkRuntime installs them.
+  const extra = lacks();
+  if (extra.length) {
+    log(`Agrega al proyecto los paquetes del estilo visual: ${extra.join(', ')}`);
+    const remotion = deps(path.join(dest, 'package.json')).remotion;
+    const r = await runCli('npm', ['install', '--package-lock-only', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund', ...extra.map((n) => `${n}@${STYLE_PACKAGE_VERSIONS[n] ?? remotion}`)], { cwd: dest, timeoutMs: 3 * 60_000, signal });
+    if (r.code !== 0) throw new Error(`No se pudieron agregar los paquetes del estilo visual: ${(r.stderr || r.stdout).trim().slice(-400)}`);
+  }
+  // A piece of another style whose package this project does not have would only break its type check.
+  const pieces = path.join(dest, 'src', 'estilos');
+  const have = deps(path.join(dest, 'package.json'));
+  const absent = Object.keys(STYLE_PACKAGE_VERSIONS).filter((n) => !(n in have));
+  if (absent.length && fs.existsSync(pieces)) {
+    for (const f of fs.readdirSync(pieces).filter((x) => x.endsWith('.tsx'))) {
+      const code = fs.readFileSync(path.join(pieces, f), 'utf8');
+      if (absent.some((n) => code.includes(`from '${n}'`))) fs.rmSync(path.join(pieces, f));
+    }
   }
   if (fmt.life) {
     fs.mkdirSync(path.join(dest, 'src', 'vida'), { recursive: true });
@@ -277,6 +299,7 @@ export async function prepareProject(
   }
   if (fmt.webgl) fs.writeFileSync(path.join(dest, 'remotion.config.ts'), "import { Config } from '@remotion/cli/config';\n\nConfig.setChromiumOpenGlRenderer('angle');\n");
 
+  brandProject(pb, dest);
   syncMaterial(episodeDir, dest);
   if (stamp?.trim() && !setStamp(dest, stamp.trim())) log('No se encontró el sello en common.tsx: el video conserva el que tenía.');
   await transcribeFor(pb, episodeDir, dest, fmt.transcribe ?? [], log, signal);

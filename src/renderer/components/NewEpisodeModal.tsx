@@ -40,8 +40,10 @@ const TEXT_MAX = 1500;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated }: {
+export function NewEpisodeModal({ kind = 'episode', own, episodes, onClose, onCreated }: {
   kind?: 'episode' | 'video';
+  /** With one's own playbook: kept on this computer, with no panel. */
+  own?: boolean;
   /** Every episode of the source, to number the new one and show what its type already has. */
   episodes: LibraryItem[];
   onClose: () => void;
@@ -89,7 +91,8 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
   /** The choice of each option of the format (the first one until the person picks another). */
   const picked = Object.fromEntries((current?.options ?? []).map((o) => [o.id, choices[o.id] && o.choices.some((c) => c.id === choices[o.id]) ? choices[o.id] : o.choices[0].id]));
   /** The visual styles this kind of video can use; a style it cannot use falls back to Normal. */
-  const offerStyles = stylesFor(formatShape(current, picked));
+  const shape = formatShape(current, picked);
+  const offerStyles = stylesFor(shape);
   const effStyle = offerStyles.includes(style) ? style : 'normal';
   const pickFormat = (id: string) => {
     setFormat(id);
@@ -102,7 +105,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
   });
   const fSummary = field('summary', 'De qué trata', 'La situación y cómo la solución la cambia, en una o dos frases.');
   const fBefore = field('before', 'Antes (el problema)', 'Qué pasa hoy, cuándo y qué le cuesta al negocio.');
-  const fAfter = field('after', 'Después (la solución)', 'Qué cambia con la solución de Robles.AI.');
+  const fAfter = field('after', 'Después (la solución)', own ? 'Qué cambia y cómo queda el negocio.' : 'Qué cambia con la solución de Robles.AI.');
 
   /** The CRM's types and the free names episodes already use, A→Z (as in the panel). */
   const options = useMemo(() => {
@@ -184,7 +187,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
   return (
     <Modal
       title={video ? 'Nuevo video' : 'Nuevo episodio'}
-      subtitle={video ? 'Presentador, reto, informativo… Se registra como pendiente en Producción de redes, en la serie de su tipo.' : 'El caso de un tipo de negocio. Se registra como pendiente en Producción de redes, igual que desde el panel.'}
+      subtitle={own ? (video ? 'Explica un tema o haz un ranking. Se guarda en esta computadora.' : 'El caso de un tipo de negocio: su problema y cómo se resuelve. Se guarda en esta computadora.') : video ? 'Presentador, reto, informativo… Se registra como pendiente en Producción de redes, en la serie de su tipo.' : 'El caso de un tipo de negocio. Se registra como pendiente en Producción de redes, igual que desde el panel.'}
       icon={video ? <Film className="size-4" /> : <Clapperboard className="size-4" />}
       onClose={close}
       maxWidth={1360}
@@ -204,7 +207,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
         {/* 1 · Kind of video (videos only): its own block, each kind shown by a sample */}
         {video && !videoFormats.length && (
           <p className="rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn lg:col-span-2">
-            El playbook todavía no tiene tipos de video. Llegan cuando se despliegue robles.ai con ellos; después, Ajustes → «Actualizar ahora» los trae.
+            El playbook todavía no tiene tipos de video. Si tu equipo los agrega, llegan con Ajustes → «Actualizar ahora».
           </p>
         )}
         {video && videoFormats.length > 0 && (
@@ -290,8 +293,8 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
           <div className={cx('ml-8 rounded-xl border p-3.5 transition-colors', typeName ? 'border-brand/30 bg-brand/[0.06]' : 'border-line bg-panel-2/40')}>
             <p className="text-[12px] leading-relaxed text-mute">
               {video
-                ? 'La IA del panel propone el título y los campos de este tipo de video, sin repetir los que ya hay. Después puedes editarlo todo.'
-                : 'La IA del panel propone el título, de qué trata, el problema y la solución, sin repetir los episodios que ya tiene este tipo de negocio. Después puedes editarlo todo.'}
+                ? 'La IA propone el título y los campos de este tipo de video, sin repetir los que ya hay. Después puedes editarlo todo.'
+                : 'La IA propone el título, de qué trata, el problema y la solución, sin repetir los episodios que ya tiene este tipo de negocio. Después puedes editarlo todo.'}
             </p>
             <label htmlFor="new-episode-idea" className="mt-3 block text-[12px] font-medium text-mute">
               Tu idea <span className="font-normal text-faint">(opcional)</span>
@@ -389,7 +392,7 @@ export function NewEpisodeModal({ kind = 'episode', episodes, onClose, onCreated
             </button>
           </h3>
           {offerStyles.length > 1 ? (
-            <StyleChooser value={effStyle} onChange={setStyle} min={150} offer={offerStyles} />
+            <StyleChooser value={effStyle} onChange={setStyle} min={150} shape={shape} offer={offerStyles} />
           ) : (
             <p className="text-[12.5px] text-faint">Este tipo de video solo usa el estilo Normal. {styleMissingWhy(formatShape(current, picked))}</p>
           )}

@@ -58,7 +58,8 @@ function InfoTip({ children, label }: { children: ReactNode; label: string }) {
 /** «Estilo visual» in Render final: changeable before and after a render (then «Renderizar con los cambios» brings it in). */
 function StyleCard({ episode, rendered }: { episode: EpisodeState; rendered: boolean }) {
   // After Preparación only the montage styles change; a format without images, or a style that wrote the script, keeps its look.
-  const offer = stylesFor({ skipSteps: episode.steps.images.skipped ? ['images'] : [], ...((episode.format ?? DEFAULT_FORMAT) === DEFAULT_FORMAT && { only: EPISODE_STYLES }) }, { locked: true, current: episode.visualStyle });
+  const shape = { skipSteps: (['images', 'videos'] as const).filter((s) => episode.steps[s].skipped), ...((episode.format ?? DEFAULT_FORMAT) === DEFAULT_FORMAT && { only: EPISODE_STYLES }) };
+  const offer = stylesFor(shape, { locked: true, current: episode.visualStyle });
   if (offer.length < 2) return null;
   return (
     <Card className="p-5">
@@ -67,7 +68,7 @@ function StyleCard({ episode, rendered }: { episode: EpisodeState; rendered: boo
         info={rendered ? 'Si lo cambias, el video actual queda igual hasta que pulses «Renderizar con los cambios».' : 'Se aplica al armar el video. 2.5D, 3D y Cinemático tardan un poco más en renderizar.'}
       />
       <div className="mt-3">
-        <StyleChooser value={episode.visualStyle} offer={offer} min={130} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+        <StyleChooser value={episode.visualStyle} shape={shape} offer={offer} min={130} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
       </div>
     </Card>
   );

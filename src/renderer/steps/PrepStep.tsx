@@ -14,6 +14,7 @@ export { billingTag, planTag, providerLabel } from '../components/PrepOptions';
 
 const SOURCE_HINT: Record<string, string> = {
   'produccion-redes': 'Episodio de Producción de redes.',
+  local: 'Episodio de tu propio playbook.',
 };
 
 export function PrepStep({ episode }: { episode: EpisodeState }) {
@@ -30,7 +31,8 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
   const locked = episode.steps.prep.status === 'approved';
   // A video picks among the video kinds (its options too); an episode is always an Episodio.
   const videoFormats = formats.filter((f) => f.id !== 'episodio');
-  const offerStyles = stylesFor(formatShape(formats.find((f) => f.id === (episode.format ?? 'episodio')), episode.formatOptions), { locked, current: episode.visualStyle });
+  const shape = formatShape(formats.find((f) => f.id === (episode.format ?? 'episodio')), episode.formatOptions);
+  const offerStyles = stylesFor(shape, { locked, current: episode.visualStyle });
 
   const choice: PrepChoice = { providers: episode.providers, account: episode.brain.account, model: episode.brain.model };
   const change = (patch: Partial<PrepChoice>) =>
@@ -130,7 +132,7 @@ export function PrepStep({ episode }: { episode: EpisodeState }) {
           hint={`${montageStylesText()} se pueden cambiar hasta el montaje. Los demás cambian el guion: se eligen antes de aprobar.`}
           right={<Button variant="ghost" size="sm" onClick={() => setMatrix(true)}><Info className="size-4" aria-hidden="true" /> Qué estilo va con cada video</Button>}
         />
-        <StyleChooser value={episode.visualStyle} offer={offerStyles} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
+        <StyleChooser value={episode.visualStyle} shape={shape} offer={offerStyles} onChange={(visualStyle) => void api.patchEpisode(episode.id, { visualStyle })} />
         {canHaveLife(episode.visualStyle) && (
           <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-panel-2/40 px-4 py-3">
             <input

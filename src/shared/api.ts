@@ -78,6 +78,8 @@ export interface TeamIdentity {
   name: string;
   /** data: URL of the logo, or null. */
   logo: string | null;
+  /** One's own playbook, not a team's. */
+  own?: boolean;
 }
 
 /**
@@ -142,7 +144,7 @@ export interface AdflowApi {
   diagnostics(): Promise<DiagnosticItem[]>;
   /** Installs a missing tool listed in Diagnóstico (by its item id; the command is fixed in the main process). */
   installTool(id: string): Promise<{ ok: boolean; output: string }>;
-  playbookSections(): Promise<{ id: string; title: string; found: boolean; text?: string }[]>;
+  playbookOutline(): Promise<import('./types').PlaybookOutline>;
   /** The kinds of video the playbook makes (Episodio, Presentador…), for Preparación. */
   playbookFormats(): Promise<import('./playbookConfig').FormatInfo[]>;
   playbookConfigOrigin(): Promise<{ origin: 'playbook' | 'preset' | 'empty'; error?: string }>;
@@ -150,6 +152,11 @@ export interface AdflowApi {
   /** Saves the admin address (and a new token, if given) and checks them; returns who the token belongs to. */
   teamConnect(url: string, token?: string): Promise<{ name: string; email: string }>;
   /** The copy of the team playbook downloaded from the admin. */
+  /** One's own playbook: its brand, saving it (the first time creates the playbook and uses it), its images and which playbook is in use. */
+  brand(): Promise<import('./brand').BrandView>;
+  saveBrand(brand: import('./brand').Brand): Promise<import('./brand').BrandView>;
+  brandImage(kind: import('./brand').BrandImage, remove?: boolean): Promise<import('./brand').BrandView>;
+  useOwnPlaybook(own: boolean): Promise<import('./brand').BrandView>;
   playbookStatus(): Promise<PlaybookSyncStatus>;
   playbookSync(): Promise<PlaybookSyncStatus>;
   /** The folder where new episodes are created. */
@@ -285,11 +292,15 @@ export const API_METHODS = [
   'estimate',
   'diagnostics',
   'installTool',
-  'playbookSections',
+  'playbookOutline',
   'playbookFormats',
   'playbookConfigOrigin',
   'episodeSources',
   'teamConnect',
+  'brand',
+  'saveBrand',
+  'brandImage',
+  'useOwnPlaybook',
   'playbookStatus',
   'playbookSync',
   'storagePath',

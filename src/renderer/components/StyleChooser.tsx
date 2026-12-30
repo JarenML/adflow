@@ -1,5 +1,5 @@
 import { Check, Info } from 'lucide-react';
-import { VISUAL_STYLES, STYLE_GROUPS, DEFAULT_STYLE, montageStylesText, stylesFor, styleMissingWhy, type VisualStyle } from '@shared/visualStyles';
+import { VISUAL_STYLES, STYLE_GROUPS, DEFAULT_STYLE, montageStylesText, stylesFor, styleMissingWhy, styleUses, type StyleShape, type VisualStyle } from '@shared/visualStyles';
 import { formatShape, type FormatInfo } from '@shared/playbookConfig';
 import { Modal } from './ui';
 import normal from '../assets/styles/normal.mp4';
@@ -27,27 +27,31 @@ import silueta from '../assets/styles/silueta.mp4';
 import recortes from '../assets/styles/recortes.mp4';
 import manguera from '../assets/styles/manguera.mp4';
 import lowpoly from '../assets/styles/lowpoly.mp4';
+import voxel from '../assets/styles/voxel.mp4';
 import maniqui from '../assets/styles/maniqui.mp4';
 import mural from '../assets/styles/mural.mp4';
 import { PreviewPicker } from './PreviewPicker';
 
 /** A 6 s looping sample of each style, each made to show what that style does best. */
-const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly, maniqui, mural };
+export const PREVIEW: Record<VisualStyle, string> = { normal, '25d': depth, '3d': tres, cine, iso, caricatura, ilustrado, minimal, palitos, desarme, mapa, realista, mascota, pixel, pizarra, comic, afiche, caricatura2d, tinta, terminal, plano, silueta, recortes, manguera, lowpoly, voxel, maniqui, mural };
 
 /** Every style in the picker's order, with its group. */
 const STYLES = STYLE_GROUPS.flatMap((group) => group.styles.map((id) => ({ ...VISUAL_STYLES.find((s) => s.id === id)!, group })));
 
 /** «Estilo visual»: each style shown by its preview, with one short line. */
-/** `offer`: the styles this video can use (stylesFor); all of them by default. */
-export function StyleChooser({ value, onChange, min, offer }: { value?: VisualStyle; onChange: (v: VisualStyle) => void; min?: number; offer?: readonly VisualStyle[] }) {
+/** `shape`: the video's format, which decides what each style uses. `offer`: the styles it can use (stylesFor); all by default. */
+export function StyleChooser({ value, onChange, min, shape, offer }: { shape: StyleShape; value?: VisualStyle; onChange: (v: VisualStyle) => void; min?: number; offer?: readonly VisualStyle[] }) {
   return (
+    <>
+    <p className="mb-3 text-[12px] text-mute">Las etiquetas dicen qué usa cada estilo en este video. En todos, Claude escribe el guion y arma el video; la voz y la música van aparte.</p>
     <PreviewPicker
       label="Estilo visual"
       min={min}
       value={value ?? DEFAULT_STYLE}
       onChange={(id) => onChange(id as VisualStyle)}
-      items={STYLES.filter((s) => !offer || offer.includes(s.id)).map((s) => ({ id: s.id, label: s.label, text: s.short, detail: s.description, video: PREVIEW[s.id], group: s.group }))}
+      items={STYLES.filter((s) => !offer || offer.includes(s.id)).map((s) => ({ id: s.id, label: s.label, text: s.short, detail: s.description, video: PREVIEW[s.id], group: s.group, uses: styleUses(s.id, shape) }))}
     />
+    </>
   );
 }
 

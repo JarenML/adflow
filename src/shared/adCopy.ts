@@ -34,6 +34,12 @@ export const LINK_TOKEN = '[ENLACE]';
  * UTMs that tell the panel which network and which video brought the visit.
  */
 export function adLink(network: Network, d: AdLinkData): string {
+  if (d.web === null) return '';
+  if (d.web) {
+    const u = new URL(d.web);
+    for (const [k, v] of [['utm_source', network], ['utm_medium', 'social'], ['utm_campaign', 'videos-redes'], ['utm_content', d.utmContent]]) u.searchParams.set(k, v);
+    return u.href;
+  }
   const q = new URLSearchParams({ lang: 'es' });
   const page = d.variant || !d.demo ? '/get-started' : d.demo;
   if (d.variant) q.set('s', d.variant);
@@ -90,6 +96,7 @@ export function fillLinks(md: string, d: AdLinkData): string {
     out.push(net ? line.split(LINK_TOKEN).join(adLink(net, d)).replace(LANDING_URL, adLink(net, d)) : line);
   }
   while (out.length && !out[out.length - 1].trim()) out.pop();
+  if (d.web === null) return `${out.join('\n')}\n`;
   const list = NETWORKS.map((n) => `- ${NETWORK_INFO[n].label}: ${adLink(n, d)}`).join('\n');
   return `${out.join('\n')}\n\n# Enlaces\n${list}\n`;
 }

@@ -2,6 +2,7 @@
 // episode's state lives inside its own folder (<episode>/.adflow/episode.json), next to its files.
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Brand } from '@shared/brand';
 import type { CodexEffort, CodexModel, EpisodeState, Playbook, Settings, StepId } from '@shared/types';
 import { clampRenders, CODEX_EFFORTS, CODEX_MODELS, STEP_IDS } from '@shared/types';
 
@@ -103,7 +104,7 @@ export function loadSettings(): Settings {
     },
     team: { ...base.team, ...saved.team },
     playbooks: saved.playbooks?.length ? saved.playbooks : base.playbooks,
-    episodeSource: 'produccion-redes',
+    episodeSource: saved.episodeSource === 'local' && readBrand() ? 'local' : 'produccion-redes',
   };
   // A playbook saved before its root was found picks it up later.
   merged.playbooks = merged.playbooks.map((p) => {
@@ -165,9 +166,30 @@ export function teamPlaybook(s: Settings): Playbook {
   };
 }
 
-/** The playbook always comes from the team admin (the offline, folder-based mode was removed in Nov 2026). */
-export function activePlaybook(s: Settings): Playbook {
-  return teamPlaybook(s);
+// ── One's own playbook: AdFlow's base plus the person's brand (see ownPlaybook.ts) ──────────
+
+export const OWN_PLAYBOOK = 'propio';
+export const ownPlaybookDir = () => path.join(dataDir, 'playbook-propio');
+/** The person's brand; null when they have not created their playbook. */
+export const readBrand = (): Brand | null => readJson<Brand | null>(path.join(ownPlaybookDir(), 'marca.json'), null);
+
+function ownPlaybook(s: Settings): Playbook {
+  return {
+    id: OWN_PLAYBOOK,
+    name: readBrand()?.name || 'Mi playbook',
+    origin: 'own',
+    rootDir: ownPlaybookDir(),
+    masterPrompt: 'base/prompt.md',
+    // Apart from the team's: a project of another brand is never taken as the starting point.
+    episodesRoot: path.join(episodesDir(s), 'mi-playbook'),
+    toolsDir: 'base/herramientas',
+    configFile: 'base/playbook.json',
+  };
+}
+
+/** The playbook in use or, for an episode, the one it was made with: the team's or the person's own. */
+export function activePlaybook(s: Settings, episode?: Pick<EpisodeState, 'playbookId'>): Playbook {
+  return (episode ? episode.playbookId === OWN_PLAYBOOK : s.episodeSource === 'local') ? ownPlaybook(s) : teamPlaybook(s);
 }
 
 export function resolveIn(p: Playbook, rel: string): string {
