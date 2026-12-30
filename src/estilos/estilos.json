@@ -637,7 +637,7 @@
       ]
     },
     "scriptNote": "sigue §30-A. Cuenta lo que pide este formato como un dibujo a tinta de una calle de barrio que pasa de la tarde a la noche: todas las escenas, salvo la escena_final, son 2d_tinta; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. La calle es siempre la misma (2 a 4 locales con su letrero, el del negocio siempre igual y con su color de acento) y el tiempo avanza con la historia: el problema pasa con luz de tarde y la noche llega con el giro (los otros locales cierran o se apagan, el del negocio sigue encendido gracias a lo que ofrece). Las personas son figuras sin cara que caminan, se detienen y miran (quién es cada una se dice por su ropa, su peinado o lo que lleva). En cambios, qué pasa en cada palabra (alguien entra, se enciende una ventana, baja una persiana, llega la noche); en texto_pantalla, la frase escrita a mano de cada escena (como mucho 7 palabras).",
-    "renderNote": "sigue §30-B. Arma las escenas con las piezas de src/estilos/tinta.tsx: Hoja con el tau del frame (tiempo()), Cielo, Fachada por cada local (cierra para los que bajan la persiana), Farol, Calle y Caminante (para en el frame en que se detiene frente a algo), y Letra para la frase a mano arriba; la escena puede acercarse al local con un transform lento en un g. Uno o dos colores de acento en áreas chicas; todo lo demás tinta y papel. Cada cambio cae en la palabra de la voz que lo pide; cortes en la acción, con la cámara que se acerca a una ventana o con la noche que cae (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre la calle."
+    "renderNote": "sigue §30-B. Arma las escenas con las piezas de src/estilos/tinta.tsx: Hoja con el tau de cada cuadro (tiempo()), Cielo, Fachada por cada local (cierra para los que bajan la persiana), Farol, Calle y Caminante (para en el cuadro en que se detiene frente a algo), y Letra para la frase a mano arriba; la escena puede acercarse al local con un transform lento en un g. Uno o dos colores de acento en áreas chicas; todo lo demás tinta y papel. Cada cambio cae en la palabra de la voz que lo pide; cortes en la acción, con la cámara que se acerca a una ventana o con la noche que cae (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre la calle."
   },
   "terminal": {
     "sections": {
@@ -725,7 +725,7 @@
       ]
     },
     "scriptNote": "sigue §32-A. Cuenta lo que pide este formato como un plano técnico que se dibuja: todas las escenas, salvo la escena_final, son 2d_plano; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. El video es UN plano que crece escena a escena: cada escena agrega piezas (un celular, Robly, la agenda, la caja, el cliente: cajas con nombre en mayúsculas y un contorno simple), los flujos que las conectan (qué va de dónde a dónde), una cota con un dato que importa («24 h», «3 s», «S/ 0») y notas numeradas que dicen qué pasa en cada paso (como mucho 4 palabras). En cambios, en qué palabra se traza cada pieza, flujo, cota o nota; en texto_pantalla, las etiquetas, las cotas, las notas y el título del rótulo (2 a 3 palabras).",
-    "renderNote": "sigue §32-B. Arma las escenas con las piezas de src/estilos/plano.tsx: Lamina de fondo (todo lo demás dentro, como SVG), Caja y Trazo para las piezas, Flujo para lo que va de una a otra, Cota para el dato, Nota para cada paso numerado, Lapiz para el eje donde nace el dibujo y Rotulo abajo a la derecha desde la primera escena; solo líneas blancas sobre el azul. Cada cambio cae en la palabra de la voz que lo pide; el plano no se borra entre escenas: la cámara se mueve por él o se acerca a la pieza nueva (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, encima del rótulo."
+    "renderNote": "sigue §32-B. Arma las escenas con las piezas de src/estilos/plano.tsx: Lamina de fondo (todo lo demás dentro, como SVG), Caja y Trazo para las piezas, Flujo para lo que va de una a otra, Cota para el dato, Nota para cada paso numerado, Lapiz para el eje donde nace el dibujo y Rotulo (sub con el nombre de la marca) abajo a la derecha desde la primera escena; solo líneas blancas sobre el azul. Cada cambio cae en la palabra de la voz que lo pide; el plano no se borra entre escenas: la cámara se mueve por él o se acerca a la pieza nueva (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, encima del rótulo."
   },
   "silueta": {
     "sections": {
@@ -813,7 +813,7 @@
       ]
     },
     "scriptNote": "sigue §34-A. Cuenta lo que pide este formato como una animación de papel recortado: todas las escenas, salvo la escena_final, son 2d_recortes; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Un muñeco de papel (la persona del negocio o su cliente, siempre con la misma ropa) en un escenario de papel tapiz o cartón, con objetos recortados que entran a saltos: cada objeto es un emoji (📱 💬 ✅ ☕ 🪴 📦 🛵), y el título de la escena se arma con letras de colores. Tono cálido y casero. En cambios, en qué palabra entra cada objeto, el muñeco camina, saluda o celebra, o se arma el título; en texto_pantalla, el título (como mucho 5 palabras) y qué emoji es cada objeto.",
-    "renderNote": "sigue §34-B. Arma las escenas con las piezas de src/estilos/recortes.tsx: Escenario (fondo y piso), Muneco (con a y hasta para caminar), Recorte para cada objeto (emoji o hijos; entra desde abajo, un lado o cayendo) y Letras para el título; todo lo que se mueve va a saltos con paso() (stop-motion de a 2 frames) y nada se desliza suave. Cada cambio cae en la palabra de la voz que lo pide; cortes con un recorte grande que cruza la pantalla o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre el piso."
+    "renderNote": "sigue §34-B. Arma las escenas con las piezas de src/estilos/recortes.tsx: Escenario (fondo y piso), Muneco (con a y hasta para caminar), Recorte para cada objeto (emoji o hijos; entra desde abajo, un lado o cayendo) y Letras para el título; todo lo que se mueve va a saltos con paso() (stop-motion: una pose cada 2 cuadros) y nada se desliza suave. Cada cambio cae en la palabra de la voz que lo pide; cortes con un recorte grande que cruza la pantalla o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre el piso."
   },
   "manguera": {
     "sections": {
@@ -857,7 +857,7 @@
       ]
     },
     "scriptNote": "sigue §35-A. Cuenta lo que pide este formato como un dibujo animado de los años 30 en blanco y negro: todas las escenas, salvo la escena_final, son 2d_manguera; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. El protagonista es Robly en versión años 30 (cabeza de caja con antena, brazos de manguera, guantes blancos), con personajes propios de sombrero o moño; nunca personajes conocidos de esa época. Objetos que bailan al compás (cada uno un emoji: 📱 ☎️ 💬 📦 ☕) y un cartel de cine mudo al inicio y en los momentos clave. Tono alegre y travieso. En cambios, en qué palabra Robly baila, camina, saluda o se sorprende, y cuándo entra cada cartel u objeto; en texto_pantalla, el texto de cada cartel (como mucho 6 palabras) y qué emoji baila.",
-    "renderNote": "sigue §35-B. Arma las escenas con las piezas de src/estilos/manguera.tsx: todo dentro de Pelicula (grano, rayas, parpadeo); Escena (cuarto, telon o campo) de fondo; Personaje dentro de un <svg> del tamaño del video (cabeza robly para Robly, sombrero o moño para los demás; pose baila, camina, saluda, sorpresa o parado; a y hasta para caminar); Baila para los objetos, Golpe para la sorpresa, Cartel para los carteles y Iris para cerrar. Todo baila al mismo bpm y se anima de a 2 frames. Cada cambio cae en la palabra de la voz que lo pide; cortes con un Iris o un Cartel (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, en blanco con borde negro."
+    "renderNote": "sigue §35-B. Arma las escenas con las piezas de src/estilos/manguera.tsx: todo dentro de Pelicula (grano, rayas, parpadeo); Escena (cuarto, telon o campo) de fondo; Personaje dentro de un <svg> del tamaño del video (cabeza robly para Robly, sombrero o moño para los demás; pose baila, camina, saluda, sorpresa o parado; a y hasta para caminar); Baila para los objetos, Golpe para la sorpresa, Cartel para los carteles e Iris para cerrar. Todo baila al mismo bpm y se anima a una pose cada 2 cuadros. Cada cambio cae en la palabra de la voz que lo pide; cortes con un Iris o un Cartel (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, en blanco con borde negro."
   },
   "lowpoly": {
     "sections": {
@@ -946,6 +946,138 @@
     },
     "scriptNote": "sigue §37-A. Cuenta lo que pide este formato con una maqueta de cubitos que se arma pieza por pieza: todas las escenas, salvo la escena_final, son 2d_voxel; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. El negocio es el local (con su letrero) y cada idea es una pieza que cae en su lugar, una persona que llega o Robly que ayuda; el problema es una pieza que falta o una alerta, y la solución la completa. En cambios, en qué palabra cae cada pieza, quién camina y adónde, la pose (parado, saluda, celebra, senala) y qué logro aparece (moneda, check, corazón); en texto_pantalla, el título con su palabra clave (como mucho 5 palabras), el letrero del local (como mucho 7 letras) y los rótulos (de 1 a 3 palabras).",
     "renderNote": "sigue §37-B. Arma las escenas con las piezas de src/estilos/voxel.tsx: FondoVoxel y MundoVoxel con la misma hora, sus piezas en orden (suelo primero) y su vuelta (entre 0.6 y -0.6); TituloVoxel y RotuloVoxel van fuera del mundo, encima. Los objetos que no estén en la lista se hacen con vox y tipo propio. Todo texto chico va en RotuloVoxel, nunca en cubitos. Cada pieza cae en la palabra de la voz que la nombra (desde es el cuadro en que empieza a caer: llega 9 cuadros después). Lo que ya está armado no se vuelve a armar en la escena siguiente (sin desde) y la vuelta sigue desde donde quedó. Necesita ply2d (ya en package.json). Comprueba con stills que ninguna pieza tape el título ni la cara de un personaje y que no haya un check delante de un árbol. Cortes con una pieza que cae o acercándose (px de 6 a 8), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
+  },
+  "linograbado": {
+    "sections": {
+      "script": [
+        "estilo:38",
+        "1-E"
+      ],
+      "render": [
+        "estilo:38",
+        "1-E"
+      ]
+    },
+    "skipSteps": [
+      "images",
+      "videos"
+    ],
+    "script": {
+      "hookTipoIncludes": "",
+      "requiredKinds": [],
+      "kindCount": {
+        "2d": [
+          0,
+          99
+        ],
+        "real": [
+          0,
+          0
+        ],
+        "logo": [
+          0,
+          0
+        ]
+      },
+      "mentions": [
+        {
+          "id": "2d_linograbado",
+          "label": "Escenas Linograbado",
+          "pattern": "2d_linograbado",
+          "missing": "Las escenas no son 2d_linograbado (estilo Linograbado, §38-A)"
+        }
+      ]
+    },
+    "scriptNote": "sigue §38-A. Cuenta lo que pide este formato como una serie de estampas talladas a mano, en tinta negra y un solo color sobre papel: todas las escenas, salvo la escena_final, son 2d_linograbado; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Una idea por estampa, con 1 a 3 figuras grandes (el local con su letrero, personas siempre con la misma ropa y el mismo pelo, Robly, un objeto). La luz cuenta la historia: el problema pasa de noche, con el local a oscuras, y la solución llega de día, con el local abierto y el sol grande detrás; el color marca solo lo que importa. En cambios, en qué palabra se estampa cada figura, quién camina y adónde, y la pose (parado, saluda, celebra, senala, cabizbajo); en texto_pantalla, el título con su palabra clave (como mucho 5 palabras), el letrero del local (como mucho 9 letras) y los rótulos (de 1 a 3 palabras).",
+    "renderNote": "sigue §38-B. Arma las escenas con las piezas de src/estilos/linograbado.tsx: Estampa con su hora, su sol y su lista de piezas de atrás hacia adelante; TituloLino y RotuloLino van fuera, encima. Los objetos que no estén en la lista se hacen con tipo propio y sus trazos (luz decide el tallado y dir, la inclinación de las líneas). Cada pieza se estampa en la palabra de la voz que la nombra (desde); lo que ya estaba va sin desde. Un solo color en todo el video. Comprueba con stills que nada tape una cara ni el título y que las figuras se distingan del fondo. Cortes con Rodillo (la escena cambia en desde + 8) o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre el suelo."
+  },
+  "risografia": {
+    "sections": {
+      "script": [
+        "estilo:39",
+        "1-E"
+      ],
+      "render": [
+        "estilo:39",
+        "1-E"
+      ]
+    },
+    "skipSteps": [
+      "images",
+      "videos"
+    ],
+    "script": {
+      "hookTipoIncludes": "",
+      "requiredKinds": [],
+      "kindCount": {
+        "2d": [
+          0,
+          99
+        ],
+        "real": [
+          0,
+          0
+        ],
+        "logo": [
+          0,
+          0
+        ]
+      },
+      "mentions": [
+        {
+          "id": "2d_risografia",
+          "label": "Escenas Risografía",
+          "pattern": "2d_risografia",
+          "missing": "Las escenas no son 2d_risografia (estilo Risografía, §39-A)"
+        }
+      ]
+    },
+    "scriptNote": "sigue §39-A. Cuenta lo que pide este formato como un impreso de tres tintas (rosa, amarilla y azul) sobre papel: todas las escenas, salvo la escena_final, son 2d_risografia; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Una composición simple por escena: un fondo (sol, arcos, colinas, ventana o liso) y de 1 a 4 figuras grandes (el local con su letrero, personas con un color de ropa fijo, Robly, un objeto). Tono alegre y cercano; solo los colores que salen de sumar las tres tintas. En cambios, en qué palabra se imprime cada figura, quién camina y adónde, y la pose (parado, saluda, celebra, senala, cabizbajo); en texto_pantalla, el título con su palabra clave (como mucho 5 palabras), el letrero del local (como mucho 8 letras) y los rótulos (de 1 a 3 palabras).",
+    "renderNote": "sigue §39-B. Arma las escenas con las piezas de src/estilos/risografia.tsx: HojaRiso con su fondo y su lista de piezas de atrás hacia adelante; TituloRiso y RotuloRiso van fuera, encima. Los objetos que no estén en la lista se hacen con tipo propio y sus trazos (tinta, a con y para el degradado, sobre para sumar tintas). Cada pieza se imprime en la palabra de la voz que la nombra (desde; queda completa unos 6 cuadros después); lo que ya estaba va sin desde. Comprueba con stills que nada tape el título ni una cara. Cortes con la hoja que se vuelve a imprimir (imprime en 0 al inicio de la escena que entra) o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo, sobre el suelo."
+  },
+  "escenario": {
+    "sections": {
+      "script": [
+        "estilo:40",
+        "1-E"
+      ],
+      "render": [
+        "estilo:40",
+        "1-E"
+      ]
+    },
+    "skipSteps": [
+      "images",
+      "videos"
+    ],
+    "script": {
+      "hookTipoIncludes": "",
+      "requiredKinds": [],
+      "kindCount": {
+        "2d": [
+          0,
+          99
+        ],
+        "real": [
+          0,
+          0
+        ],
+        "logo": [
+          0,
+          0
+        ]
+      },
+      "mentions": [
+        {
+          "id": "2d_escenario",
+          "label": "Escenas Escenario 3D",
+          "pattern": "2d_escenario",
+          "missing": "Las escenas no son 2d_escenario (estilo Escenario 3D, §40-A)"
+        }
+      ]
+    },
+    "scriptNote": "sigue §40-A. Cuenta lo que pide este formato con máquinas y objetos 3D de yeso blanco sobre un escenario oscuro, bajo un solo foco: todas las escenas, salvo la escena_final, son 2d_escenario; sin real_imagen, real_clip, prompts de imagen ni logo intermedio. Cada escena es una metáfora que se entiende sola: embudo (entran muchos, pocos pasan), banda (entra sin procesar y sale listo), balanza (qué pesa más), palanca (un cambio que enciende todo), engranajes (un sistema que se traba y vuelve a andar), dominó (una consecuencia tras otra), celular (mensajes que llegan), monedas (lo que se acumula) o reloj (el tiempo que se va). Un único color marca lo que importa. De 1 a 2 piezas por escena. En cambios, qué hace la máquina y en qué palabra; en texto_pantalla, el título con su palabra clave (como mucho 5 palabras) y los rótulos (de 1 a 3 palabras).",
+    "renderNote": "sigue §40-B. Arma las escenas con las piezas de src/estilos/escenario.tsx: Escenario3D y dentro las máquinas (Embudo, Banda, Balanza, Palanca, Engranajes, Domino, Celular3D, Monedas, Reloj3D) o Pieza3D con mallas propias y material Yeso o Acento; TituloEscena y RotuloEscena van fuera, encima, con el mismo color. Necesita three, @react-three/fiber y @remotion/three (ya en package.json). El momento clave cae en la palabra de la voz (enciende, cuando, traba, arranca y cae son cuadros de la escena; con desde, la pieza se posa 10 cuadros después) y lleva su efecto de sonido. La cámara se mueve siempre, despacio. Comprueba con stills que ninguna pieza se salga del cuadro (salvo la Banda) ni tape el título. Cortes con Apagon (la escena cambia en desde + 6) o en la acción (§1-E), nunca un fundido cruzado; sin logo intermedio ni puente al logo y la escena final estándar al cierre. Subtítulos de voz.tsx abajo."
   },
   "maniqui": {
     "sections": {

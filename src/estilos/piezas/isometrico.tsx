@@ -104,7 +104,7 @@ export const Maqueta: React.FC<{ camara: Toma[]; children: React.ReactNode }> = 
 
 /**
  * Edificio o bloque: caras sombreadas del `color` y un halo en el suelo. `sube` lo levanta (úsalo con
- * useEntra para que caiga: sube={(1 - e) * 6}); `texto` va pintado encima (p. ej. «AI»).
+ * useEntra para que caiga: sube={(1 - e) * 6}); `texto` va pintado encima (p. ej. «IA»).
  */
 export const Caja: React.FC<{ x: number; y: number; w?: number; d?: number; h?: number; color: string; brillo?: number; sube?: number; rayas?: boolean; texto?: string; opacity?: number }> = ({
   x, y, w = 2, d = 2, h = 1.6, color, brillo = 0.7, sube = 0, rayas = true, texto, opacity = 1,

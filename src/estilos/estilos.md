@@ -3,7 +3,7 @@ notas en estilos.json) y §1-E, la común a todos. Si el playbook define un esti
 
 ## 1. REGLAS COMUNES
 
-### 1-E. Estilos visuales: se suman a lo que ya funciona (todos los estilos, §15–§37; §23 es el formato Ranking)
+### 1-E. Estilos visuales: se suman a lo que ya funciona (todos los estilos, §15–§40; §23 es el formato Ranking)
 
 Un estilo cambia **cómo se ve** el video, no lo que lo hace funcionar. §1-A (momentos, cambios anclados
 a palabras, algo nuevo cada ~1,5 s), §1-B (transiciones que nacen de la escena) y §1-D (los 5 pilares)
@@ -15,7 +15,7 @@ Isométrico, el fondo fijo de Mascota).
 «decir» algo sale en blanco: globos de diálogo, nubes de pensamiento, pantallas de celular, monitor o
 tablet, letreros, hojas, pizarras, etiquetas. En el video final **ninguno queda vacío**: el montaje lo
 rellena con una pieza 2D animada, dibujada en el estilo del video (redondeada y brillante en Caricatura,
-trazo negro en Palitos, línea fina en Minimalista, bloques en Pixel, tiza en Pizarra, tinta y trama en Cómic, color plano en Afiche, borde negro y blanco en Caricatura 2D, línea a tinta en Tinta, caracteres verdes en Terminal, línea blanca de plano en Plano, contorno negro contra la luz en Silueta, papel con borde blanco en Recortes, grano y blanco y negro en Manguera, polígonos planos en Low poly, cubitos en Vóxel):
+trazo negro en Palitos, línea fina en Minimalista, bloques en Pixel, tiza en Pizarra, tinta y trama en Cómic, color plano en Afiche, borde negro y blanco en Caricatura 2D, línea a tinta en Tinta, caracteres verdes en Terminal, línea blanca de plano en Plano, contorno negro contra la luz en Silueta, papel con borde blanco en Recortes, grano y blanco y negro en Manguera, polígonos planos en Low poly, cubitos en Vóxel, líneas talladas en Linograbado, trama de tres tintas en Risografía, yeso blanco y un color en Escenario 3D):
 - nube de pensamiento → lo que la persona piensa: un «?» o un «!», un ícono o una mini ilustración del
   objeto (la factura, el reloj, el chat) o de 1 a 3 palabras;
 - globo de diálogo → la frase corta que dice (6 palabras como máximo) o un ícono dibujado (check, pulgar);
@@ -38,7 +38,7 @@ demás cortes se unen con algo de la escena anterior (§1-B, pilar 4): la cámar
 pantalla y su relleno se vuelve la escena siguiente; el objeto del relleno vuela y aterriza en la
 siguiente; un barrido o una máscara con la forma de un objeto (la puerta del corte que se abre, el círculo
 de la lupa); el título que se transforma en el siguiente; el mismo encuadre que cambia de estado (antes →
-después). Cuando un estilo dice «cortes secos» quiere decir sin fundido ni slide genérico, no sin unión:
+después). Cuando un estilo dice «cortes secos» quiere decir sin fundido ni deslizamiento genérico, no sin unión:
 entre dos imágenes distintas, un corte seco solo va en la acción (el gesto sigue en el plano siguiente).
 Nunca un fundido cruzado entre dos imágenes.
 
@@ -47,7 +47,7 @@ Nunca un fundido cruzado entre dos imágenes.
   `[{"donde": "nube de pensamiento sobre Carmen, arriba a la izquierda", "que": "un «?» y un ícono de chat", "palabra": "agente"}]`;
 - `transicion_salida`: qué objeto la une con la siguiente y cómo (o «acento del estilo» en un giro);
 - en `prompt_imagen`, cada globo, nube o pantalla **grande, vacío y en un lugar claro** («a large empty
-  white thought cloud above her head, upper left»), para que el relleno calce.
+  white thought cloud above her head, upper left»), para que el relleno encaje.
 
 **En el montaje**, revisa con `npx remotion still` un cuadro de cada escena con imagen después de que
 entran sus rellenos (ningún globo, nube o pantalla en blanco, y al menos una pieza 2D además del título)
@@ -78,7 +78,7 @@ La estructura del formato (su gancho, sus pasos y su cierre) se cuenta con estos
    («ASISTENTE IA») y un subtítulo de menos de 8 palabras. El primero muestra el problema
    (`momento: "problema"`): algo se satura y un contador lo dice («RESPUESTA 6 h»). Los siguientes agregan
    UNA pieza cada uno y muestran el cambio (`momento: "solucion"`): el contador mejora («30 s»), lo saturado
-   se alivia. La pieza nueva siempre es algo que Robles.AI hace de verdad (§5).
+   se alivia. La pieza nueva siempre es algo que la marca hace de verdad (§5).
 3. **El todo (`momento: "resumen"`):** la cámara se aleja, la maqueta completa a la vista, una frase de cierre
    corta («UN COLEGIO QUE ATIENDE 24/7») y una leyenda con 2 a 4 filas (una por pieza).
 4. **Cierre:** la invitación de §5, unida al tema del video + escena final
@@ -110,7 +110,7 @@ contador cambia, dónde va la cámara), anclados a palabras.
   (≈ 1) en el resumen. Lo importante siempre entre y ≈ 700 y ≈ 1500 del lienzo de 1080 (`pantallaY`), debajo
   de la cabecera.
 - **Colores con significado:** rojo = saturado o problema, verde = resuelto, morado = la IA (bloque con
-  `texto="AI"`), y un color propio por área (`ISO.teal`, `ISO.ambar`, `ISO.rosa`). Chips de 1 a 3 palabras
+  `texto="IA"`), y un color propio por área (`ISO.teal`, `ISO.ambar`, `ISO.rosa`). Chips de 1 a 3 palabras
   en mayúsculas, sin encimarse (§6).
 - **Subtítulos siempre**, debajo de la maqueta; en el resumen la leyenda ocupa ese espacio, así que el
   narrador ya no habla encima o los subtítulos se quitan en esa escena.
@@ -126,7 +126,7 @@ imágenes de escena (Episodio, Informativo con escenas reales): el formato decid
 decide cómo se ve. Muestra **un problema cotidiano de un negocio explicado «por dentro»**, en un mundo 3D de juguete
 (como una película animada o figuras de vinilo), con **Robly 3D** como personaje fijo que lo arregla. Lo
 que engancha es el **corte transversal**: se abre lo que no se ve (el celular de la clínica, la bandeja
-de correos, el archivador de facturas) y se ve el problema como una cañería atascada, una cola que se
+de correos, el archivador de facturas) y se ve el problema como una tubería atascada, una cola que se
 desborda o papeles que se caen. Después llega Robly y todo fluye.
 
 ### 16-A. Guion
@@ -288,7 +288,7 @@ es el verde del resultado. Cada movimiento cae en la palabra de la voz que lo no
 
 Un **estilo visual** para cualquier formato sin plantilla propia. Sin imágenes ni clips: **personas de
 caricatura con forma humana** (brazos y piernas gruesos color piel con contorno fino, manos redondas,
-zapatos, polera sin mangas del color de cada personaje y la cara de tres cuartos), en decorados simples (una tienda, una cocina, la
+zapatos, camiseta sin mangas del color de cada personaje y la cara de tres cuartos), en decorados simples (una tienda, una cocina, la
 calle) con objetos que se reconocen. Es humor de situación: la historia la cuentan el **cuerpo**, la **cara**
 y lo que cambia en los **objetos**.
 
@@ -315,7 +315,7 @@ y lo que cambia en los **objetos**.
   `cambios`, cuándo empieza y cuándo para cada una. Gorro si ayuda a distinguir (`gorra`, `casco`).
 - Para **comparar dos caminos** (a mano contra con IA, cambiar de lugar contra insistir), la escena es una
   **pantalla dividida**: cada lado con su personaje, su rótulo y su número que avanza a la par («CAMBIA DE
-  LUGAR 10 ft» / «MISMO LUGAR 100 ft»). Si algo se acumula o se profundiza, la cámara acompaña con una
+  LUGAR 10 m» / «MISMO LUGAR 100 m»). Si algo se acumula o se profundiza, la cámara acompaña con una
   regla al costado. La historia termina con una **revelación** que paga la espera (el agua que sale, el
   check, la venta), en el lado que gana.
 - En `guion.md`, el decorado de cada escena: fondo (`cielo`, `interior`, `papel` o `noche` con el suelo en
@@ -348,7 +348,7 @@ personaje montado encima. Cortes que unen con un objeto o en la acción (§1-E);
 
 Un **estilo visual** para cualquier formato sin plantilla propia. Sin imágenes ni clips: un objeto en 3D se
 **abre en capas en diagonal** y una línea con su nombre sale de cada capa. Sirve para un producto (un
-celular, un empaque) y para mostrar el «por dentro» de un servicio (WhatsApp → AI → agenda → datos).
+celular, un empaque) y para mostrar el «por dentro» de un servicio (WhatsApp → IA → agenda → datos).
 
 ### 20-A. Guion
 
@@ -630,7 +630,7 @@ termina SIEMPRE con este bloque de estilo, igual en todas:
 
 El remate pide: «Extreme close-up reaction shot of [personaje], from the chest up, facing the camera,
 totally shocked: huge bulging round eyes with tiny pupils and thin red veins, mouth wide open in a scream,
-both hands at the sides of the face. Behind him an explosive cartoon burst background: jagged orange and
+both hands at the sides of the face. Behind the character, an explosive cartoon burst background: jagged orange and
 yellow rays, with white comic smoke puffs around the head.» Las imágenes no llevan globos; si hay una
 pizarra, pantalla o letrero, el prompt la pide vacía y el guion dice con qué se rellena (`rellenos`, §1-E).
 Los clips de IA describen solo el movimiento (§3), sin cambiar el dibujo. Sin «Recreación»: se ve que es
@@ -679,9 +679,9 @@ paleta vienen de *line-art-animation* (JDhruv14, licencia MIT).
 
 Piezas de `src/estilos/tinta.tsx` (léelas antes; no las edites: AdFlow las reemplaza en cada render):
 `<Hoja tau>` es el lienzo (todo lo demás va dentro, como SVG) y `tiempo(frame, de, a, dur)` da el `tau`
-de cada frame (0,68 tarde → 0,76 atardecer → 0,86 noche); `<Cielo />` primero; una `<Fachada />` por local
+de cada cuadro (0,68 tarde → 0,76 atardecer → 0,86 noche); `<Cielo />` primero; una `<Fachada />` por local
 (`letrero`, `acento`, `luz` para que las ventanas se enciendan una a una, `cierra` para bajar la
-persiana); `<Farol />`; `<Calle y />`; `<Caminante />` (`para` en el frame en que se detiene frente a
+persiana); `<Farol />`; `<Calle y />`; `<Caminante />` (`para` en el cuadro en que se detiene frente a
 algo); `<Letra texto />` arriba, fuera de la Hoja, para la frase a mano. La cámara se acerca despacio al
 local del negocio con un `transform` en un `g`. Uno o dos colores de acento en áreas chicas (toldos,
 bufanda); todo lo demás es tinta y papel. Cortes en la acción, con la cámara que entra en una ventana o
@@ -693,7 +693,7 @@ la calle.
 ## 31. ESTILO TERMINAL (la consola: letras verdes sobre negro)
 
 Un **estilo visual** que no usa imágenes: todo está hecho de caracteres verdes sobre negro, como una
-consola. Le calza a una marca de IA: muestra «tu negocio por dentro», con lo que el sistema hace mientras
+consola. Le va bien a una marca de IA: muestra «tu negocio por dentro», con lo que el sistema hace mientras
 nadie mira.
 
 ### 31-A. Guion
@@ -745,7 +745,7 @@ esquina. Sirve para explicar **cómo funciona** un servicio, pieza por pieza.
 Piezas de `src/estilos/plano.tsx` (léelas antes; no las edites: AdFlow las reemplaza en cada render):
 `<Lamina>` es el papel (todo lo demás va dentro, como SVG); `<Caja etiqueta />` y `<Trazo d />` para las
 piezas; `<Flujo puntos />` para lo que va de una a otra; `<Cota texto />` para el dato; `<Nota n texto a />`
-para cada paso; `<Lapiz />` para el eje donde nace el dibujo; `<Rotulo titulo />` abajo a la derecha desde
+para cada paso; `<Lapiz />` para el eje donde nace el dibujo; `<Rotulo titulo sub />` (`sub` = el nombre de la marca) abajo a la derecha desde
 la primera escena. Solo líneas blancas sobre el azul. El plano no se borra entre escenas: la cámara se
 mueve por él o se acerca a la pieza nueva, nunca un fundido cruzado; sin logo intermedio. Subtítulos de
 `voz.tsx` abajo, encima del rótulo.
@@ -806,7 +806,7 @@ cálido y casero, para negocios pequeños.
 Piezas de `src/estilos/recortes.tsx` (léelas antes; no las edites: AdFlow las reemplaza en cada render):
 `<Escenario fondo piso>` de fondo; `<Muneco pose />` (con `a` y `hasta` camina); `<Recorte emoji />` para
 cada objeto (o con hijos HTML/SVG; entra desde abajo, un lado o cayendo); `<Letras texto />` para el
-título. **Todo lo que se mueve va a saltos** con `paso()` (de a 2 frames): nada se desliza suave. Cortes con
+título. **Todo lo que se mueve va a saltos** con `paso()` (una pose cada 2 cuadros): nada se desliza suave. Cortes con
 un recorte grande que cruza la pantalla o en la acción, nunca un fundido cruzado; sin logo intermedio.
 Subtítulos de `voz.tsx` abajo, sobre el piso.
 
@@ -835,7 +835,7 @@ Piezas de `src/estilos/manguera.tsx` (léelas antes; no las edites: AdFlow las r
 todo dentro de `<Pelicula>`; `<Escena fondo>` (`cuarto`, `telon` o `campo`) de fondo; `<Personaje />`
 dentro de un `<svg>` del tamaño del video (`cabeza` robly, sombrero o moño; `pose` baila, camina, saluda,
 sorpresa o parado; con `a` y `hasta` camina); `<Baila>` para los objetos, `<Golpe>` para la sorpresa,
-`<Cartel>` para los carteles e `<Iris>` para cerrar. Todo al mismo `bpm` y de a 2 frames. Cortes con un
+`<Cartel>` para los carteles e `<Iris>` para cerrar. Todo al mismo `bpm` y a una pose cada 2 cuadros. Cortes con un
 iris o un cartel, nunca un fundido cruzado; sin logo intermedio. Subtítulos de `voz.tsx` abajo, en blanco
 con borde negro.
 
@@ -901,3 +901,122 @@ x y />`.
 - Lo que ya estaba armado va sin `desde`. El check y la alerta, sobre fondo despejado, no delante de un árbol.
 - Cortes con una pieza que cae o acercándose (`px` de 6 a 8), nunca un fundido cruzado; sin logo intermedio.
   Subtítulos de `voz.tsx` abajo.
+
+---
+
+## 38. ESTILO LINOGRABADO (una estampa tallada a mano)
+
+Un **estilo visual** que no usa imágenes: cada escena es una **estampa tallada a mano**, con tinta negra y una
+sola tinta de color sobre papel crema. La luz se cuenta con líneas talladas, gruesas en la sombra y finas en la
+luz, y todo cambia a 10 poses por segundo, como si cada una se imprimiera. Tono artesanal y con carácter: sirve
+para historias de barrio, oficios y mensajes fuertes.
+
+### 38-A. Guion
+
+- Todas las escenas, salvo la final, son `2d_linograbado`; sin `real_imagen`, `real_clip`, prompts de imagen
+  ni logo intermedio.
+- **El color es la señal.** Solo hay uno, y marca lo que importa en cada escena: el sol, la palabra clave, el
+  mensaje sin responder, la ropa de la protagonista. Lo demás es negro y papel.
+- **La luz cuenta la historia**: el problema pasa de `noche`, con el local a oscuras; la solución llega de `dia`,
+  con el local abierto y el sol grande detrás.
+- Una idea por estampa, con 1 a 3 figuras grandes. Personas (siempre con la misma ropa y el mismo pelo) y
+  **Robly**: caminan, saludan, celebran, señalan o están cabizbajos.
+- Objetos listos: ciudad, local con letrero, árbol, celular, taza, reloj, calendario, moneda, check, alerta,
+  corazón y sobre. Otro objeto (una bicicleta, un pan) se puede pedir con una forma simple, que se reconozca
+  por su silueta.
+- En `cambios`, en qué palabra se estampa cada figura, quién camina y adónde, y la pose; en `texto_pantalla`, el
+  título con su palabra clave (como mucho 5 palabras), el letrero (como mucho 9 letras) y los rótulos (1 a 3
+  palabras).
+
+### 38-B. Montaje
+
+Piezas de `src/estilos/linograbado.tsx` (léelas antes; no las edites: AdFlow las reemplaza en cada render):
+`<Estampa piezas hora sol suelo camara />` es la escena entera, con su lista de piezas de atrás hacia adelante;
+encima, `<TituloLino texto clave />` y `<RotuloLino texto x y />`; `<Rodillo desde />` para los cortes.
+
+- Una pieza con `desde` se estampa en ese cuadro: ponlo en la palabra que la nombra. Lo que ya estaba va sin
+  `desde`.
+- Un objeto que no está en la lista se dibuja con `propio` y sus `trazos`. En cada trazo, `luz` decide el
+  tallado (0 negro, 1 liso, entre 0,3 y 0,8 se ven las líneas) y `dir` lo inclina: cambia `dir` entre dos planos
+  vecinos para que se distingan.
+- `color` acepta el color de la marca si es intenso (rojo, naranja, azul, verde); uno claro no se lee sobre el
+  papel.
+- Que nada tape una cara ni el título: el sol y los objetos que flotan van entre el título y las figuras.
+- Cortes con `Rodillo` (la escena cambia en `desde` + 8, cuando tapa todo) o en la acción (§1-E), nunca un
+  fundido cruzado; sin logo intermedio. Subtítulos de `voz.tsx` abajo, sobre el suelo.
+
+---
+
+## 39. ESTILO RISOGRAFÍA (un impreso de tres tintas)
+
+Un **estilo visual** que no usa imágenes: un impreso de tres tintas (rosa, amarilla y azul) sobre papel crema, con
+trama de puntos y las tintas apenas corridas, como un fanzine o el afiche de una feria. Formas planas y redondeadas,
+colores vivos y 12 poses por segundo. Tono alegre y cercano: sirve para cafés, tiendas, clases, eventos y consejos.
+
+### 39-A. Guion
+
+- Todas las escenas, salvo la final, son `2d_risografia`; sin `real_imagen`, `real_clip`, prompts de imagen ni logo
+  intermedio.
+- Una composición simple por escena: un fondo (`sol`, `arcos`, `colinas`, `ventana` o `liso`) y de 1 a 4 figuras
+  grandes. El fondo cambia con la idea, no con cada frase.
+- Personas con un color de ropa fijo cada una, y **Robly**: caminan, saludan, celebran, señalan o están cabizbajos.
+- Objetos listos: local con letrero, planta, celular, taza, reloj, calendario, moneda, check, alerta, corazón, sobre y
+  estrella. Otro objeto se puede pedir con una forma simple y plana, de 1 a 3 colores.
+- Solo existen las tres tintas y lo que sale de sumarlas (naranja, rojo, verde, morado): no pidas otros colores.
+- En `cambios`, en qué palabra se imprime cada figura, quién camina y adónde, y la pose; en `texto_pantalla`, el título
+  con su palabra clave (como mucho 5 palabras), el letrero (como mucho 8 letras) y los rótulos (1 a 3 palabras).
+
+### 39-B. Montaje
+
+Piezas de `src/estilos/risografia.tsx` (léelas antes; no las edites: AdFlow las reemplaza en cada render):
+`<HojaRiso piezas fondo suelo imprime camara />` es la escena entera, con su lista de piezas de atrás hacia adelante;
+encima, `<TituloRiso texto clave />` y `<RotuloRiso texto x y />`.
+
+- Una pieza con `desde` se imprime tinta por tinta a partir de ese cuadro y queda completa unos 6 cuadros después:
+  ponlo un poco antes de la palabra que la nombra. Lo que ya estaba va sin `desde`.
+- Un objeto que no está en la lista se dibuja con `propio` y sus `trazos`: `tinta` es un color de `RISO` o la cantidad
+  de cada tinta (`[rosa, amarillo, azul]`, de 0 a 1; los valores intermedios muestran la trama), `a` con `y` hace un
+  degradado y `sobre` suma la tinta a lo de abajo.
+- El título va sobre el papel o un fondo claro, arriba, y ninguna figura lo tapa.
+- El corte es la hoja que se vuelve a imprimir (`imprime={0}` en la escena que entra) o en la acción (§1-E), nunca un
+  fundido cruzado; sin logo intermedio. Subtítulos de `voz.tsx` abajo, sobre el suelo.
+
+---
+
+## 40. ESTILO ESCENARIO 3D (cada idea es una máquina)
+
+Un **estilo visual** que no usa imágenes: un escenario oscuro con un solo foco y, bajo la luz, **una máquina u objeto en
+3D** de yeso blanco que cuenta la idea con su movimiento. Un único color marca lo que importa. Tono sobrio y elegante:
+sirve para explicar un problema, un proceso o el valor de un servicio sin mostrar pantallas ni personas.
+
+### 40-A. Guion
+
+- Todas las escenas, salvo la final, son `2d_escenario`; sin `real_imagen`, `real_clip`, prompts de imagen ni logo
+  intermedio.
+- **Una metáfora por escena**, que se entienda sin explicarla. Piezas listas: el **embudo** (entran muchos, pocos
+  pasan), la **banda** (algo entra sin procesar y sale listo), la **balanza** (qué pesa más), la **palanca** (un cambio
+  que enciende todo), los **engranajes** (un sistema que se traba y vuelve a andar), el **dominó** (una consecuencia
+  tras otra), el **celular** (los mensajes que llegan), las **monedas** (lo que se acumula) y el **reloj** (el tiempo
+  que se va). Otro objeto se puede pedir si se arma con formas simples.
+- La locución nombra lo que hace la máquina en el momento en que lo hace. El problema y la solución pueden usar la
+  misma máquina: primero se traba y después anda.
+- **El color es lo que importa** en cada escena: los clientes que se pierden, la caja lista, la ficha que queda en pie.
+- De 1 a 2 piezas por escena. En `cambios`, qué hace la máquina y en qué palabra; en `texto_pantalla`, el título con su
+  palabra clave (como mucho 5 palabras) y los rótulos (1 a 3 palabras).
+
+### 40-B. Montaje
+
+Piezas de `src/estilos/escenario.tsx` (léelas antes; no las edites: AdFlow las reemplaza en cada render):
+`<Escenario3D camara color foco>` y, dentro, las máquinas (`Embudo`, `Banda`, `Balanza`, `Palanca`, `Engranajes`,
+`Domino`, `Celular3D`, `Monedas`, `Reloj3D`) o `<Pieza3D>` con mallas propias y material `<Yeso />` o `<Acento />`;
+fuera, encima, `<TituloEscena texto clave />` y `<RotuloEscena texto x y />`; `<Apagon desde />` para los cortes.
+
+- El cuadro muestra unos 3,5 m de ancho en el centro: si una pieza se sale, aleja la cámara o baja su `escala`. La
+  `Banda` se sale a propósito.
+- La cámara se mueve siempre, despacio y sin cambiar de lado; en el momento clave se acerca a la pieza de color.
+- El momento clave cae en su palabra: `enciende`, `cuando`, `traba`, `arranca` y `cae` son cuadros de la escena. Con
+  `desde`, la pieza cae y se posa 10 cuadros después.
+- Un solo `color` en todo el video (puede ser el de la marca, si es intenso), el mismo en `Escenario3D` y `TituloEscena`.
+- Título arriba, sobre lo oscuro, sin tapar la pieza. Cada movimiento lleva su efecto de sonido.
+- Cortes con `Apagon` (la escena cambia en `desde` + 6) o en la acción (§1-E), nunca un fundido cruzado; sin logo
+  intermedio. Subtítulos de `voz.tsx` abajo.

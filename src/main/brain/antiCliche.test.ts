@@ -14,3 +14,10 @@ describe('anti-cliché rule', () => {
     expect(prompt({ brandFiles: [], feedback: 'el título más corto' })).not.toContain(RULE);
   });
 });
+
+it('the script asks for re-hooks, whatever the format, and to end on the answer', () => {
+  for (const p of [scriptPrompt('Demo'), scriptPrompt('Demo', 'Reglas del formato')]) {
+    expect(p).toContain('al menos 2 reenganches');
+    expect(p).toContain('Cuando llega la respuesta, el video termina');
+  }
+});

@@ -3,11 +3,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GUARD_SCRIPT, HEYGEN_PREFIXES, heygenMatcher } from './heygenMcp';
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex').slice(0, 16);
 const LINES = ['Frase uno.', 'Frase dos.', 'Frase tres.', 'Frase cuatro.'];
+
+// Each check starts a real Node process, several in a row: with the whole suite running, 5 s is not enough.
+vi.setConfig({ testTimeout: 30_000 });
 
 let dir: string;
 let limit: number | 'none';
