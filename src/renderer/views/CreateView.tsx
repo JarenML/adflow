@@ -6,10 +6,11 @@ import type { EpisodeState, LibraryItem, ProviderInfo, Settings, StepId } from '
 import { STEP_IDS } from '@shared/types';
 import { api } from '../lib/api';
 import { Timeline } from '../components/Timeline';
-import { Button, Card, cx, Empty, SectionTitle, Select, Tag } from '../components/ui';
+import { Button, Card, cx, Empty, SectionTitle, Select, Tag, Updated } from '../components/ui';
 import { defaultChoice, PrepOptions, type PrepChoice } from '../components/PrepOptions';
 import { CreatePlaybook } from '../components/OwnPlaybook';
 import { NewEpisodeModal } from '../components/NewEpisodeModal';
+import { StartSummary } from '../components/StartSummary';
 
 const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
@@ -33,6 +34,7 @@ export function CreateView({
   const [items, setItems] = useState<LibraryItem[]>();
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [at, setAt] = useState<number>();
   const [settings, setSettings] = useState<Settings>();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [choice, setChoice] = useState<PrepChoice>();
@@ -43,12 +45,15 @@ export function CreateView({
   const [error, setError] = useState('');
   /** «Nuevo episodio» (a business's case) or «Nuevo video» (Presentador, Reto, Informativo…). */
   const [creatingNew, setCreatingNew] = useState<'episode' | 'video' | null>(null);
+  /** The summary to accept before the script. */
+  const [confirming, setConfirming] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
     try {
       const list = await api.library();
       setItems(list);
+      setAt(Date.now());
       setLoadError('');
       return list;
     } catch (err) {
@@ -113,6 +118,7 @@ export function CreateView({
       void reload();
     } finally {
       setStarting(false);
+      setConfirming(false);
     }
   };
 
@@ -126,6 +132,7 @@ export function CreateView({
               <p className="mt-1 text-[13px] text-mute">Elige un episodio y configura su producción. Después, Claude escribirá el guion.</p>
             </div>
             <div className="flex items-center gap-2">
+              <Updated at={at} />
               <Button variant="ghost" icon={<RefreshCw className={cx('size-4', loading && 'animate-spin')} />} onClick={() => void reload()}>
                 Actualizar
               </Button>
@@ -261,13 +268,17 @@ export function CreateView({
         />
       )}
 
+      {confirming && item && choice && (
+        <StartSummary video={{ ...item, style: item.visualStyle ?? 'normal' }} choice={choice} providers={providers} settings={settings} busy={starting} onAccept={() => void next()} onClose={() => setConfirming(false)} />
+      )}
+
       {/* A bar fixed at the bottom with what is chosen and the way on, like SparkClip's Create. */}
       <div className="@container fixed bottom-0 left-[216px] right-0 z-20 border-t border-line bg-[#0b0d12]/95 backdrop-blur">
         <div className="flex items-center justify-between gap-4 px-4 py-3.5 @min-[64rem]:px-8">
           <p className="min-w-0 truncate text-[12.5px] text-mute">
             {error ? <span className="text-bad">{error}</span> : item ? <>Listo para empezar: <span className="font-medium text-ink">«{item.title}»</span> · {item.businessType}</> : 'Elige un episodio para continuar.'}
           </p>
-          <Button variant="primary" size="lg" disabled={!item || !choice} loading={starting} onClick={() => void next()}>
+          <Button variant="primary" size="lg" disabled={!item || !choice} loading={starting} onClick={() => setConfirming(true)}>
             Siguiente: Guion <ArrowRight className="size-4" />
           </Button>
         </div>

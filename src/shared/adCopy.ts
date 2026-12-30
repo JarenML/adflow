@@ -127,6 +127,9 @@ export function composeComments(md: string): Captions {
 /** The networks whose text is over their limit. */
 export const tooLong = (c: Captions): Network[] => NETWORKS.filter((n) => (c[n]?.length ?? 0) > NETWORK_INFO[n].max);
 
+/** Every network has its text: the panel (and a delivery) needs the four. */
+export const allTexts = (c: Captions) => NETWORKS.every((n) => c[n]?.trim());
+
 /** The hashtags a text carries (to show them apart). */
 export const hashtagsOf = (text: string): string[] => text.match(/#[\p{L}\p{N}_]+/gu) ?? [];
 

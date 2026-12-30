@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { composeCaptions, composeComments, hasLinkToken, NETWORK_INFO, NETWORKS, tooLong } from '@shared/adCopy';
 import { COVER_FORMATS, type CoverItem } from '@shared/covers';
+import { sendsToPanel } from '@shared/auto';
 import type { EpisodeState } from '@shared/types';
 import { SCRIPT_LIMITS, type RemoteEpisode } from './sources/teamAdmin';
 
@@ -35,6 +36,11 @@ export function projectEntries({ episode: e, remote, adCopy, video, feed, covers
   if (long.length) throw new Error(`Texto demasiado largo para ${long.map((n) => NETWORK_INFO[n].label).join(', ')}. Pide uno más corto.`);
 
   const files: ZipEntry[] = [];
+  const team = sendsToPanel(e);
+  // Without a panel the person publishes by hand: each network's text in a file of its own, ready to copy.
+  if (!team)
+    for (const n of NETWORKS)
+      if (captions[n]) files.push({ name: `textos/${n}.txt`, data: Buffer.from([captions[n], comments[n] && `\n--- Primer comentario ---\n${comments[n]}`].filter(Boolean).join('\n')) });
   const add = (name: string, rel: string) => {
     files.push({ name, file: path.join(e.dir, rel) });
     return name;
@@ -74,7 +80,7 @@ export function projectEntries({ episode: e, remote, adCopy, video, feed, covers
     !feed && 'el video 4:5',
     !NETWORKS.every((n) => captions[n]) && 'los textos de alguna red',
     !complete.length && 'las miniaturas',
-    e.source && !remote && 'el detalle del episodio (no se pudo leer del panel)',
+    team && !remote && 'el detalle del episodio (no se pudo leer del panel)',
   ].filter((m): m is string => Boolean(m));
   return { entries: [{ name: 'proyecto.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) }, ...files], missing };
 }

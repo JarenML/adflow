@@ -11,8 +11,9 @@ import { installTool, runDiagnostics } from './diagnostics';
 import { projectEntries, writeZip } from './exportProject';
 import { fileUrl, Pipeline } from './pipeline';
 import { mcpSetup, mcpState, runMcp, setMcp } from './mcp';
-import { COVER_FORMATS, coversToSend, type CoverVariant } from '@shared/covers';
-import { uploadedAs } from '@shared/finalVideo';
+import { COVER_FORMATS, coversToSend, panelHasCover, type CoverVariant } from '@shared/covers';
+import { videosInPanel, type DeliveryProgress } from '@shared/finalVideo';
+import { allTexts, composeCaptions } from '@shared/adCopy';
 import { clearMonitor, errorDetail, monitor, monitorFile, onMonitor, readMonitor } from './monitor';
 import type { MonitorEntry } from '@shared/monitor';
 import { episodeConfig, loadConfig, playbookOutline } from './playbook';
@@ -21,6 +22,8 @@ import { brandView, refreshOwnPlaybook, saveBrand, setBrandImage } from './ownPl
 import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamEpisode, fetchTeamIdentity, fetchTeamUser, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
+import { heygenKey, heygenPrefixes, heygenVoicesAt } from './providers/heygen';
+import { apiBalance } from './providers/heygenApi';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
 import { elevenSubscription } from './providers/elevenlabs';
 import { cachedMcpBalances, mcpServers, readMcpBalances } from './providers/mcpUsage';
@@ -189,7 +192,7 @@ function episodeOf(args: unknown[]): { episodeId?: string; episodeTitle?: string
 }
 
 /** Calls that only read: their failures are logged as warnings (the screen shows them already). */
-const READS = /^(episode|episodes|deletedEpisodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|teamUser|playbookStatus|monitor\w*)$/;
+const READS = /^(episode|episodes|deletedEpisodes|library|activity|queue|script|images|clips|clipCandidates|narration|voices|voicesAt|voiceById|voiceSample|adCopy|finalVideo|feedVideo|hasProject|renderReport|coversView|finalVideoUploads|claudeUsage|codexUsage|providerUsage|mcpBalances|teamIdentity|teamUser|playbookStatus|monitor\w*)$/;
 
 function handle<K extends keyof AdflowApi>(name: K, fn: (...args: any[]) => unknown) {
   ipcMain.handle(`adflow:${name}`, async (_e, ...args) => {
@@ -309,25 +312,44 @@ function registerIpc() {
     return pipeline.deleteEpisode(id);
   });
   handle('deletedEpisodes', () => pipeline.deletedEpisodes());
-  handle('uploadFinalVideo', (id: string) => whileSending(id, () => uploadVideo(id)));
   autoUpload = (id, variant) => whileSending(id, () => sendAll(id, variant));
-  // «Enviar todo al panel»: what is missing of the video, the texts and the miniaturas, in one go (never delivered).
-  handle('sendAll', (id: string, preferred?: CoverVariant) => whileSending(id, () => sendAll(id, preferred)));
+  const progress = (episodeId: string, part: DeliveryProgress['part'], state: DeliveryProgress['state'], pct?: number) =>
+    broadcast('delivery', { episodeId, part, state, pct } satisfies DeliveryProgress);
+  // What the panel does not have as it is now, in one go: the video, the texts and the miniaturas. It looks at what the
+  // panel really has, never at what AdFlow remembers, and stops with the reason when a part does not arrive.
   async function sendAll(id: string, preferred?: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay panel al que enviar.');
-    const video = pipeline.finalVideo(id);
-    const feed = pipeline.feedVideo(id);
-    const { videos } = await listFinalVideos(remote);
-    if (!video || !feed || !uploadedAs(video, videos) || !uploadedAs(feed, videos)) await uploadVideo(id);
-    if (pipeline.adCopy(id)) {
-      await pipeline.act(id, { step: 'publish', type: 'sendCaption' });
-      const c = pipeline.get(id).caption;
-      if (c?.error) throw new Error(`Los textos no llegaron al panel: ${c.error}`);
-    }
-    pipeline.reconcileCovers(id, (await listCovers(remote)).covers);
-    for (const i of coversToSend(pipeline.coverItems(id), preferred ?? pipeline.get(id).covers?.current)) await uploadCover(id, i.variant);
-    monitor({ level: 'info', area: 'panel', step: 'publish', message: 'Enviar todo al panel: completo.', ...episodeOf([id]) });
+    checkDelivery(id);
+    progress(id, 'video', 'working');
+    // The panel publishes the feeds in 4:5. Turned off in Preparación (or it failed): cut from the 9:16, free.
+    await pipeline.ensureFeed(id);
+    const video = pipeline.finalVideo(id)!;
+    const feed = pipeline.feedVideo(id)!;
+    if (!videosInPanel([video, feed], (await listFinalVideos(remote)).videos)) await uploadVideo(id);
+    progress(id, 'video', 'done');
+    progress(id, 'texts', 'working');
+    await pipeline.act(id, { step: 'publish', type: 'sendCaption' });
+    const c = pipeline.get(id).caption;
+    if (!c?.sentAt) throw new Error(`Los textos no llegaron al panel: ${c?.error ?? c?.pending ?? 'no hay conexión. Vuelve a intentarlo.'}`);
+    progress(id, 'texts', 'done');
+    progress(id, 'covers', 'working');
+    const { covers } = await listCovers(remote);
+    pipeline.reconcileCovers(id, covers);
+    for (const i of coversToSend(pipeline.coverItems(id), preferred ?? pipeline.get(id).covers?.current, !panelHasCover(covers))) await uploadCover(id, i.variant);
+    progress(id, 'covers', 'done');
+    monitor({ level: 'info', area: 'panel', step: 'publish', message: 'Video, textos y miniaturas en el panel.', ...episodeOf([id]) });
+  }
+  /** What has to exist on this computer to deliver, before anything is sent. */
+  function checkDelivery(id: string) {
+    const e = pipeline.get(id);
+    if (e.steps.publish.status === 'working' || e.covers?.status === 'working') throw new Error('Claude todavía está preparando los textos o las miniaturas: espera a que termine.');
+    const missing = [
+      !pipeline.finalVideo(id) && 'el video final',
+      !allTexts(composeCaptions(pipeline.adCopy(id) ?? '')) && 'el texto de alguna red',
+      !pipeline.coverItems(id).some((i) => i.complete) && 'una miniatura en 9:16 y 4:5',
+    ].filter(Boolean);
+    if (missing.length) throw new Error(`Falta ${missing.join(', ')}.`);
   }
   async function uploadVideo(id: string) {
     const remote = teamEpisode(id);
@@ -336,29 +358,35 @@ function registerIpc() {
     if (!video) throw new Error('Aún no hay video final (.mp4) en la carpeta del episodio.');
     const dir = pipeline.get(id).dir;
     const feed = pipeline.feedVideo(id);
-    // The panel publishes the feeds in 4:5: Entrega needs both formats.
-    if (!feed) throw new Error('Falta el video 4:5 (feed): renderízalo en el paso anterior y vuelve a subir.');
+    if (!feed) throw new Error('Falta el video 4:5 (feed).');
     const files = [{ path: path.join(dir, video.file), format: '9x16' as const }, { path: path.join(dir, feed.file), format: '4x5' as const }];
     let last = 0;
     const videos = await uploadFinalVideo(remote, files, (sent, total) => {
       // About 4 updates per second is plenty for a progress bar.
       if (sent === total || Date.now() - last > 250) {
         last = Date.now();
-        broadcast('videoUpload', { episodeId: id, sent, total });
+        progress(id, 'video', 'working', total ? Math.round((sent / total) * 100) : 0);
       }
     });
     // The video is in the bucket; the episode is Terminado only once it is marked delivered.
     monitor({ level: 'info', area: 'panel', step: 'publish', message: `Video final subido (v${videos[0]?.version ?? '?'}, 9:16 y 4:5).`, ...episodeOf([id]) });
     return videos;
   }
-  // «Marcar como entregado»: the panel checks video, texts and covers and makes it Terminado.
-  handle('deliver', (id: string) =>
-    whileSending(id, async () => {
+  // Entrega's one button (owner's decision, Dec 2026: sending is delivering, not part by part): sends what is missing
+  // and the panel, which checks it all is there, makes it Terminado. Without a panel it is only marked.
+  handle('deliver', async (id: string, cover?: CoverVariant) => {
+    if (sending.includes(id)) throw new Error('Este episodio ya se está enviando.');
+    return whileSending(id, async () => {
       const remote = teamEpisode(id);
-      if (remote) await deliverEpisode(remote);
+      if (remote) {
+        await sendAll(id, cover);
+        progress(id, 'deliver', 'working');
+        await deliverEpisode(remote);
+        progress(id, 'deliver', 'done');
+      } else checkDelivery(id);
       return pipeline.markDelivered(id);
-    }),
-  );
+    });
+  });
   // «Exportar ZIP»: what the panel would get, in a file to import there by hand (no connection needed).
   handle('exportProject', async (id: string) => {
     const remote = teamEpisode(id);
@@ -398,7 +426,6 @@ function registerIpc() {
     }
   });
   // One miniatura, both formats, as a new cover version: the panel makes it the current one.
-  handle('uploadCovers', (id: string, variant: CoverVariant) => whileSending(id, () => uploadCover(id, variant)));
   async function uploadCover(id: string, variant: CoverVariant) {
     const remote = teamEpisode(id);
     if (!remote) throw new Error('Este episodio no es de Producción de redes: no hay dónde subir las miniaturas.');
@@ -451,6 +478,7 @@ function registerIpc() {
   handle('clips', (id: string) => pipeline.clips(id));
   handle('clipCandidates', (id: string) => pipeline.clipCandidates(id));
   handle('narration', (id: string) => pipeline.narrationForPanel(id));
+  handle('voicesAt', (providerId: string) => (providerId === 'heygen-voice' ? heygenVoicesAt(getDataDir()) : undefined));
   handle('voices', (providerId: string, refresh?: boolean) => listVoices(providerId, getSecrets(), { dataDir: getDataDir(), refresh }));
   handle('previewVoice', (id: string, text: string) => pipeline.previewVoice(id, text));
   handle('previewNarration', (id: string, voiceId: string) => pipeline.previewNarration(id, voiceId));
@@ -497,7 +525,9 @@ function registerIpc() {
     } catch {
       /* no HeyGen run yet */
     }
-    return { elevenlabs, heygen };
+    const hgKey = heygenKey();
+    const heygenApi = hgKey ? await apiBalance(hgKey).catch((e: Error) => ({ unit: '', error: e.message })) : undefined;
+    return { elevenlabs, heygen, heygenApi };
   });
   // AdFlow's own MCP server, for other AIs to create videos here.
   handle('mcpState', () => mcpState());
@@ -505,7 +535,7 @@ function registerIpc() {
   handle('mcpCopy', (client: 'claude' | 'codex' | 'json') => clipboard.writeText(mcpSetup(client)));
   handle('mcpServers', () => mcpServers());
   handle('mcpBalances', () => cachedMcpBalances(getDataDir()));
-  handle('refreshMcpBalances', () => readMcpBalances(getDataDir()));
+  handle('refreshMcpBalances', async () => readMcpBalances(getDataDir(), await heygenPrefixes()));
   handle('teamIdentity', async () => {
     if (loadSettings().episodeSource === 'local') {
       const b = brandView();

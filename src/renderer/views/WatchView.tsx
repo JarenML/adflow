@@ -5,10 +5,10 @@ import { useState } from 'react';
 import { ArrowLeft, Eye, MonitorSmartphone, RefreshCw, UserRound } from 'lucide-react';
 import type { EpisodeState, LibraryItem } from '@shared/types';
 import { describeWatch, watchSteps } from '@shared/progress';
-import { Button, Card, cx, Tag, TeamStatusPill } from '../components/ui';
+import { Button, Card, cx, Tag, TeamStatusPill, Updated } from '../components/ui';
 import { Timeline } from '../components/Timeline';
 
-export function WatchView({ item, mine = false, onBack, onRefresh }: { item: LibraryItem; mine?: boolean; onBack: () => void; onRefresh: () => Promise<void> }) {
+export function WatchView({ item, mine = false, onBack, onRefresh, updatedAt }: { item: LibraryItem; mine?: boolean; onBack: () => void; onRefresh: () => Promise<void>; updatedAt?: number }) {
   const done = item.status === 'terminado' || item.status === 'publicado';
   const [refreshing, setRefreshing] = useState(false);
   const steps = watchSteps(item.status, item.step);
@@ -25,9 +25,12 @@ export function WatchView({ item, mine = false, onBack, onRefresh }: { item: Lib
         <Button size="sm" variant="ghost" icon={<ArrowLeft className="size-4" />} onClick={onBack}>
           Biblioteca
         </Button>
+        <span className="flex items-center gap-2">
+        <Updated at={updatedAt} />
         <Button size="sm" icon={<RefreshCw className={cx('size-4', refreshing && 'animate-spin')} />} disabled={refreshing} onClick={() => void refresh()}>
           Actualizar
         </Button>
+        </span>
       </div>
 
       <div className="mb-5">

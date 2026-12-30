@@ -2,20 +2,17 @@
 // styles: «Ilustrada» (Claude writes the copy and one image prompt per format, Codex draws the 9:16 and
 // the 4:5), «Intermedia» (Codex draws one scene, AdFlow sets the texts) or «Minimalista» (AdFlow composes it
 // from the episode's own pictures). One miniatura per style. Each miniatura
-// is one design in both formats: the person picks one and sends it whole to the team's panel, which makes
-// the last one sent the post's cover on Instagram and Facebook (LinkedIn and TikTok take it by hand). The
-// send bar keeps asking while a miniatura made is not in the panel.
+// is one design in both formats: the person picks one, and the delivery sends them whole to the team's panel, which makes
+// the last one sent the post's cover on Instagram and Facebook (LinkedIn and TikTok take it by hand).
 import { useState, type ReactNode } from 'react';
 import { CheckCircle2, ImageIcon, LayoutTemplate, Layers, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
 import { sendsToPanel } from '@shared/auto';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
-import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coverInPanel, coversPending, coversToSend, STYLE_VARIANT, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
+import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coverPick, coversPending, STYLE_VARIANT, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, inputCls, Tooltip } from '../components/ui';
-import { SendBar, SendToPanelButton } from '../components/SendToPanel';
-
-const errorText = (err: unknown) => String((err as Error).message ?? err).replace(/^.*?Error: /, '');
+import { SendBar } from '../components/SendToPanel';
 
 /** The hook with its highlighted words on a cyan band, as the cover shows them. */
 function Hook({ text, marked }: { text: string; marked: string[] }) {
@@ -75,7 +72,7 @@ function Thumb({ episode, file, url, format, width, label, children }: { episode
 /** Where a miniatura stands with the panel. */
 function SentBadge({ item }: { item: CoverItem }) {
   if (item.status === 'new') return <span className="text-faint">Sin enviar</span>;
-  if (item.status === 'changed') return <span className="text-amber-300">Cambió: envíala de nuevo</span>;
+  if (item.status === 'changed') return <span className="text-amber-300">Cambió: se envía al entregar</span>;
   return item.current ? (
     <span className="inline-flex items-center gap-1 text-ok">
       <CheckCircle2 className="size-3" /> Portada del panel · p{item.sent?.version}
@@ -120,7 +117,7 @@ function Miniatura({
           </span>
           {label}
         </button>
-        {item && <SentBadge item={item} />}
+        {item && sendsToPanel(episode) && <SentBadge item={item} />}
       </div>
       <div className="flex items-end gap-3">
         {COVER_FORMATS.map((format) => {
@@ -143,13 +140,10 @@ function Miniatura({
   );
 }
 
-export function CoversCard({ episode, step, locked = null }: { episode: EpisodeState; step: number; locked?: string | null }) {
-  const [view, reload] = useLive<CoversView>(() => api.coversView(episode.id), [episode.id], episode.id);
+export function CoversCard({ episode, step, locked = null, picked, onPick }: { episode: EpisodeState; step: number; locked?: string | null; picked: CoverVariant | null; onPick: (v: CoverVariant) => void }) {
+  const [view] = useLive<CoversView>(() => api.coversView(episode.id), [episode.id], episode.id);
   const [message, setMessage] = useState('');
   const [target, setTarget] = useState<'both' | VideoFormat>('both');
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<CoverVariant | null>(null);
 
   const state = episode.covers;
   const [style, setStyle] = useState<CoverStyle>(state?.style ?? 'ilustrada');
@@ -159,16 +153,14 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
   const composed = (style === 'intermedia' ? view?.mid : style === 'minimalista' ? view?.minimal : null)?.texto ?? null;
   const items = view?.items ?? [];
   const pending = coversPending(items);
-  const remoteCurrent = (view?.remote ?? []).find((c) => c.isCurrent);
   const ofStyle = items.filter((i) => variantStyle(i.variant) === style);
   const written = style === 'ilustrada' ? Boolean(plan) : Boolean(composed);
   const has = written || ofStyle.length > 0;
   const StyleIcon = STYLE_ICON[style];
-  // The miniatura to send: the one picked, or the first still to send, or the panel's.
   const complete = items.filter((i) => i.complete);
-  const selected = complete.find((i) => i.variant === picked) ?? pending[0] ?? complete.find((i) => i.current) ?? complete[0];
-  // Done once the panel's cover is a miniatura as it is now (the others need not go).
-  const done = coverInPanel(items);
+  const selected = coverPick(items, picked);
+  const team = sendsToPanel(episode);
+  const done = complete.length > 0;
   // The work in progress belongs to the style it was started with.
   const busyHere = working && (state?.style ?? 'ilustrada') === style;
 
@@ -179,22 +171,6 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
     void api.act(episode.id, { step: 'publish', type: 'coversFeedback', message: message.trim(), format: target === 'both' ? undefined : target, style });
     setMessage('');
   };
-  // One click sends every pending miniatura together; the selected one goes last, so it ends up as the panel's cover.
-  const queue = coversToSend(items, selected?.variant);
-  const upload = async () => {
-    if (!queue.length) return;
-    setError(null);
-    setUploading(true);
-    try {
-      for (const i of queue) await api.uploadCovers(episode.id, i.variant);
-      reload();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const offline =
     view && !view.team
       ? 'Este episodio no está conectado al panel de administración.'
@@ -225,7 +201,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
           </span>
           <div className="min-w-0">
             <h3 className="text-[15px] font-semibold text-ink">Miniaturas</h3>
-            <p className="text-[12px] text-mute">La portada del video en 9:16 y 4:5. El panel la pone sola en Instagram y Facebook.</p>
+            <p className="text-[12px] text-mute">La portada del video en 9:16 y 4:5.{team && ' El panel la pone sola en Instagram y Facebook.'}</p>
           </div>
         </div>
         {has && (
@@ -295,7 +271,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
                 variant={v}
                 item={ofStyle.find((i) => i.variant === v)}
                 selected={selected?.variant === v}
-                onSelect={() => setPicked(v)}
+                onSelect={() => onPick(v)}
                 spinner={spinner}
                 footer={
                   (v === 'ilustrada' || v === 'intermedia') && written
@@ -414,46 +390,24 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
           status={
             offline ? (
               <span className="text-faint">{offline}</span>
-            ) : error ? (
-              <span className="selectable text-bad" role="alert">
-                No se pudieron enviar las miniaturas: {error}
-              </span>
             ) : !complete.length ? (
-              <span className="text-faint">{locked ?? 'Crea las miniaturas para poder enviarlas.'}</span>
+              <span className="text-faint">{locked ?? 'Crea al menos una miniatura para poder entregar.'}</span>
             ) : (
               <span className="flex flex-col gap-0.5">
                 {pending.length ? (
                   <span className="text-ink">
-                    Falta enviar: <b className="font-semibold">{pending.map((i) => COVER_VARIANT_LABEL[i.variant]).join(', ')}</b>.
+                    Se enviará al entregar: <b className="font-semibold">{pending.map((i) => COVER_VARIANT_LABEL[i.variant]).join(', ')}</b>.
                   </span>
                 ) : (
                   <span className="flex items-start gap-1.5 text-ok">
                     <CheckCircle2 className="mt-px size-3.5 shrink-0" /> Todas las miniaturas están en el panel.
                   </span>
                 )}
-                <span className="text-faint">
-                  {selected && queue.length > 0 && (
-                    <>
-                      Se envían {queue.length > 1 ? `las ${queue.length} pendientes` : 'la seleccionada'} (9:16 y 4:5); {COVER_VARIANT_LABEL[selected.variant]} va al final y queda como portada.{' '}
-                    </>
-                  )}
-                  {state?.current
-                    ? `La portada del panel es ${COVER_VARIANT_LABEL[state.current]}${state.uploaded ? ` (p${state.uploaded.version})` : ''}; la última que envíes pasa a serlo.`
-                    : remoteCurrent
-                      ? `El panel tiene la portada p${remoteCurrent.version}.`
-                      : 'Aún no hay miniaturas en el panel.'}
-                </span>
+                {selected && <span className="text-faint">La portada será {COVER_VARIANT_LABEL[selected.variant]}.</span>}
               </span>
             )
           }
-        >
-          <SendToPanelButton
-            sent={!queue.length && Boolean(selected)}
-            sending={uploading}
-            disabled={working || !queue.length || Boolean(offline)}
-            onClick={() => void upload()}
-          />
-        </SendBar>
+        />
       )}
     </Card>
   );

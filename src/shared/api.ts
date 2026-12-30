@@ -19,8 +19,8 @@ import type {
   VoiceOption,
 } from './types';
 import type { Script, ScriptCheck } from './schemas';
-import type { FinalVideoUploads, RemoteVideo, VideoUploadProgress } from './finalVideo';
-import type { CoversView, RemoteCover } from './covers';
+import type { DeliveryProgress, FinalVideoUploads } from './finalVideo';
+import type { CoversView } from './covers';
 import type { PreviewLine } from './narrationPreview';
 
 /** An update downloaded and installed when AdFlow closes (or now, with restartToUpdate). */
@@ -127,8 +127,10 @@ export interface McpBalances {
 /** Balances of the paid providers, for the Uso view. */
 export interface ProviderUsageReport {
   elevenlabs: { connected: boolean; tier?: string; used?: number; limit?: number; resetsAt?: number; error?: string };
-  /** HeyGen is only reached through Claude Code: its premium balance as read after the last AdFlow run. */
+  /** HeyGen's premium balance as read after the last AdFlow run through Claude Code. */
   heygen: { remaining?: number; at?: string };
+  /** The API key's own balance, read now (free); only when the key goes first. */
+  heygenApi?: { remaining?: number; unit: string; error?: string };
 }
 
 export interface AdflowApi {
@@ -188,8 +190,6 @@ export interface AdflowApi {
   monitorClear(): Promise<void>;
   monitorFile(): Promise<string>;
   monitorLog(e: Pick<import('./monitor').MonitorEntry, 'level' | 'message' | 'detail'>): Promise<void>;
-  /** «Enviar todo al panel»: what is missing of the video, the texts and the miniaturas (`preferred` last: the cover). Never delivers. */
-  sendAll(id: string, preferred?: import('./covers').CoverVariant): Promise<void>;
   activity(id: string): Promise<ActivityEvent[]>;
   queue(): Promise<QueueSnapshot>;
 
@@ -209,6 +209,8 @@ export interface AdflowApi {
   previewNarration(id: string, voiceId: string): Promise<{ lines: PreviewLine[]; error?: string; missingEdge?: boolean }>;
   /** Local URL of a voice's recorded sample (ElevenLabs preview_url): free, no credits. */
   /** One voice by its ID (free), for a voice heard on the provider's site. */
+  /** When the catalog shown was read (only HeyGen's is kept on this computer). */
+  voicesAt(providerId: string): Promise<string | undefined>;
   voiceById(providerId: string, voiceId: string): Promise<VoiceOption>;
   voiceSample(voiceId: string, previewUrl: string): Promise<string>;
   adCopy(id: string): Promise<string | null>;
@@ -221,14 +223,14 @@ export interface AdflowApi {
   cropFeed(id: string): Promise<{ file: string; sizeMB: number }>;
   /** The versions of the final video already in the team admin (Producción de redes episodes). */
   finalVideoUploads(id: string): Promise<FinalVideoUploads>;
-  /** «Enviar al panel» del video final: uploads the newest render (9:16 and, if there is one, 4:5) as one version; progress arrives as 'videoUpload' events. */
-  uploadFinalVideo(id: string): Promise<RemoteVideo[]>;
   /** Entrega → Miniaturas: Claude's plan, the images on disk and the cover versions in the panel. */
   coversView(id: string): Promise<CoversView>;
-  /** «Enviar al panel» of one miniatura: its two formats as one cover version, which the panel makes its current cover. */
-  uploadCovers(id: string, variant: import('./covers').CoverVariant): Promise<RemoteCover[]>;
-  /** «Marcar como entregado»: with the video (9:16 and 4:5), texts and covers in the panel, the episode is Terminado. */
-  deliver(id: string): Promise<EpisodeState>;
+  /**
+   * Entrega's one button: sends to the panel whatever it does not have as it is now (video, texts, miniaturas; `cover`
+   * ends up as the cover) and leaves the episode delivered (Terminado). Without a panel it only marks it. Can be repeated:
+   * its progress arrives part by part as 'delivery' events.
+   */
+  deliver(id: string, cover?: import('./covers').CoverVariant): Promise<EpisodeState>;
   /** «Exportar ZIP»: saves the project as a ZIP the panel can import; `missing` says what it does not have yet. Null: cancelled. */
   exportProject(id: string): Promise<{ file: string; missing: string[] } | null>;
   renderReport(id: string): Promise<RenderReport | null>;
@@ -275,7 +277,7 @@ export interface AdflowApi {
   on(channel: 'queue', cb: (q: QueueSnapshot) => void): () => void;
   on(channel: 'update', cb: (u: UpdateState) => void): () => void;
   on(channel: 'claudeUsage', cb: (u: ClaudeUsage) => void): () => void;
-  on(channel: 'videoUpload', cb: (p: VideoUploadProgress) => void): () => void;
+  on(channel: 'delivery', cb: (p: DeliveryProgress) => void): () => void;
   /** The panel's address or token changed: the team and the person must be read again. */
   on(channel: 'teamConnection', cb: () => void): () => void;
   on(channel: 'monitor', cb: (e: import('./monitor').MonitorEntry) => void): () => void;
@@ -310,9 +312,7 @@ export const API_METHODS = [
   'hasProject',
   'cropFeed',
   'finalVideoUploads',
-  'uploadFinalVideo',
   'coversView',
-  'uploadCovers',
   'deliver',
   'exportProject',
   'renderReport',
@@ -329,7 +329,6 @@ export const API_METHODS = [
   'regenerate',
   'deleteEpisode',
   'deletedEpisodes',
-  'sendAll',
   'monitorEntries',
   'monitorClear',
   'monitorFile',
@@ -346,6 +345,7 @@ export const API_METHODS = [
   'voices',
   'previewVoice',
   'previewNarration',
+  'voicesAt',
   'voiceById',
   'voiceSample',
   'openPath',

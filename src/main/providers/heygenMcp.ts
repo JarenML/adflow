@@ -1,5 +1,6 @@
 // HeyGen voices through the HeyGen connector of the person's Claude account (claude.ai → Connectors,
-// named "HeyGen"), or a local HeyGen MCP of their Claude Code as a fallback (no API key in AdFlow). AdFlow
+// named "HeyGen"), or a local HeyGen MCP of their Claude Code (heygen.ts picks which; with an API key,
+// heygenApi.ts). AdFlow
 // cannot call the MCP itself, so Claude does the MCP part with a fixed recipe and writes the result
 // to a JSON file that AdFlow reads:
 // - the voice catalog (free: listing voices spends nothing), cached for a week;
@@ -10,14 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { VoiceOption } from '@shared/types';
 import { runBrain, type BrainEvent, type BrainUsageTag } from '../brain/claudeCli';
+import { saveAudio } from './heygenApi';
 
 /**
  * Tool prefixes of HeyGen: the claude.ai connector named "HeyGen" (shared by everyone who signs in with
- * the same Claude account) and the local MCP named "heygen" (`claude mcp add`), as a fallback.
+ * the same Claude account) and the local MCP named "heygen" (`claude mcp add`).
  */
 export const HEYGEN_PREFIXES = ['mcp__claude_ai_HeyGen__', 'mcp__heygen__'] as const;
-/** The same HeyGen tool under every prefix, for allowedTools. */
-const hg = (tool: string) => HEYGEN_PREFIXES.map((p) => p + tool);
+/** The same HeyGen tool under each prefix, for allowedTools. */
+const hg = (tool: string, prefixes: readonly string[]) => prefixes.map((p) => p + tool);
 /** A hook matcher (regex) for a HeyGen tool under any prefix. */
 export const heygenMatcher = (tool: string) => `^mcp__(claude_ai_HeyGen|heygen)__${tool}$`;
 const CATALOG_DAYS = 7;
@@ -25,7 +27,7 @@ const CATALOG_DAYS = 7;
 const SYSTEM = `Eres el operador de voces de AdFlow. Solo usas las herramientas de HeyGen que te permiten y escribes
 el archivo de resultado que se te pide. No haces preguntas ni generas nada que no se te pida. Escribe en español.`;
 
-interface RawVoice {
+export interface RawVoice {
   voice_id: string;
   name: string;
   language?: string;
@@ -77,23 +79,40 @@ function cacheOptions(c: { public?: RawVoice[]; private?: RawVoice[]; extra?: Ra
   return out;
 }
 
-/**
- * The HeyGen catalog, cached for a week: every public Spanish voice, the 100 best English ones and
- * the workspace's own voices. (All English pages took ~6 minutes; the videos are in Spanish.)
- */
-export async function heygenVoices(dataDir: string, opts: { refresh?: boolean; configDir?: string } = {}): Promise<VoiceOption[]> {
-  const cache = path.join(dataDir, 'heygen-voices.json');
+/** The catalog kept on this computer: one for the MCP ways, another for the API key. */
+export const catalogFile = (dataDir: string, api: boolean) => path.join(dataDir, api ? 'heygen-voices-api.json' : 'heygen-voices.json');
+
+/** When the kept catalog was read. */
+export const voicesAt = (cache: string): string | undefined => readJson<HeygenCache>(cache)?.at;
+
+/** The HeyGen catalog, kept for a week; the last one stays when it cannot be read again. */
+export async function cachedVoices(cache: string, refresh: boolean | undefined, read: () => Promise<{ public?: RawVoice[]; private?: RawVoice[] }>): Promise<VoiceOption[]> {
   const cached = readJson<HeygenCache>(cache);
-  const fresh = cached && Date.now() - Date.parse(cached.at) < CATALOG_DAYS * 86_400_000;
-  if (!cached || !fresh || opts.refresh) {
-    const work = path.join(dataDir, 'heygen');
-    fs.mkdirSync(work, { recursive: true });
-    const out = path.join(work, 'voices.json');
-    fs.rmSync(out, { force: true });
-    const res = await runBrain({
-      cwd: work,
-      system: SYSTEM,
-      prompt: `Las herramientas de HeyGen pueden tardar en cargar: si aún no aparecen, espera con \`sleep 10\` y vuelve a
+  if (cached && !refresh && Date.now() - Date.parse(cached.at) < CATALOG_DAYS * 86_400_000) return cacheOptions(cached);
+  try {
+    const got = await read();
+    const next: HeygenCache = { at: new Date().toISOString(), public: got.public ?? [], private: got.private ?? [], extra: cached?.extra ?? [] };
+    fs.writeFileSync(cache, JSON.stringify(next), 'utf8');
+    return cacheOptions(next);
+  } catch (err) {
+    if (cached) return cacheOptions(cached);
+    throw err;
+  }
+}
+
+/**
+ * The catalog read by Claude: every public Spanish voice, the 100 best English ones and the workspace's
+ * own voices. (All English pages took ~6 minutes; the videos are in Spanish.)
+ */
+export async function mcpVoices(dataDir: string, prefixes: readonly string[]): Promise<{ public?: RawVoice[]; private?: RawVoice[] }> {
+  const work = path.join(dataDir, 'heygen');
+  fs.mkdirSync(work, { recursive: true });
+  const out = path.join(work, 'voices.json');
+  fs.rmSync(out, { force: true });
+  const res = await runBrain({
+    cwd: work,
+    system: SYSTEM,
+    prompt: `Las herramientas de HeyGen pueden tardar en cargar: si aún no aparecen, espera con \`sleep 10\` y vuelve a
 intentar (hasta 2 minutos). No escribas el resultado hasta terminar.
 
 Arma el catálogo de voces de HeyGen con list_voices (listar no gasta créditos):
@@ -103,38 +122,36 @@ Arma el catálogo de voces de HeyGen con list_voices (listar no gasta créditos)
 Escribe ${out.replace(/\\/g, '/')} con este JSON (copia los campos tal cual vienen, sin inventar):
 {"public": [{"voice_id": "…", "name": "…", "language": "es", "locale": "es-MX", "gender": "female", "mode": "instant", "preview_audio_url": "…"}], "private": [ …igual… ]}
 Responde en una línea cuántas voces escribiste.`,
-      tools: ['Write', 'Bash'],
-      allowedTools: [...hg('list_voices'), 'Bash(sleep:*)'],
-      accountMcp: true,
-      model: 'sonnet',
-      effort: 'low',
-      configDir: opts.configDir,
-    });
-    const got = readJson<{ public?: RawVoice[]; private?: RawVoice[] }>(out);
-    if (!got || (!got.public?.length && !got.private?.length)) {
-      if (cached) return cacheOptions(cached);
-      throw new Error(
-        `No se pudo leer el catálogo de HeyGen: ${res.error || res.text || 'sin respuesta'}. Revisa que el conector de HeyGen esté conectado en claude.ai → Connectors (con el nombre «HeyGen»).`.slice(0, 400),
-      );
-    }
-    const next: HeygenCache = { at: new Date().toISOString(), public: got.public ?? [], private: got.private ?? [], extra: cached?.extra ?? [] };
-    fs.writeFileSync(cache, JSON.stringify(next), 'utf8');
-    return cacheOptions(next);
-  }
-  return cacheOptions(cached);
+    tools: ['Write', 'Bash'],
+    allowedTools: [...hg('list_voices', prefixes), 'Bash(sleep:*)'],
+    accountMcp: true,
+    model: 'sonnet',
+    effort: 'low',
+  });
+  const got = readJson<{ public?: RawVoice[]; private?: RawVoice[] }>(out);
+  if (got?.public?.length || got?.private?.length) return got;
+  throw new Error(`No se pudo leer el catálogo de HeyGen: ${res.error || res.text || 'sin respuesta'}. Revisa la conexión de HeyGen en Ajustes → Proveedores.`.slice(0, 400));
 }
 
 /**
- * One HeyGen voice by its ID (get_voice, free), for a voice heard on HeyGen's site that is not in the
- * catalog AdFlow keeps. It is saved with the catalog so it stays in the list.
+ * One HeyGen voice by its ID (free), for a voice heard on HeyGen's site that is not in the catalog
+ * AdFlow keeps. It is saved with the catalog so it stays in the list.
  */
-export async function heygenVoiceById(dataDir: string, voiceId: string, opts: { configDir?: string } = {}): Promise<VoiceOption> {
+export async function cachedVoice(cache: string, voiceId: string, read: () => Promise<RawVoice>): Promise<VoiceOption> {
   if (!/^[A-Za-z0-9]{16,40}$/.test(voiceId)) throw new Error('Ese ID de voz no es válido.');
-  const cache = path.join(dataDir, 'heygen-voices.json');
   const known = readJson<HeygenCache>(cache);
   const already = known && [...(known.extra ?? []), ...known.private, ...known.public].find((v) => v.voice_id === voiceId);
   if (already) return toOption(already, !!known?.private.some((v) => v.voice_id === voiceId));
+  const got = await read();
+  if (got.status && got.status !== 'ACTIVE') throw new Error(`Esa voz de HeyGen no está disponible (estado ${got.status}).`);
+  const voice: RawVoice = { ...got, voice_id: voiceId };
+  const base: HeygenCache = known ?? { at: new Date(0).toISOString(), public: [], private: [] };
+  fs.writeFileSync(cache, JSON.stringify({ ...base, extra: [voice, ...(base.extra ?? []).filter((v) => v.voice_id !== voiceId)] }), 'utf8');
+  return toOption(voice, false);
+}
 
+/** get_voice through Claude. */
+export async function mcpVoice(dataDir: string, voiceId: string, prefixes: readonly string[]): Promise<RawVoice> {
   const work = path.join(dataDir, 'heygen');
   fs.mkdirSync(work, { recursive: true });
   const out = path.join(work, `voice-${voiceId}.json`);
@@ -150,21 +167,14 @@ copiando los campos tal cual vienen:
 {"voice_id": "…", "name": "…", "language": "…", "locale": "…", "gender": "…", "mode": "…", "status": "…", "preview_audio_url": "…"}
 Si HeyGen responde que no existe o da error, escribe {"error": "<el mensaje de HeyGen>"}. Responde en una línea qué escribiste.`,
     tools: ['Write', 'Bash'],
-    allowedTools: [...hg('get_voice'), 'Bash(sleep:*)'],
+    allowedTools: [...hg('get_voice', prefixes), 'Bash(sleep:*)'],
     accountMcp: true,
     model: 'sonnet',
     effort: 'low',
-    configDir: opts.configDir,
   });
   const got = readJson<RawVoice & { error?: string }>(out);
-  if (!got?.voice_id) {
-    throw new Error(`HeyGen no encontró la voz con ese ID: ${got?.error || res.error || res.text || 'sin respuesta'}`.slice(0, 300));
-  }
-  if (got.status && got.status !== 'ACTIVE') throw new Error(`Esa voz de HeyGen no está disponible (estado ${got.status}).`);
-  const voice: RawVoice = { ...got, voice_id: voiceId };
-  const base: HeygenCache = known ?? { at: new Date(0).toISOString(), public: [], private: [] };
-  fs.writeFileSync(cache, JSON.stringify({ ...base, extra: [voice, ...(base.extra ?? []).filter((v) => v.voice_id !== voiceId)] }), 'utf8');
-  return toOption(voice, false);
+  if (got?.voice_id) return got;
+  throw new Error(`HeyGen no encontró la voz con ese ID: ${got?.error || res.error || res.text || 'sin respuesta'}`.slice(0, 300));
 }
 
 /**
@@ -271,6 +281,8 @@ export interface HeygenSpeechResult {
   errors: Record<string, string>;
   creditsBefore?: number;
   creditsAfter?: number;
+  /** With the API key: what its balance is counted in (it is not the plan's premium credits). */
+  apiUnit?: string;
   error?: string;
 }
 
@@ -282,6 +294,7 @@ export async function heygenSpeech(opts: {
   lines: HeygenLine[];
   /** Premium credits this run may spend at most, measured on the real balance after every line (Infinity: no limit). */
   creditLimit: number;
+  prefixes: readonly string[];
   configDir?: string;
   signal?: AbortSignal;
   onEvent?: (e: BrainEvent) => void;
@@ -323,7 +336,7 @@ Receta:
 {"credits_before": 1014, "credits_after": 1010, "lines": [{"id": "n01", "audio_url": "url del audio", "error": null}]}
 No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
     tools: ['Write', 'Bash'],
-    allowedTools: [...hg('create_speech_without_player'), ...hg('get_current_user'), 'Bash(sleep:*)'],
+    allowedTools: [...hg('create_speech_without_player', opts.prefixes), ...hg('get_current_user', opts.prefixes), 'Bash(sleep:*)'],
     accountMcp: true,
     model: 'sonnet',
     effort: 'low',
@@ -360,13 +373,9 @@ No descargues los audios: AdFlow lo hace. Responde en una línea qué pasó.`,
       continue;
     }
     try {
-      const r = await fetch(l.audio_url, { signal: opts.signal });
-      if (!r.ok) throw new Error(`descarga ${r.status}`);
-      const file = path.join(opts.outDir, `${l.id}.mp3`);
-      fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
-      result.files[l.id] = file;
+      result.files[l.id] = await saveAudio(l.audio_url, path.join(opts.outDir, `${l.id}.mp3`), opts.signal);
     } catch (err) {
-      result.errors[l.id] = `No se pudo descargar el audio: ${String((err as Error)?.message ?? err)}`;
+      result.errors[l.id] = (err as Error).message;
     }
   }
   return result;

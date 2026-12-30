@@ -1,8 +1,8 @@
 // Entrega, in order (owner's decision, Dec 2026): 1) the final video in 9:16 and 4:5, 2) the ad
-// texts Claude writes, one per network (sent on their own to the team's panel, which publishes each
-// with the video in its network), 3) the miniaturas, and 4) «Marcar como entregado», once the three are
-// in the panel: only then is the episode Terminado (Entrega aprobada) and enters the panel's publishing
-// queue. Publicado is marked by the team in the panel (robles.ai), not here.
+// texts Claude writes, one per network, 3) the miniaturas, and 4) one button that sends the three to the
+// team's panel and leaves the episode delivered: Terminado (Entrega aprobada), in the panel's publishing
+// queue. The parts are not sent one by one, and what the panel has never blocks the button. Without a panel
+// (one's own playbook) nothing is sent: the person publishes it. Publicado is marked in the panel, not here.
 //
 // Layout: a checklist of where the delivery stands on top, then the four steps one under the other.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
@@ -30,17 +30,19 @@ import {
   X,
 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
-import { FORMAT_LABEL, uploadedAs, versionsOf, type FinalVideoUploads } from '@shared/finalVideo';
+import { versionsOf, videosInPanel, type FinalVideoUploads } from '@shared/finalVideo';
 import { sendsToPanel } from '@shared/auto';
-import { coverInPanel, type CoversView } from '@shared/covers';
+import { coverInPanel, coverPick, type CoverVariant, type CoversView } from '@shared/covers';
 import { api, useLive } from '../lib/api';
 import { Button, Card, cx, Modal, Tooltip } from '../components/ui';
 import { PostAccount, PostMockup, type PostMedia } from '../components/PostMockup';
-import { adCopySections as sections, composeCaptions, composeComments, NETWORK_INFO, NETWORKS, type Captions, type Network } from '@shared/adCopy';
+import { adCopySections as sections, allTexts, composeCaptions, composeComments, NETWORK_INFO, NETWORKS, type Captions, type Network } from '@shared/adCopy';
 import { SocialIcon } from '../components/SocialIcon';
 import { FormatSwitch } from '../components/FormatSwitch';
 import { CoversCard } from './CoversCard';
-import { SendBar, SendToPanelButton } from '../components/SendToPanel';
+import { SendBar } from '../components/SendToPanel';
+import { DeliverDialog, UnrenderedNote } from '../components/DeliverDialog';
+import { clearDelivery, sendDelivery, useDelivery } from '../lib/delivery';
 
 const shortDate = (iso: string) => new Date(iso).toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (n: number) => n.toLocaleString('es-PE');
@@ -149,7 +151,7 @@ function LinkRow({ network, url }: { network: Network; url: string }) {
 
 const LINK_HELP: Record<'bio' | 'comment', string> = {
   bio: 'En esta red el enlace del post no se puede pulsar: va en el enlace del perfil (bio), y el texto invita a ir allí.',
-  comment: 'Esta red reduce el alcance de los posts con enlace: el panel lo publica como primer comentario, justo después del post. Si la red no le deja comentar, pone el enlace en el texto en lugar de «👇 Enlace en el primer comentario».',
+  comment: 'Esta red reduce el alcance de los posts con enlace: va como primer comentario, justo después del post. Si la red no deja comentar, el enlace va en el texto en lugar de «👇 Enlace en el primer comentario».',
 };
 
 /** Characters used against the network's limit. */
@@ -322,10 +324,10 @@ function syncState(episode: EpisodeState, texts: Captions, comments: Captions): 
       : current && c?.pending
         ? { tone: 'warn', short: 'Pendiente', long: c.pending }
         : current && c?.queued
-          ? { tone: 'idle', short: 'Se enviará al reconectar', long: 'Sin conexión: los textos se enviarán al panel al reconectar.' }
+          ? { tone: 'idle', short: 'Sin conexión', long: 'No había conexión: se enviarán al entregar (paso 4).' }
           : current && c?.error
             ? { tone: 'bad', short: 'No se enviaron', long: `No se pudieron enviar al panel: ${c.error}` }
-            : { tone: 'idle', short: 'Sin enviar', long: 'Estos textos todavía no están en el panel.' };
+            : { tone: 'idle', short: 'Sin enviar', long: 'Se enviarán al panel al entregar (paso 4).' };
   return { ...s, current, sent };
 }
 
@@ -336,25 +338,15 @@ const TONE: Record<SyncState['tone'], string> = {
   idle: 'text-mute bg-white/[0.04] border-line-2',
 };
 
-/** The texts' send bar: where they stand in the panel and «Enviar al panel» (like the video and the miniaturas, they go only when it is pressed). */
+/** Where the texts stand in the panel. */
 function SyncControl({ episode, state }: { episode: EpisodeState; state: ReturnType<typeof syncState> }) {
-  const [sending, setSending] = useState(false);
   if (!sendsToPanel(episode)) return null;
-  const send = async () => {
-    setSending(true);
-    try {
-      await api.act(episode.id, { step: 'publish', type: 'sendCaption' });
-    } finally {
-      setSending(false);
-    }
-  };
   const details = (
     <>
       <span className="block text-ink">{state.long}</span>
       <span className="mt-1 block">El panel publica cada texto con el video en su red y, en LinkedIn y Facebook, deja el enlace como primer comentario.</span>
     </>
   );
-  // The same send bar as the video and the miniaturas: where the texts stand, and «Enviar al panel».
   return (
     <SendBar
       className="mt-4 pt-4"
@@ -366,9 +358,7 @@ function SyncControl({ episode, state }: { episode: EpisodeState; state: ReturnT
           </span>
         </Tooltip>
       }
-    >
-      <SendToPanelButton sent={state.sent} sending={sending} onClick={() => void send()} />
-    </SendBar>
+    />
   );
 }
 
@@ -386,13 +376,12 @@ function AdTextStep({ episode, copy, texts, comments, sync, locked, media }: { e
       {/* Header: number, title (the long explanation in the «i»), panel sync and a new version. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <StepBadge n={2} done={Boolean(copy) && (!sendsToPanel(episode) || sync.sent)} locked={Boolean(locked) && !copy} />
+          <StepBadge n={2} done={allTexts(texts)} locked={Boolean(locked) && !copy} />
           <div className="min-w-0">
             <div className="flex items-center gap-1">
               <h3 className="text-[15px] font-semibold text-ink">Texto del anuncio</h3>
               <InfoTip label="Cómo se escriben los textos">
-                Claude escribe un post distinto para cada red, pensado para cómo esa red da alcance: gancho en la primera línea, hashtags precisos y el enlace donde no le quita alcance. Llegan al
-                panel cuando pulsas «Enviar al panel».
+                Claude escribe un post distinto para cada red, pensado para cómo esa red da alcance: gancho en la primera línea, hashtags precisos y el enlace donde no le quita alcance.
               </InfoTip>
             </div>
             <p className="text-[12px] text-mute">Un post por red, listo para publicar con el video.</p>
@@ -596,9 +585,8 @@ function VideoLightbox({
 const CARD_H = 'clamp(300px, calc(100vh - 500px), 560px)';
 
 /**
- * Step 1: the render to check, 9:16 and 4:5 side by side, and «Enviar al panel», which sends both
- * formats to the team admin (it keeps every version). Without the 4:5 it cannot be uploaded. If the
- * upload fails, the message shows under the button to retry. Uploading does not finish the episode: step 4 does.
+ * Step 1: the render to check, 9:16 and 4:5 side by side. Both
+ * go to the team admin with the delivery (step 4), which keeps every version.
  */
 function VideoDeliveryCard({
   episode,
@@ -606,18 +594,14 @@ function VideoDeliveryCard({
   video,
   feed,
   info,
-  reload,
 }: {
   episode: EpisodeState;
   ready: boolean;
   video: { file: string; size: number; url: string } | null | undefined;
-  feed: { file: string; url: string } | null | undefined;
+  feed: { file: string; size: number; url: string } | null | undefined;
   info: FinalVideoUploads | null | undefined;
-  reload: () => void;
 }) {
-  const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<number | null>(null);
+  const team = sendsToPanel(episode);
   const reelPlayer = useRef<HTMLVideoElement>(null);
   const feedPlayer = useRef<HTMLVideoElement>(null);
   /** The large view: which format and from where; its 9:16 / 4:5 switch can change the format. */
@@ -629,50 +613,22 @@ function VideoDeliveryCard({
     v?.pause();
   };
 
-  useEffect(
-    () =>
-      api.on('videoUpload', (p) => {
-        if (p.episodeId === episode.id) setProgress({ sent: p.sent, total: p.total });
-      }),
-    [episode.id],
-  );
-
-  const uploading = progress !== null;
-  const versions = versionsOf(info?.videos ?? []);
-  const latest = versions.find((v) => v.isCurrent) ?? versions[0];
-  // The same render (name and size) already went up: say so, but still allow uploading it again.
-  const same = video && info ? uploadedAs(video, info.videos) : null;
-
-  const upload = async () => {
-    setError(null);
-    setDone(null);
-    setProgress({ sent: 0, total: 0 });
-    try {
-      const v = await api.uploadFinalVideo(episode.id);
-      setDone(v[0]?.version ?? null);
-      reload();
-    } catch (err) {
-      // Electron wraps the message: «Error invoking remote method 'adflow:…': Error: <message>».
-      setError(String((err as Error).message ?? err).replace(/^.*?Error: /, ''));
-    } finally {
-      setProgress(null);
-    }
-  };
-
-  const pct = progress && progress.total ? Math.round((progress.sent / progress.total) * 100) : 0;
-  const blocked = !video
+  const latest = versionsOf(info?.videos ?? []).find((v) => v.isCurrent);
+  const same = Boolean(video && info && videosInPanel(feed ? [video, feed] : [video], info.videos));
+  const note = !video
     ? 'Aún no hay video final (.mp4) en la carpeta del episodio: renderízalo en el paso anterior.'
-    : !feed
-      ? 'Falta el video 4:5 (feed): renderízalo en el paso anterior. Se suben los dos formatos.'
-      : null;
-  const offline =
-    info && !info.team
-      ? 'Este episodio no se envía a ningún panel: los videos están en su carpeta.'
-      : info?.error
-        ? `No se pudo consultar el panel de administración: ${info.error}`
-        : info && !info.storage
-          ? 'El panel de administración todavía no tiene configurado el almacenamiento de videos.'
-          : null;
+    : !feed && team
+      ? 'Sin 4:5: al entregar, AdFlow lo recorta del 9:16 (gratis), porque el panel publica los feeds en ese formato.'
+      : !feed
+        ? `Solo hay 9:16. Si quieres también el 4:5, ${episode.feed45 === false ? 'actívalo en Preparación y créalo en Render final' : 'créalo en Render final'}.`
+        : null;
+  const offline = !team
+    ? null
+    : info?.error
+      ? `No se pudo consultar el panel de administración: ${info.error}`
+      : info && !info.storage
+        ? 'El panel de administración todavía no tiene configurado el almacenamiento de videos.'
+        : null;
 
   return (
     <Card className="overflow-hidden">
@@ -681,12 +637,11 @@ function VideoDeliveryCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
             <h3 className="text-[15px] font-semibold text-ink">Video final</h3>
-            <InfoTip label="Qué pasa al enviar el video">
-              Envía el render al panel en sus dos formatos: 9:16 para Reels y TikTok y 4:5 para los feeds. Después vienen los textos y las miniaturas; el episodio se
-              termina recién al marcarlo como entregado (paso 4).
+            <InfoTip label="Para qué es cada formato">
+              El 9:16 es para Reels y TikTok y el 4:5, para los feeds. Después vienen los textos y las miniaturas, y todo se entrega junto en el paso 4.
             </InfoTip>
           </div>
-          <p className="text-[12px] text-mute">{sendsToPanel(episode) ? 'Revisa los dos formatos y envíalos al panel.' : 'Revisa los dos formatos.'}</p>
+          <p className="text-[12px] text-mute">Revisa los dos formatos.</p>
         </div>
         <Tooltip content="Abrir la carpeta del episodio">
           <Button size="sm" variant="ghost" icon={<FolderOpen className="size-3.5" />} onClick={() => api.openPath(episode.dir)} aria-label="Abrir carpeta" />
@@ -700,7 +655,7 @@ function VideoDeliveryCard({
       <div className="border-y border-line bg-[#0a0c11] px-4 py-4">
         <div className="mx-auto grid grid-cols-[45fr_64fr] gap-4" style={{ maxWidth: `calc(${CARD_H} * 1.3625 + 1rem)` }}>
           <FormatPlayer label="9:16" use="Reels y TikTok" ratio="9 / 16" clip={video} player={reelPlayer} onLarge={() => openLarge(false)} />
-          <FormatPlayer label="4:5" use="Feed" ratio="4 / 5" clip={feed} player={feedPlayer} onLarge={() => openLarge(true)} />
+          <FormatPlayer label="4:5" use="Feed" ratio="4 / 5" off={episode.feed45 === false} clip={feed} player={feedPlayer} onLarge={() => openLarge(true)} />
         </div>
       </div>
 
@@ -719,47 +674,21 @@ function VideoDeliveryCard({
         />
       )}
 
-      {/* The send bar, the same in the three sections: status on the left, «Enviar al panel» on the right. */}
-      <SendBar
-        className="px-4 py-3"
-        progress={uploading ? pct : undefined}
-        status={
-          blocked ? (
-            <span className="flex items-start gap-1.5 text-faint">
-              <Lock className="mt-px size-3.5 shrink-0" /> {blocked}
-            </span>
-          ) : offline ? (
-            <span className="text-faint">{offline}</span>
-          ) : error ? (
-            <span className="selectable text-bad" role="alert">
-              No se pudo enviar el video final: {error}
-            </span>
-          ) : done !== null ? (
-            <span className="flex items-start gap-1.5 text-ok">
-              <CheckCircle2 className="mt-px size-3.5 shrink-0" /> En el panel como versión {done}. Sigue con los textos (paso 2).
-            </span>
-          ) : uploading ? (
-            <span className="text-mute">Enviando el 9:16 y el 4:5 al panel…</span>
-          ) : (
-            <span className={cx('flex items-start gap-1.5', same ? 'text-ok' : 'text-faint')}>
-              {same && <CheckCircle2 className="mt-px size-3.5 shrink-0" />}
-              {same
-                ? `En el panel como versión ${same.version}.`
-                : latest
-                  ? `Última versión en el panel: v${latest.version} · ${latest.formats.map((f) => FORMAT_LABEL[f]).join(' + ')} · ${shortDate(latest.createdAt)}`
-                  : 'Aún no se envió ningún video final de este episodio.'}
-            </span>
-          )
-        }
-      >
-        <SendToPanelButton
-          sent={ready}
-          sending={uploading}
-          percent={progress?.total ? pct : undefined}
-          disabled={Boolean(blocked) || Boolean(offline)}
-          onClick={() => void upload()}
+      {(note || team) && (
+        <SendBar
+          className="px-4 py-3"
+          status={
+            offline ? (
+              <span className="text-warn">{offline}</span>
+            ) : (
+              <span className={cx('flex items-start gap-1.5', same ? 'text-ok' : 'text-faint')}>
+                {same && <CheckCircle2 className="mt-px size-3.5 shrink-0" />}
+                {note ?? (same ? `En el panel como versión ${latest?.version}.` : latest ? `El panel tiene otra versión (v${latest.version}): esta se enviará al entregar (paso 4).` : 'Se enviará al panel al entregar (paso 4).')}
+              </span>
+            )
+          }
         />
-      </SendBar>
+      )}
     </Card>
   );
 }
@@ -770,9 +699,12 @@ function FormatPlayer({
   use,
   ratio,
   clip,
+  off,
   player,
   onLarge,
 }: {
+  /** Turned off in Preparación. */
+  off?: boolean;
   label: string;
   use: string;
   ratio: string;
@@ -813,7 +745,7 @@ function FormatPlayer({
           </>
         ) : (
           <div className="absolute inset-0 grid place-items-center rounded-lg border border-dashed border-line-2 p-3 text-center text-[12px] text-faint">
-            Aún no hay video {label}: renderízalo en el paso anterior.
+            {off ? `El ${label} está apagado en Preparación.` : `Aún no hay video ${label}: renderízalo en el paso anterior.`}
           </div>
         )}
       </div>
@@ -860,41 +792,26 @@ function DeliveryChecklist({ items }: { items: { label: string; done: boolean; h
 }
 
 /**
- * Step 4: «Marcar como entregado», once the video (9:16 and 4:5), the texts and the miniaturas are in
- * the panel. The panel checks them again and makes the episode Terminado (Entrega aprobada), which puts
- * it in its publishing queue.
+ * Step 4: one button. With a panel it sends the video, the texts and the miniaturas the panel does not have and leaves
+ * the episode Terminado, in its publishing queue; if something fails, the same button goes on from there. Without a
+ * panel it only marks it. `changed`: something was made again after the delivery.
  */
-function DeliverCard({ episode, items, onSent }: { episode: EpisodeState; items: { label: string; done: boolean }[]; onSent: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const sendAll = async () => {
-    setSendError(null);
-    setSending(true);
-    try {
-      await api.sendAll(episode.id);
-      onSent();
-    } catch (err) {
-      setSendError(String((err as Error).message ?? err).replace(/^.*?Error: /, ''));
-    } finally {
-      setSending(false);
-    }
-  };
-  const [error, setError] = useState<string | null>(null);
+function DeliverCard({ episode, items, cover, changed, inPanel, cutsFeed, onSent }: { episode: EpisodeState; items: { label: string; done: boolean }[]; cover?: CoverVariant; changed: boolean; inPanel: { video: boolean; texts: boolean; covers: boolean }; cutsFeed: boolean; onSent: () => void }) {
+  const { busy, error, parts } = useDelivery(episode.id);
+  const [open, setOpen] = useState(false);
+  // The episode's own state changes as it goes; what the panel has is asked again when it ends.
+  useEffect(() => {
+    if (!busy) onSent();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+  const pct = parts.video?.state === 'working' ? parts.video.pct : undefined;
   const panel = sendsToPanel(episode);
-  const ready = items.every((i) => i.done);
+  const working = episode.steps.publish.status === 'working' || episode.covers?.status === 'working' || episode.auto?.state === 'running';
+  const ready = items.every((i) => i.done) && !working;
   const delivered = episode.delivered;
-  const deliver = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      await api.deliver(episode.id);
-    } catch (err) {
-      setError(String((err as Error).message ?? err).replace(/^.*?Error: /, ''));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const deliver = () => sendDelivery(episode.id, cover);
+  const { unrendered, upstream, outdated } = episode.steps.render;
+  const notInVideo = (unrendered?.length ?? 0) + (upstream?.length ?? 0) + (outdated ? 1 : 0);
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState<{ text: string; bad?: boolean } | null>(null);
   const exportZip = async () => {
@@ -918,24 +835,33 @@ function DeliverCard({ episode, items, onSent }: { episode: EpisodeState; items:
             <h3 className="text-[15px] font-semibold text-ink">Entrega</h3>
             <p className="text-[12px] text-mute">
               {delivered
-                ? `Entregado el ${shortDate(delivered.at)}.${panel ? ' En el panel está Terminado y entra en la cola de publicación.' : ''}`
-                : !panel ? 'Cuando el video, los textos y las miniaturas estén listos, márcalo como entregado: pasa a Terminado.' : 'Cuando el video, los textos y las miniaturas estén en el panel, márcalo como entregado: pasa a Terminado y entra en la cola de publicación.'}
+                ? `Entregado: ${shortDate(delivered.at)} ${panel ? (changed ? '· Hay cambios que el panel todavía no tiene.' : '· En el panel está Terminado y entra en la cola de publicación.') : '· Ya puedes publicarlo en tus redes: exporta el ZIP con los videos, los textos y las miniaturas.'}`
+                : panel
+                  ? 'Un solo botón: envía al panel el video, los textos y las miniaturas, y el episodio queda Terminado y en la cola de publicación.'
+                  : 'Cuando el video, los textos y las miniaturas estén listos, márcalo como entregado: pasa a Terminado. Tú lo publicas en tus redes.'}
             </p>
           </div>
         </div>
-        {!delivered && (
-          <div className="flex flex-wrap gap-2">
-            {sendsToPanel(episode) && !ready && (
-              <Button size="lg" icon={<CloudUpload className="size-4" />} loading={sending} onClick={() => void sendAll()}>
-                Enviar todo al panel
-              </Button>
-            )}
-            <Button variant="primary" size="lg" icon={<PackageCheck className="size-4" />} disabled={!ready || sending} loading={busy} onClick={() => void deliver()}>
-              Marcar como entregado
-            </Button>
-          </div>
+        {(!delivered || (panel && !episode.publication)) && (
+          <Button
+            variant={delivered && !changed ? 'secondary' : 'primary'}
+            size="lg"
+            icon={panel ? <CloudUpload className="size-4" /> : <PackageCheck className="size-4" />}
+            disabled={!busy && !ready}
+            onClick={() => {
+              if (!panel) return void deliver();
+              if (!busy) clearDelivery(episode.id);
+              setOpen(true);
+            }}
+          >
+            {!panel ? 'Marcar como entregado' : busy ? (pct !== undefined && pct < 100 ? `Enviando… ${pct} %` : 'Enviando…') : delivered ? 'Enviar de nuevo' : 'Enviar y entregar'}
+          </Button>
         )}
       </div>
+      {open && (
+        <DeliverDialog parts={parts} inPanel={inPanel} cutsFeed={cutsFeed} unrendered={notInVideo} busy={busy} error={error} onSend={() => void deliver()} onClose={() => setOpen(false)} />
+      )}
+      {!panel && !delivered && notInVideo > 0 && <UnrenderedNote n={notInVideo} className="mt-4" />}
       {!delivered && (
         <ul className="mt-4 grid gap-2 sm:grid-cols-3">
           {items.map((i) => (
@@ -948,12 +874,7 @@ function DeliverCard({ episode, items, onSent }: { episode: EpisodeState; items:
       )}
       {error && (
         <p className="selectable mt-3 text-[12px] leading-snug text-bad" role="alert">
-          No se pudo marcar como entregado: {error}
-        </p>
-      )}
-      {sendError && !sending && (
-        <p className="selectable mt-3 text-[12px] leading-snug text-bad" role="alert">
-          No se pudo enviar todo: {sendError}
+          No se pudo entregar: {error}{panel && ' Lo que ya llegó no se repite: vuelve a pulsar el botón para seguir.'}
         </p>
       )}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
@@ -978,25 +899,23 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
   const comments = useMemo(() => composeComments(copy ?? ''), [copy]);
   const sync = syncState(episode, texts, comments);
   const team = sendsToPanel(episode);
+  const [picked, setPicked] = useState<CoverVariant | null>(null);
   const [own] = useLive(() => api.brand(), [], episode.id);
   const name = own?.brand?.name || 'Tu marca';
 
-  // 1 · This render is in the panel, as the current version, in 9:16 and 4:5.
-  const current = versionsOf(info?.videos ?? []).find((v) => v.isCurrent);
-  const videoReady = team
-    ? Boolean(video && info && uploadedAs(video, info.videos) && current?.formats.includes('9x16') && current.formats.includes('4x5'))
-    : Boolean(video && feed);
-  // 2 · Every network has its text, and the panel has these texts.
-  const textsReady = Boolean(copy) && (team ? sync.sent : true);
-  // 3 · Both miniaturas, uploaded as they are now.
+  // What has to exist here: the delivery sends it. What the panel has is only shown, it never blocks.
+  const videoReady = Boolean(video);
+  const textsReady = allTexts(texts);
   const made = (covers?.items ?? []).filter((i) => i.complete);
-  // With the panel: its cover is one of the miniaturas as it is now (the other variations need not go). Without: one is made.
-  const coversReady = made.length > 0 && (team ? coverInPanel(made) : true);
+  const coversReady = made.length > 0;
+  // Made again since it was sent (only when the panel answers).
+  const inPanel = { video: Boolean(video && feed && info && videosInPanel([video, feed], info.videos)), texts: sync.sent, covers: coverInPanel(made) };
+  const changed = Boolean(team && info && !info.error && !(inPanel.video && inPanel.texts && inPanel.covers));
   // The post shows the panel's cover (the last one sent), or else the first one made.
   const shown = made.find((i) => i.current) ?? made[0];
 
   const items = [
-    { label: 'Video final 9:16 y 4:5', done: videoReady },
+    { label: 'Video final', done: videoReady },
     { label: 'Textos de las redes', done: textsReady },
     { label: 'Miniaturas 9:16 y 4:5', done: coversReady },
   ];
@@ -1005,14 +924,14 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
     <div className="@container space-y-5">
       <DeliveryChecklist
         items={[
-          { label: 'Video final', done: videoReady, hint: team ? 'Envía el render al panel en 9:16 y 4:5 (paso 1).' : 'El render en 9:16 y 4:5 (paso 1).' },
-          { label: 'Textos', done: textsReady, hint: `Claude escribe un post por red${team ? '; envíalos al panel con «Enviar al panel»' : ''} (paso 2).` },
+          { label: 'Video final', done: videoReady, hint: 'El render en 9:16 y 4:5 (paso 1).' },
+          { label: 'Textos', done: textsReady, hint: 'Claude escribe un post por red (paso 2).' },
           { label: 'Miniaturas', done: coversReady, hint: `La portada en 9:16 y 4:5${team ? '; el panel la usa al publicar en Instagram y Facebook' : ''} (paso 3).` },
-          { label: 'Entregado', done: Boolean(episode.delivered), hint: `Con las tres listas, márcalo como entregado: pasa a Terminado${team ? ' y entra en la cola de publicación' : ''} (paso 4).` },
+          { label: 'Entregado', done: Boolean(episode.delivered), hint: team ? 'Un solo botón envía todo al panel: pasa a Terminado y entra en la cola de publicación (paso 4).' : 'Con las tres listas, márcalo como entregado: pasa a Terminado (paso 4).' },
         ]}
       />
 
-      <VideoDeliveryCard episode={episode} ready={videoReady} video={video} feed={feed} info={info} reload={reload} />
+      <VideoDeliveryCard episode={episode} ready={videoReady} video={video} feed={feed} info={info} />
 
       {(() => {
         const step = (
@@ -1022,7 +941,7 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
             texts={texts}
             comments={comments}
             sync={sync}
-            locked={videoReady ? null : team ? 'Primero envía el video final al panel en 9:16 y 4:5 (paso 1).' : 'Primero termina el video final en 9:16 y 4:5 (paso 1).'}
+            locked={videoReady ? null : 'Primero termina el video final (paso 1).'}
             media={{
               reel: { image: shown?.files['9x16']?.url, video: video?.url },
               feed: { image: shown?.files['4x5']?.url, video: (feed ?? video)?.url },
@@ -1032,9 +951,9 @@ export function PublishStep({ episode }: { episode: EpisodeState }) {
         return team ? step : <PostAccount value={{ name, handle: name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') }}>{step}</PostAccount>;
       })()}
 
-      <CoversCard episode={episode} step={3} locked={copy ? null : 'Primero escribe los textos de las redes (paso 2): la miniatura parte de ellos.'} />
+      <CoversCard episode={episode} step={3} locked={copy ? null : 'Primero escribe los textos de las redes (paso 2): la miniatura parte de ellos.'} picked={picked} onPick={setPicked} />
 
-      <DeliverCard episode={episode} items={items} onSent={reload} />
+      <DeliverCard episode={episode} items={items} cover={coverPick(made, picked)?.variant} changed={changed} inPanel={inPanel} cutsFeed={!feed} onSent={reload} />
     </div>
   );
 }

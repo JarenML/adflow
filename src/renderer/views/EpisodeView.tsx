@@ -84,7 +84,14 @@ export function EpisodeView({ id, initialStep, onBack }: { id: string; initialSt
     if (episode && selected === null) setSelected(episode.current);
   }, [episode, selected]);
 
-  if (!episode) return <div className="p-10 text-mute">Cargando…</div>;
+  if (!episode) return (
+      <div className="flex items-center gap-4 p-10 text-mute">
+        Cargando…
+        <button className="no-drag underline hover:text-ink" onClick={onBack}>
+          Volver
+        </button>
+      </div>
+    );
   const step = selected ?? episode.current;
   const meta = STEPS.find((s) => s.id === step)!;
   const stepIndex = STEPS.indexOf(meta);

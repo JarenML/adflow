@@ -1,5 +1,7 @@
 // Types shared by the main process (Node) and the renderer (React).
 
+import type { HeygenWay } from './heygen';
+
 export const STEPS = [
   { id: 'prep', label: 'Preparación', hint: 'Episodio, datos y conexiones' },
   { id: 'script', label: 'Guion', hint: 'Escenas, locución y transiciones' },
@@ -259,6 +261,8 @@ export interface SourceEpisode {
 export interface LibraryItem extends SourceEpisode {
   sourceId: string;
   episodeId?: string;
+  /** Its style: the episode's, or the one chosen when it was registered here. Unset: Normal. */
+  visualStyle?: import('./visualStyles').VisualStyle;
   /** The local episode's progress decides the status while it is in AdFlow. */
   progress?: TeamProgress;
 }
@@ -312,6 +316,8 @@ export interface Settings {
    * prompt to Codex's image tool and saves the file, so medium is enough; the drawing does not change.
    */
   codex: { model: CodexModel; effort: CodexEffort };
+  /** The connection HeyGen is reached by first (see shared/heygen.ts). */
+  heygenFirst: HeygenWay;
   defaults: Record<Capability, string>;
   concurrency: ConcurrencySettings;
   userName: string;

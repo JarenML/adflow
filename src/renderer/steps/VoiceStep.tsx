@@ -4,7 +4,7 @@ import type { EpisodeState, ProviderInfo, VoiceOption } from '@shared/types';
 import { DEFAULT_VOICE_CREDIT_LIMIT, heygenLineCredits, lineCredits, planVoiceRun } from '@shared/voiceCredits';
 import { languageOptions, matchesVoice, voiceIdFromQuery, type GenderFilter } from '@shared/voiceFilter';
 import { api, useLive } from '../lib/api';
-import { Button, Card, cx, Empty, Field, inputCls, SectionTitle, Select, Tag } from '../components/ui';
+import { Button, Card, cx, Empty, Field, inputCls, SectionTitle, Select, Tag, Updated } from '../components/ui';
 import { ApproveButton } from '../components/ApproveButton';
 import { billingTag } from './PrepStep';
 import { castVoices } from '@shared/cast';
@@ -67,8 +67,12 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
 
   // ElevenLabs charges per character (eleven_v3): every run is planned against the episode's limit.
   const paid = providerId === 'elevenlabs';
-  /** HeyGen goes through its MCP in Claude Code: the catalog is cached and each line costs quota. */
+  /** HeyGen: the catalog is cached and each line costs quota (premium credits, or the API's own balance). */
   const heygen = providerId === 'heygen-voice';
+  const [hgApi, setHgApi] = useState(false);
+  useEffect(() => {
+    void Promise.all([api.getSettings(), api.secretStatus()]).then(([s, k]) => setHgApi(s.heygenFirst === 'api' && !!k.heygen));
+  }, []);
   const savedLimit = episode.voiceCreditLimit ?? DEFAULT_VOICE_CREDIT_LIMIT;
   // «Sin límite»: the run spends what it needs; the number stays saved for when it is turned off.
   const unlimited = !!episode.voiceUnlimited;
@@ -100,6 +104,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
   useEffect(() => {
     api.providers().then((p) => setProviders(p.filter((x) => x.capability === 'voice')));
   }, []);
+  const [catalogAt, setCatalogAt] = useState<string>();
   const loadVoices = (refresh = false) => {
     if (!refresh) setVoices([]);
     setVoiceError('');
@@ -108,7 +113,10 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
       .voices(providerId, refresh)
       .then(setVoices)
       .catch((e) => setVoiceError(cleanError(e)))
-      .finally(() => setVoicesLoading(false));
+      .finally(() => {
+        setVoicesLoading(false);
+        void api.voicesAt(providerId).then(setCatalogAt);
+      });
   };
   useEffect(() => loadVoices(), [providerId]);
   useEffect(() => {
@@ -241,7 +249,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
     void api.act(episode.id, { step: 'voice', type: 'generate' });
     setTab('results');
   };
-  const generateCost = paid ? `≈ ${fmt(planAll.total)} créditos` : heygen ? `≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'} premium` : '';
+  const generateCost = paid ? `≈ ${fmt(planAll.total)} créditos` : heygen ? (hgApi ? 'gasta saldo de la API' : `≈ ${hgNeed} crédito${hgNeed === 1 ? '' : 's'} premium`) : '';
 
   return (
     <div className="space-y-5">
@@ -334,6 +342,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
           <Segmented label="Género" value={gender} onChange={setGender} options={GENDERS} />
           <span className="ml-auto flex items-center gap-2 text-[11.5px] text-faint">
             {filtered.length} de {voices.length} voces
+            {heygen && <Updated at={catalogAt} />}
             {heygen && (
               <button
                 className="no-drag flex items-center gap-1 rounded-md px-1.5 py-0.5 text-mute hover:bg-panel-2 hover:text-ink disabled:opacity-40"
@@ -432,7 +441,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                 <Select value={sample} onChange={setSample} options={list.map((l) => ({ value: l.text, label: `${l.id} · ${l.text}` }))} />
               </Field>
               <Button icon={<Play className="size-4" />} loading={previewing} disabled={!episode.voice || !usable} onClick={preview}>
-                {paid ? `Probar (≈ ${fmt(lineCredits(sample))} créditos)` : heygen ? `Probar (${heygenLineCredits(sample)} crédito premium)` : 'Probar'}
+                {paid ? `Probar (≈ ${fmt(lineCredits(sample))} créditos)` : heygen ? (hgApi ? 'Probar (gasta saldo de la API)' : `Probar (${heygenLineCredits(sample)} crédito premium)`) : 'Probar'}
               </Button>
               {previewUrl && <audio ref={audioRef} src={previewUrl} controls className="col-span-2 h-9 w-full" />}
             </div>
@@ -580,7 +589,9 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
             paid
               ? 'Una toma por frase. Las frases que no se regeneren conservan su audio actual.'
               : heygen
-                ? `Todas las frases: ≈ ${hgNeed} crédito(s) premium (≈ 1 por frase). Una sola solicitud por frase.`
+                ? hgApi
+                  ? 'Una sola solicitud por frase. Gasta el saldo de la API de HeyGen, no los créditos premium de tu plan.'
+                  : `Todas las frases: ≈ ${hgNeed} crédito(s) premium (≈ 1 por frase). Una sola solicitud por frase.`
                 : 'Voz provisional para ajustar tiempos. Las etiquetas de emoción solo funcionan con ElevenLabs.'
           }
           right={
@@ -654,7 +665,7 @@ export function VoiceStep({ episode }: { episode: EpisodeState }) {
                   title={
                     !episode.voice
                       ? 'Elige una voz primero'
-                      : `Genera solo ${l.id}${paid ? ` (≈ ${fmt(lineCredits(l.text))} créditos)` : heygen ? ` (${heygenLineCredits(l.text)} crédito premium)` : ''}`
+                      : `Genera solo ${l.id}${paid ? ` (≈ ${fmt(lineCredits(l.text))} créditos)` : heygen ? (hgApi ? ' (gasta saldo de la API)' : ` (${heygenLineCredits(l.text)} crédito premium)`) : ''}`
                   }
                   onClick={() => {
                     setRunIds([l.id]);
