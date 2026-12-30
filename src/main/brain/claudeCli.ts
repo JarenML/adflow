@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CostEntry, StepId } from '@shared/types';
-import { startCli } from '../proc';
+import { killTree, startCli } from '../proc';
 import { limitsReported, runEnded, runStarted } from './claudeLimits';
 
 export interface BrainEvent {
@@ -191,7 +191,7 @@ export function runBrain(run: BrainRun): Promise<BrainResult> {
           durationMs: ev.duration_ms,
           tokens: tokensOf(ev.usage, ev.modelUsage),
           model: Object.keys(ev.modelUsage ?? {}).join(', ') || undefined,
-          error: ev.is_error ? String(ev.result ?? ev.subtype) : undefined,
+          error: ev.is_error || ev.subtype !== 'success' ? String(ev.result || ev.errors?.join(' ') || ev.subtype) : undefined,
         };
         emit({ kind: final.ok ? 'result' : 'error', text: final.ok ? 'Listo' : final.error ?? 'Error' });
       }
@@ -206,7 +206,7 @@ export function runBrain(run: BrainRun): Promise<BrainResult> {
       }
     });
     child.stderr?.on('data', (d) => (stderr += d));
-    const onAbort = () => child.kill();
+    const onAbort = () => killTree(child);
     run.signal?.addEventListener('abort', onAbort);
     child.on('error', (err) => {
       stderr += String(err);

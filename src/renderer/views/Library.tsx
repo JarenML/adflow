@@ -6,9 +6,8 @@ import { CircleDashed, Eye, Layers, MonitorSmartphone, Play, RefreshCw, Search, 
 import type { LibraryItem, TeamStatus } from '@shared/types';
 import { TEAM_STATUSES, TEAM_STATUS_LABEL } from '@shared/progress';
 import { api } from '../lib/api';
-import { Button, cx, Empty, inputCls, Tag, TeamStatusPill } from '../components/ui';
+import { Button, cx, Empty, inputCls, Tag, TeamStatusPill, Updated } from '../components/ui';
 import { WatchView } from './WatchView';
-import { AutoQueue } from '../components/AutoMode';
 
 type Tab = TeamStatus | 'todos';
 const TABS: Tab[] = ['todos', ...TEAM_STATUSES];
@@ -42,11 +41,13 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   const [items, setItems] = useState<LibraryItem[]>();
   const [loadError, setLoadError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [at, setAt] = useState<number>();
   /** Loads the library from the episode source (the admin may be slow or unreachable). */
   const reload = useCallback(async () => {
     setRefreshing(true);
     try {
       setItems(await api.library());
+      setAt(Date.now());
       setLoadError('');
     } catch (err) {
       setLoadError(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
@@ -69,8 +70,12 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [me, setMe] = useState<string>();
+  const [own, setOwn] = useState(false);
   useEffect(() => {
-    api.getSettings().then((s) => setMe(s.episodeSource === 'produccion-redes' ? s.team?.userName : undefined));
+    api.getSettings().then((s) => {
+      setOwn(s.episodeSource === 'local');
+      setMe(s.episodeSource === 'produccion-redes' ? s.team?.userName : undefined);
+    });
   }, []);
   const takenByOther = (i: LibraryItem) => !i.episodeId && !!i.assignee && !!me && i.assignee !== me;
   /** Yours, already started (or finished) on another computer: it is only consulted here, never created. */
@@ -132,7 +137,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
   if (watched) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <WatchView item={watched} mine={!takenByOther(watched)} onBack={() => setWatching(undefined)} onRefresh={reload} />
+        <WatchView item={watched} mine={!takenByOther(watched)} onBack={() => setWatching(undefined)} onRefresh={reload} updatedAt={at} />
       </div>
     );
   }
@@ -146,6 +151,7 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
             <p className="mt-1 text-[13px] text-mute">Todos los episodios, organizados por estado.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Updated at={at} />
             <Button icon={<RefreshCw className={cx('size-4', refreshing && 'animate-spin')} />} disabled={refreshing} onClick={() => void reload()}>
               Actualizar
             </Button>
@@ -187,10 +193,20 @@ export function LibraryView({ onOpen, onCreate }: { onOpen: (id: string) => void
         <div className="px-4 pb-8 @min-[64rem]:px-8">
           {loadError && <div className="selectable mb-4 rounded-xl border border-warn/30 bg-warn/5 px-4 py-3 text-[12.5px] text-warn">No se pudo cargar la fuente de episodios: {loadError}</div>}
           {error && <div className="selectable mb-4 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3 text-[12.5px] text-bad">{error}</div>}
-          <AutoQueue onOpen={onOpen} />
 
           {!items ? (
             <LibrarySkeleton />
+          ) : !list.length && own ? (
+            <Empty
+              icon={<CircleDashed className="size-5" />}
+              title="Todavía no tienes episodios"
+              hint="Elige una idea y AdFlow hace contigo el guion, las imágenes, la voz y el video."
+              action={
+                <Button variant="primary" icon={<Wand2 className="size-4" />} onClick={() => onCreate('')}>
+                  Crear tu primer episodio
+                </Button>
+              }
+            />
           ) : !list.length ? (
             <Empty icon={<CircleDashed className="size-5" />} title="La fuente no tiene episodios" hint="Revisa la conexión y el playbook en Ajustes." />
           ) : !shown.length ? (

@@ -7,13 +7,15 @@ import type { EpisodeState, StepId } from '@shared/types';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adflow-regen-'));
 vi.mock('electron', () => ({ app: { getPath: () => root, isPackaged: false, getAppPath: () => process.cwd() } }));
-const brain = vi.hoisted(() => ({ answer: '', ok: true, prompts: [] as string[] }));
+const brain = vi.hoisted(() => ({ answer: '', ok: true, prompts: [] as string[], deadSession: '', throws: false }));
 vi.mock('./brain/claudeCli', async (original) => ({
   ...(await original<typeof import('./brain/claudeCli')>()),
-  runBrain: async (o: { prompt: string; onEvent: (e: unknown) => void }) => {
+  runBrain: async (o: { prompt: string; sessionId?: string; onEvent: (e: unknown) => void }) => {
     brain.prompts.push(o.prompt);
+    if (brain.throws) throw new Error('archivo en uso');
+    if (o.sessionId && o.sessionId === brain.deadSession) return { ok: false, sessionId: o.sessionId, error: 'No conversation found with session ID: x' };
     if (brain.answer) o.onEvent({ kind: 'text', text: brain.answer });
-    return { ok: brain.ok, sessionId: 's', error: brain.ok ? undefined : 'falló' };
+    return { ok: brain.ok, sessionId: 's', text: brain.answer, error: brain.ok ? undefined : 'falló' };
   },
 }));
 vi.mock('./playbook', async (original) => ({ ...(await original<object>()), stepContext: () => ({ text: '', sections: [] }) }));
@@ -47,7 +49,7 @@ beforeEach(() => {
   } as unknown as EpisodeState);
   const nothing = () => {};
   p = new Pipeline({ episode: nothing, activity: nothing, queue: nothing, pickFile: async () => null, autoUpload: async () => {} } as never);
-  Object.assign(brain, { answer: '', ok: true, prompts: [] });
+  Object.assign(brain, { answer: '', ok: true, prompts: [], deadSession: '', throws: false });
 });
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -105,4 +107,42 @@ it('images: «Detener» leaves none «Generando» and starts no other one', asyn
   await run;
   expect(brain.prompts).toEqual(['images-9x16/n1.png']);
   expect(p.images('e1').map((i) => i.status)).toEqual(['error', 'pending']);
+});
+
+it('a Claude job that never ran, or that threw, does not leave the step «working»', async () => {
+  // Stopped while it waits: the only place is taken by another job of the episode.
+  const q = (p as unknown as { queue: { add: (...a: unknown[]) => Promise<void> } }).queue;
+  let free = () => {};
+  const first = q.add('e1', 'images', 'brain', 'otro', () => new Promise<void>((r) => (free = r)));
+  const run = p.act('e1', { step: 'publish', type: 'adCopy' });
+  await vi.waitFor(() => expect(p.get('e1').steps.publish.status).toBe('working'));
+  await p.act('e1', { step: 'publish', type: 'cancel' });
+  await run;
+  expect(p.get('e1').steps.publish).toMatchObject({ status: 'error', error: expect.stringContaining('Detenido') });
+  expect(brain.prompts).toEqual([]);
+  free();
+  await first;
+
+  brain.throws = true;
+  await p.act('e1', { step: 'publish', type: 'adCopy' });
+  expect(p.get('e1').steps.publish).toMatchObject({ status: 'error', error: 'archivo en uso' });
+});
+
+it('a Claude session that no longer exists starts over instead of failing forever', async () => {
+  brain.deadSession = 'e';
+  await p.act('e1', { step: 'publish', type: 'feedback', message: 'más corto' });
+  expect(brain.prompts).toHaveLength(2);
+  expect(p.get('e1').steps.publish.status).toBe('approved');
+  expect(p.get('e1').brain.sessions.publish).toBe('s');
+});
+
+it('does not approve images that are not made, nor write a script before Preparación', async () => {
+  fs.writeFileSync(path.join(dir, 'prompts_imagenes.json'), JSON.stringify({ imagenes: [{ escena: 'S02', archivo: 'images-9x16/n2.png', prompt: 'Una imagen de prueba larga.', referencias: [] }] }));
+  const e = p.get('e1');
+  e.steps.images = { status: 'review' };
+  e.steps.prep = { status: 'error', error: 'No se pudo tomar el episodio.' };
+  saveEpisode(e);
+  await p.act('e1', { step: 'images', type: 'approve' });
+  expect(p.get('e1').steps.images).toMatchObject({ status: 'error', error: expect.stringContaining('S02') });
+  await expect(p.act('e1', { step: 'script', type: 'generate' })).rejects.toThrow(/Preparación/);
 });

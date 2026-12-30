@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Brand } from '@shared/brand';
+import { HEYGEN_WAYS, type HeygenWay } from '@shared/heygen';
 import type { CodexEffort, CodexModel, EpisodeState, Playbook, Settings, StepId } from '@shared/types';
 import { clampRenders, CODEX_EFFORTS, CODEX_MODELS, STEP_IDS } from '@shared/types';
 
@@ -71,6 +72,7 @@ export function defaultSettings(): Settings {
       defaultAccount: 'system',
     },
     codex: { model: 'gpt-6.2-sol', effort: 'medium' },
+    heygenFirst: 'connector',
     defaults: { brain: 'claude-cli', image: 'codex-cli', video: 'manual', voice: 'windows-sapi', music: 'none' },
     concurrency: { image: 2, clip: 2, voice: 2, render: 1, episodes: 3 },
     userName: '',
@@ -93,6 +95,7 @@ export function loadSettings(): Settings {
       model: CODEX_MODELS.includes(saved.codex?.model as CodexModel) ? (saved.codex!.model as CodexModel) : base.codex.model,
       effort: CODEX_EFFORTS.includes(saved.codex?.effort as CodexEffort) ? (saved.codex!.effort as CodexEffort) : base.codex.effort,
     },
+    heygenFirst: HEYGEN_WAYS.includes(saved.heygenFirst as HeygenWay) ? saved.heygenFirst! : base.heygenFirst,
     defaults: { ...base.defaults, ...saved.defaults },
     // Older settings also had brain (now fixed): only the configurable ones are kept.
     concurrency: {

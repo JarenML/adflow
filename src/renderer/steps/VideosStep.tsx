@@ -237,7 +237,7 @@ export function VideosStep({ episode, onTarget }: { episode: EpisodeState; onTar
       : `Generando con ${model.label}…`
     : allReady
       ? 'Todos los clips están listos.'
-      : `${ready} de ${n} clip${n === 1 ? '' : 's'} generado${n === 1 ? '' : 's'} · Aprobar se activa cuando estén todos.`;
+      : `${ready} de ${n} clip${n === 1 ? '' : 's'} ${canGenerate ? 'generado' : 'subido'}${n === 1 ? '' : 's'} · Aprobar se activa cuando estén todos.`;
 
   return (
     <div className="space-y-5">
@@ -327,7 +327,13 @@ function ClipCard({
             </span>
           </div>
         ) : (
-          !c.url && <span title={c.error} className={cx("absolute inset-x-0 bottom-3 mx-auto w-fit rounded-full bg-black/60 px-2.5 py-1 text-[11px] transition-opacity", c.status === "error" ? "text-bad" : "text-mute")}>{c.status === 'error' ? 'Error al generar' : 'Sin generar'}</span>
+          !c.url && (!canGenerate && !draft ? (
+            <span className="absolute inset-x-0 bottom-3 flex justify-center">
+              <Button size="sm" variant="primary" icon={<Upload className="size-3.5" />} onClick={onImport}>
+                Subir clip
+              </Button>
+            </span>
+          ) : <span title={c.error} className={cx("absolute inset-x-0 bottom-3 mx-auto w-fit rounded-full bg-black/60 px-2.5 py-1 text-[11px] transition-opacity", c.status === "error" ? "text-bad" : "text-mute")}>{c.status === 'error' ? 'Error al generar' : 'Sin generar'}</span>)
         )}
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 bg-gradient-to-b from-black/70 to-transparent p-2">
           <span className="rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">{c.sceneId}</span>

@@ -7,7 +7,6 @@ import path from 'node:path';
 import type { McpBalances, McpServer } from '@shared/api';
 import { runCli } from '../proc';
 import { runBrain } from '../brain/claudeCli';
-import { HEYGEN_PREFIXES } from './heygenMcp';
 
 /** Pure: the lines of `claude mcp list` («name: target - ✔ Connected»). */
 export function parseMcpList(out: string): McpServer[] {
@@ -41,7 +40,7 @@ export function cachedMcpBalances(dataDir: string): McpBalances | null {
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
 /** Asks Claude to read both balances with the MCP tools that only read (nothing is generated). */
-export async function readMcpBalances(dataDir: string): Promise<McpBalances> {
+export async function readMcpBalances(dataDir: string, heygenPrefixes: readonly string[]): Promise<McpBalances> {
   const work = path.join(dataDir, 'mcp-saldos');
   fs.mkdirSync(work, { recursive: true });
   const out = path.join(work, 'resultado.json');
@@ -59,7 +58,7 @@ Escribe ${out.replace(/\\/g, '/')} con este JSON (números tal cual vienen, sin 
 {"elevenlabs": {"used": 0, "limit": 0, "tier": "…", "resets_at": "ISO o null"} | null, "heygen": {"remaining": 0, "plan": "…"} | null}
 Responde en una línea qué leíste.`,
     tools: ['Write', 'Bash'],
-    allowedTools: ['mcp__claude_ai_ElevenLabs__account_get_usage', ...HEYGEN_PREFIXES.map((p) => `${p}get_current_user`), 'Bash(sleep:*)'],
+    allowedTools: ['mcp__claude_ai_ElevenLabs__account_get_usage', ...heygenPrefixes.map((p) => `${p}get_current_user`), 'Bash(sleep:*)'],
     accountMcp: true,
     model: 'haiku',
     effort: 'low',

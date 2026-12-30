@@ -84,6 +84,9 @@ function answer(text: string): ReactNode {
   });
 }
 
+/** What is being written to Claude in each episode: hiding the panel or leaving the episode does not lose it. */
+const drafts = new Map<string, string>();
+
 export function BrainPanel({
   episode,
   step,
@@ -104,7 +107,8 @@ export function BrainPanel({
   // One chat (owner's decision, Dec 2026): the conversation (every step) and this step's work, in order.
   const shown = all.filter((a) => a.mode === 'ask' || a.step === step);
   const conversation = all.filter((a) => a.mode === 'ask');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(() => drafts.get(episode.id) ?? '');
+  useEffect(() => void drafts.set(episode.id, message), [episode.id, message]);
   const [sending, setSending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState('');
@@ -341,7 +345,11 @@ export function BrainPanel({
             <span>
               {dictation.error}
               {/clave de Groq/.test(dictation.error) && (
-                <button className="no-drag ml-1 underline hover:text-ink" onClick={() => (window.location.hash = 'settings:providers')}>
+                <button className="no-drag ml-1 underline hover:text-ink" onClick={() => {
+                  window.location.hash = 'settings:providers';
+                  // By hand too, for when the hash already points there.
+                  window.dispatchEvent(new HashChangeEvent('hashchange'));
+                }}>
                   Ir a Ajustes
                 </button>
               )}

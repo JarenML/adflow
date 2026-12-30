@@ -278,6 +278,13 @@ export function formatDate(iso?: string): string {
   return d.toLocaleString('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Next to every refresh button: when what is shown was last read. Nothing until the first time. */
+export function Updated({ at }: { at?: string | number }) {
+  if (!at) return null;
+  const iso = new Date(at).toISOString();
+  return <time dateTime={iso} className="whitespace-nowrap text-[11.5px] text-faint">Actualizado: {formatDate(iso)}</time>;
+}
+
 const TEAM_STYLE: Record<TeamStatus, string> = {
   pendiente: 'text-mute bg-white/[0.04] border-line-2',
   en_produccion: 'text-brand-2 bg-brand-2/10 border-brand-2/30',

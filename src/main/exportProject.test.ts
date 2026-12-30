@@ -53,3 +53,11 @@ it('says what is missing and never exports a text without its link', () => {
   expect(projectEntries({ ...base, adCopy: null }).missing).toHaveLength(5);
   expect(() => projectEntries({ ...base, adCopy: '# Instagram\n[ENLACE]' })).toThrow('ENLACE');
 });
+
+it('without a panel, the texts go ready to copy and the panel is not missed', () => {
+  const own = { ...episode, source: { id: 'local', episodeId: 'x' } } as EpisodeState;
+  const { entries, missing } = projectEntries({ episode: own, remote: null, video: null, feed: null, covers: [], adCopy: '# LinkedIn\nhola\n# LinkedIn · primer comentario\nlink' });
+  const txt = entries.find((e) => e.name === 'textos/linkedin.txt') as { data: Buffer };
+  expect(txt.data.toString()).toMatch(/^hola[^]*Primer comentario[^]*link$/);
+  expect(missing.join()).not.toContain('panel');
+});

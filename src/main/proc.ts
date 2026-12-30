@@ -15,6 +15,12 @@ export function startCli(cmd: string, args: string[], opts: SpawnOptions & { she
   return spawn(cmd, args, { ...opts, shell: false, windowsHide: true });
 }
 
+/** Stops a command and everything it started: on Windows, `npx` and `codex` run inside a shell, and killing only the shell leaves them working. */
+export function killTree(child: ChildProcess): void {
+  if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
+  else child.kill();
+}
+
 export interface RunResult {
   code: number | null;
   stdout: string;
@@ -29,7 +35,9 @@ export function runCli(
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
-      child = startCli(cmd, args, opts);
+      // Without the signal: Node would kill only the shell, before killTree can find what it started.
+      const { signal: _signal, ...spawnOpts } = opts;
+      child = startCli(cmd, args, spawnOpts);
     } catch (err) {
       resolve({ code: -1, stdout: '', stderr: String(err) });
       return;
@@ -38,8 +46,8 @@ export function runCli(
     let stderr = '';
     child.stdout?.on('data', (d) => (stdout += d));
     child.stderr?.on('data', (d) => (stderr += d));
-    const timer = opts.timeoutMs ? setTimeout(() => child.kill(), opts.timeoutMs) : null;
-    const onAbort = () => child.kill();
+    const timer = opts.timeoutMs ? setTimeout(() => killTree(child), opts.timeoutMs) : null;
+    const onAbort = () => killTree(child);
     opts.signal?.addEventListener('abort', onAbort);
     child.on('error', (err) => {
       stderr += String(err);

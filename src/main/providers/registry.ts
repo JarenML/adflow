@@ -135,12 +135,12 @@ export const PROVIDERS: ProviderInfo[] = [
   {
     id: 'heygen-voice',
     capability: 'voice',
-    name: 'HeyGen MCP',
+    name: 'HeyGen',
     description:
-      'Voces de HeyGen con el conector de HeyGen de tu cuenta de Claude, sin clave de API en AdFlow. Incluye catálogo con muestras gratuitas.',
+      'Voces de HeyGen por el conector de tu cuenta de Claude, el MCP de esta computadora o tu clave de API: en Ajustes → Proveedores eliges cuál va primero. Incluye catálogo con muestras gratuitas.',
     billing: 'credits',
     implemented: true,
-    costNote: 'Cuota de voz de tu plan de HeyGen; AdFlow mide los créditos premium antes y después de cada ejecución. Conecta HeyGen en claude.ai → Connectors.',
+    costNote: 'Por MCP gasta los créditos premium de tu plan; con la clave de API, el saldo de la API de HeyGen. AdFlow lee el saldo antes y después de cada ejecución.',
   },
   {
     id: 'openai-tts',

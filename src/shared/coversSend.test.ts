@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverInPanel, coverItems, coversInRemote, coversToSend, type CoverCandidate, type CoverState, type RemoteCover } from './covers';
+import { coverInPanel, coverItems, coverPick, coversInRemote, coversToSend, panelHasCover, type CoverCandidate, type CoverState, type RemoteCover } from './covers';
 
 const c = (variant: CoverCandidate['variant'], format: '9x16' | '4x5', hash: string): CoverCandidate => ({ variant, format, file: `${variant}-${format}.jpg`, url: '', hash });
 const all = [c('ilustrada', '9x16', 'i9'), c('ilustrada', '4x5', 'i4'), c('A', '9x16', 'a9'), c('A', '4x5', 'a4'), c('B', '9x16', 'b9'), c('B', '4x5', 'b4')];
@@ -14,10 +14,24 @@ describe('coversToSend', () => {
     const only = all.filter((x) => x.variant === 'A');
     expect(coversToSend(coverItems(only, state), 'A')).toEqual([]);
     expect(coverInPanel(coverItems(only, state))).toBe(true);
+    // Deleted in the panel: it goes again.
+    expect(coversToSend(coverItems(only, state), 'A', true).map((i) => i.variant)).toEqual(['A']);
   });
   it('the cover made again is not in the panel any more', () => {
     const state: CoverState = { status: 'review', current: 'A', sent: { A: { version: 2, at: '', hash: 'old' } } };
     expect(coverInPanel(coverItems(all, state))).toBe(false);
+  });
+});
+
+describe('the cover', () => {
+  it('the picked one, else the first to send', () => {
+    expect(coverPick(coverItems(all, undefined), 'B')?.variant).toBe('B');
+    expect(coverPick(coverItems(all, undefined), null)?.variant).toBe('ilustrada');
+    expect(coverPick([], 'B')).toBeUndefined();
+  });
+  it('the panel has one only with both formats, current', () => {
+    expect(panelHasCover([r(1, '9x16', 1, true), r(1, '4x5', 1, true)])).toBe(true);
+    expect(panelHasCover([r(1, '9x16', 1, true), r(1, '4x5', 1)])).toBe(false);
   });
 });
 

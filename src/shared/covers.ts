@@ -170,15 +170,24 @@ export function coversPending(items: CoverItem[]): CoverItem[] {
 /**
  * Pure: the miniaturas to send in one go: every one still pending, with `preferred` last so it ends up as the
  * panel's cover (the panel makes the last one sent the current one). `preferred` goes even when it is not
- * pending, if it is not the panel's cover yet.
+ * pending, if it is not the panel's cover yet, or when the panel has no cover (`empty`: deleted there).
  */
-export function coversToSend(items: CoverItem[], preferred?: CoverVariant): CoverItem[] {
+export function coversToSend(items: CoverItem[], preferred?: CoverVariant, empty = false): CoverItem[] {
   const complete = items.filter((i) => i.complete);
   const pick = complete.find((i) => i.variant === preferred) ?? complete.find((i) => i.current && i.status === 'sent') ?? coversPending(items)[0];
   const others = coversPending(items).filter((i) => i !== pick);
-  const pickGoes = pick && (others.length > 0 || pick.status !== 'sent' || !pick.current);
+  const pickGoes = pick && (empty || others.length > 0 || pick.status !== 'sent' || !pick.current);
   return [...others, ...(pickGoes ? [pick] : [])];
 }
+
+/** Pure: the miniatura that will be the cover: the one picked, or the first still to send, or the panel's. */
+export function coverPick(items: CoverItem[], picked: CoverVariant | null): CoverItem | undefined {
+  const complete = items.filter((i) => i.complete);
+  return complete.find((i) => i.variant === picked) ?? coversPending(items)[0] ?? complete.find((i) => i.current) ?? complete[0];
+}
+
+/** Pure: the panel's current cover has its two formats. */
+export const panelHasCover = (remote: RemoteCover[]) => COVER_FORMATS.every((f) => remote.some((r) => r.isCurrent && r.format === f));
 
 /** Pure: the panel has the cover as it is now: one miniatura is its cover and was not made again since. */
 export const coverInPanel = (items: CoverItem[]) => items.some((i) => i.complete && i.current && i.status === 'sent');
