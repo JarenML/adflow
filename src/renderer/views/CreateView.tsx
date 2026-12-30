@@ -8,6 +8,7 @@ import { api } from '../lib/api';
 import { Timeline } from '../components/Timeline';
 import { Button, Card, cx, Empty, SectionTitle, Select, Tag } from '../components/ui';
 import { defaultChoice, PrepOptions, type PrepChoice } from '../components/PrepOptions';
+import { CreatePlaybook } from '../components/OwnPlaybook';
 import { NewEpisodeModal } from '../components/NewEpisodeModal';
 
 const clean = (err: unknown) => String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -68,6 +69,8 @@ export function CreateView({
 
   // Only what nobody has started: pending in the source, not in AdFlow yet, not taken by someone else.
   const team = settings?.episodeSource === 'produccion-redes';
+  const own = settings?.episodeSource === 'local';
+  const none = settings && !own && !settings.team?.userName && !settings.team?.url;
   const me = team ? settings?.team?.userName : undefined;
   const pending = useMemo(
     () =>
@@ -135,9 +138,11 @@ export function CreateView({
 
           <div className={cx('grid items-start gap-6', choice && '@min-[84rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')}>
             <Card className="min-w-0 p-5">
-              <SectionTitle title="Episodio o video" hint="Episodios y videos de Robles.AI pendientes de producción." right={<Tag tone="brand">Paso 1 de 7 · Preparación</Tag>} />
+              <SectionTitle title="Episodio o video" hint="Los episodios y videos pendientes de producción." right={<Tag tone="brand">Paso 1 de 7 · Preparación</Tag>} />
 
-              {loadError ? (
+              {none ? (
+                <CreatePlaybook connect={onSettings} onDone={() => { void api.getSettings().then(setSettings); window.dispatchEvent(new Event('focus')); void reload(); }} />
+              ) : loadError ? (
                 <div className="flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/5 px-4 py-3">
                   <CircleAlert className="mt-0.5 size-4 shrink-0 text-bad" />
                   <div className="flex-1 text-[12.5px]">
@@ -152,19 +157,15 @@ export function CreateView({
                 <Empty
                   icon={<Library className="size-5" />}
                   title="No hay episodios pendientes"
-                  hint={team ? 'Todos los episodios están asignados. Crea uno nuevo: se registra como pendiente en Producción de redes.' : 'Todos los episodios están asignados.'}
+                  hint={own ? 'Crea el primero: un episodio cuenta el caso de un negocio, y un video explica un tema o hace un ranking.' : 'Todos los episodios están asignados. Crea uno nuevo: se registra como pendiente en Producción de redes.'}
                   action={
                     <div className="flex flex-wrap justify-center gap-2">
-                      {team && (
-                        <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreatingNew('episode')}>
+                      <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreatingNew('episode')}>
                           Nuevo episodio
                         </Button>
-                      )}
-                      {team && (
-                        <Button variant="primary" icon={<Film className="size-4" />} onClick={() => setCreatingNew('video')}>
+                      <Button variant="primary" icon={<Film className="size-4" />} onClick={() => setCreatingNew('video')}>
                           Nuevo video
                         </Button>
-                      )}
                       <Button icon={<Library className="size-4" />} onClick={onLibrary}>
                         Ver la biblioteca
                       </Button>
@@ -213,11 +214,11 @@ export function CreateView({
                     </div>
                   )}
                   {/* Right under the list: a new episode or video is registered in the panel and comes back here, chosen. */}
-                  {team && (
+                  {(
                     <div className="mt-4 grid grid-cols-1 gap-2 @min-[40rem]:grid-cols-2">
                       {([
                         ['episode', <Plus key="i" className="size-4" />, 'Nuevo episodio', 'El caso de un tipo de negocio'],
-                        ['video', <Film key="i" className="size-4" />, 'Nuevo video', 'Presentador, reto, informativo…'],
+                        ['video', <Film key="i" className="size-4" />, 'Nuevo video', own ? 'Informativo o ranking' : 'Presentador, reto, informativo…'],
                       ] as const).map(([k, icon, name, hint]) => (
                         <button
                           key={k}
@@ -230,7 +231,7 @@ export function CreateView({
                           <span className="text-[11.5px] font-normal text-faint">{hint}</span>
                         </button>
                       ))}
-                      <p className="text-center text-[11.5px] text-faint @min-[40rem]:col-span-2">Se crean aquí y se sincronizan con Producción de redes.</p>
+                      <p className="text-center text-[11.5px] text-faint @min-[40rem]:col-span-2">{own ? 'Se guardan en esta computadora.' : 'Se crean aquí y se sincronizan con Producción de redes.'}</p>
                     </div>
                   )}
                 </>
@@ -249,6 +250,7 @@ export function CreateView({
       {creatingNew && items && (
         <NewEpisodeModal
           kind={creatingNew}
+          own={own}
           episodes={items}
           onClose={() => setCreatingNew(null)}
           onCreated={(id) => {

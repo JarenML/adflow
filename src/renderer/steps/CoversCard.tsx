@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from 'react';
 import { CheckCircle2, ImageIcon, LayoutTemplate, Layers, Loader2, Lock, RotateCcw, Sparkles, Wand2 } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
+import { sendsToPanel } from '@shared/auto';
 import { FORMAT_LABEL, type VideoFormat } from '@shared/finalVideo';
 import { COVER_FORMATS, COVER_STYLES, COVER_VARIANT_LABEL, coverInPanel, coversPending, coversToSend, STYLE_VARIANT, variantStyle, type CoverItem, type CoverStyle, type CoversView, type CoverVariant } from '@shared/covers';
 import { api, useLive } from '../lib/api';
@@ -407,7 +408,7 @@ export function CoversCard({ episode, step, locked = null }: { episode: EpisodeS
       )}
 
       {/* The send bar, the same in the three sections: status on the left, «Enviar al panel» on the right. */}
-      {episode.source && (
+      {sendsToPanel(episode) && (
         <SendBar
           className="mt-4 pt-4"
           status={

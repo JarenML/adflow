@@ -243,6 +243,19 @@ esos ids. "inicio" y "fin" son segundos acumulados y la suma total cumple la dur
 de notas, nombres de quien habla ni diálogos de personajes, que van en "dialogo". El logo no lleva
 locución y la escena final deja "locucion" en null (su texto fijo lo pone la plantilla).`;
 
+/**
+ * Move away from the first, most average idea, for a reason taken from the business. The idea comes from
+ * antialgorithm (mankidev, MIT). Only when something is created: a change request asks for the minimum.
+ */
+const ANTI_CLICHE_RULES = `Contra lo obvio, antes de decidir el gancho y su imagen:
+1. Di cuál es la idea más común: la que saldría para cualquier negocio de ese rubro (p. ej. persona
+   agobiada frente a la laptop, pila de papeles, reloj que corre, «¿Cansado de…?»).
+2. Descártala y busca otra que salga de ESTE caso: un objeto, una frase, una hora o una costumbre que esté en
+   el brief o en el video. Prueba: si cambias el negocio por otro y sigue funcionando igual, aún es la común.
+3. Distinta no es rara: el dueño reconoce su problema al instante y se entiende sin explicación. Si la nueva
+   idea confunde, quédate con la situación conocida y cambia solo el detalle que la hace propia.
+No inventes datos para que sea distinta. Lo que fijan el formato, el estilo y la marca no cambia.`;
+
 /** The script rules of the playbook's own kind of video (Episodio): clips, dialogue, closing voice. */
 const EPISODE_SCRIPT_RULES = `Voz del cierre: la del narrador del video (la escena final la dice el mismo narrador, nunca la voz de la plantilla).
 
@@ -274,6 +287,9 @@ Escribe en la carpeta actual:
 ${formatRules ?? EPISODE_SCRIPT_RULES}
 
 ${SCRIPT_GRAMMAR_RULES}
+
+${ANTI_CLICHE_RULES}
+Al final de guion.md deja una línea: «Idea descartada: … Elegida: … porque …».
 
 El brief es solo una referencia (problema y solución): tú creas el gancho, las escenas y los
 personajes (nombre, edad y vestimenta fija en bloque_personajes). Si la serie ya tiene episodios
@@ -801,7 +817,11 @@ ${look}
   pacientes que escriben de noche, la fila de las 9). Ese es el titular.
 - ¿La miniatura vende el problema (persona agobiada) o el después (persona aliviada)? Elige uno.
 - El único momento que lo cuenta: qué hace la persona y cómo entra ahí la solución del video.
-
+${opts.feedback ? '' : `
+## Contra lo obvio (piénsalo, no lo escribas en el archivo)
+${ANTI_CLICHE_RULES}
+El titular mantiene el dolor que promete el video.
+`}
 ## Escribe miniaturas/miniaturas.json (JSON válido, sin comentarios)
 {
   "texto": {
@@ -893,7 +913,11 @@ su parte final en el color de acento (máx. 3 líneas); abajo, el cierre en dos 
 gris. Oscurece un poco arriba y abajo para que se lea.
 
 Lee guion.md, escenas.json, anuncio.md (si existe) y el brief, y mira las imágenes del episodio (si las hay).
-${look}
+${look}${opts.feedback ? '' : `
+## Contra lo obvio (piénsalo, no lo escribas en el archivo)
+${ANTI_CLICHE_RULES}
+El titular mantiene el dolor que promete el video.
+`}
 ## Escribe miniaturas/intermedia.json (JSON válido, sin comentarios)
 {
   "texto": {
@@ -963,7 +987,11 @@ mejor imagen de la persona.
 
 Lee guion.md, escenas.json, anuncio.md (si existe) y el brief, y MIRA las imágenes del episodio (la carpeta
 de imágenes de escena y los clips que haya) antes de elegir.
-
+${opts.feedback ? '' : `
+## Contra lo obvio (piénsalo, no lo escribas en el archivo)
+${ANTI_CLICHE_RULES}
+El titular mantiene el dolor que promete el video.
+`}
 ## Escribe miniaturas/minimalista.json (JSON válido, sin comentarios)
 {
   "texto": {

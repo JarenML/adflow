@@ -10,7 +10,7 @@ import { STEPS, type EpisodeState, type VoiceChoice } from '@shared/types';
 import { episodeConfig, loadConfig } from '../playbook';
 import { listVoices } from '../providers/voices';
 import { getSecrets } from '../secrets';
-import { createTeamEpisode, suggestTeamEpisode, teamBusinessTypes } from '../sources/teamAdmin';
+import { businessTypes, createEpisode, suggestEpisode } from '../sources';
 import { activePlaybook, getDataDir, loadSettings } from '../store';
 import type { Pipeline } from '../pipeline';
 import { tool, type McpTool } from './server';
@@ -108,7 +108,7 @@ export function mcpTools(pipeline: Pipeline): McpTool[] {
           ...(!f.options.length && { estilos: stylesFor(formatShape(f)) }),
         })),
         estilos: VISUAL_STYLES.map((s) => ({ id: s.id, nombre: s.label, descripcion: s.short })),
-        negocios: await teamBusinessTypes().then((l) => l.map((b) => b.name)).catch(() => []),
+        negocios: await businessTypes().then((l) => l.map((b) => b.name)).catch(() => []),
       }),
     }),
     tool({
@@ -143,15 +143,15 @@ export function mcpTools(pipeline: Pipeline): McpTool[] {
           }
         });
         if (!voz && !inherited(pipeline.list()).voice) throw new Error('Aún no hay una voz usada en AdFlow: elige una con listar_voces y pásala en voz.');
-        const types = await teamBusinessTypes();
+        const types = await businessTypes();
         const out: unknown[] = [];
         for (const { v, format, options, style, episode, businessType } of plans) {
           let sourceId: string | undefined;
           try {
-            const s = v.titulo?.trim() ? undefined : await suggestTeamEpisode(businessType, v.idea!.trim(), episode ? undefined : format.id);
+            const s = v.titulo?.trim() ? undefined : await suggestEpisode(businessType, v.idea!.trim(), episode ? undefined : format.id);
             const known = types.find((t) => t.name.toLowerCase() === businessType.toLowerCase());
-            sourceId = await createTeamEpisode({
-              ...(known ? { businessTypeId: known.id } : { businessType }),
+            sourceId = await createEpisode({
+              ...(known?.id ? { businessTypeId: known.id } : { businessType }),
               title: (v.titulo ?? s!.title).trim(),
               summary: (v.resumen ?? s?.summary ?? v.idea ?? '').trim(),
               details: { before: (v.antes ?? s?.before ?? '').trim(), after: (v.despues ?? s?.after ?? '').trim(), ...(!episode && { format: format.id, ...(format.options.length && { options }) }) },
@@ -189,7 +189,7 @@ export function mcpTools(pipeline: Pipeline): McpTool[] {
         return {
           ...summary(e),
           pasos: STEPS.map((s) => ({ paso: s.label, estado: e.steps[s.id].skipped ? 'no aplica' : e.steps[s.id].status, ...(e.steps[s.id].error && { error: e.steps[s.id].error }) })),
-          ...(script && { revisiones_del_guion: checkScript(script, episodeConfig(activePlaybook(loadSettings()), e)).filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`) }),
+          ...(script && { revisiones_del_guion: checkScript(script, episodeConfig(activePlaybook(loadSettings(), e), e)).filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`) }),
           ...(con_guion && { guion }),
           carpeta: e.dir,
           video_9x16: pipeline.finalVideo(id)?.file ?? null,
@@ -214,7 +214,7 @@ export function mcpTools(pipeline: Pipeline): McpTool[] {
       description: 'Pone en cola un video detenido, uno con el guion en revisión (lo da por bueno) o uno pendiente del panel. Solo hace lo que falta.',
       input: z.object({ id, voz: voiceInput.optional(), miniaturas: covers.optional() }),
       run: async ({ id, voz, miniaturas }) => {
-        if (id.startsWith('team:')) {
+        if (/^(team|local):/.test(id)) {
           const local = (await pipeline.library()).find((i) => i.id === id)?.episodeId;
           if (!local) {
             if (!voz && !inherited(pipeline.list()).voice) throw new Error('Elige una voz con listar_voces y pásala en voz.');

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Trash2, TriangleAlert } from 'lucide-react';
 import type { EpisodeState } from '@shared/types';
+import { sendsToPanel } from '@shared/auto';
 import { deletesFromPanel, toTeamStatus } from '@shared/progress';
 import { api } from '../lib/api';
 import { Button, Modal } from './ui';
@@ -54,7 +55,7 @@ export function DeleteEpisodeButton({ episode, onDeleted }: { episode: EpisodeSt
             {fromPanel && <li>También se borran los videos y miniaturas que ya envió al panel. Eso no se puede recuperar. El episodio vuelve a Pendiente, con su guion y sus textos.</li>}
             <li>Se conservan sus datos y lo que gastó.</li>
           </ul>
-          {finished && episode.source && (
+          {finished && sendsToPanel(episode) && (
             <div className="mt-4 flex items-start gap-2 rounded-xl border border-warn/25 bg-warn/5 p-3 text-[12px] text-warn">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" />
               <span>El video final ya subido sigue en el panel y solo se puede eliminar desde ahí.</span>

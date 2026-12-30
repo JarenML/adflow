@@ -1,10 +1,11 @@
 // Electron main process: window, local file protocol and the IPC handlers behind window.adflow.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, powerSaveBlocker, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, powerSaveBlocker, protocol, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { AdflowApi, NewEpisodeInput } from '@shared/api';
+import type { Brand, BrandImage } from '@shared/brand';
 import { checkScript, formatList } from '@shared/playbookConfig';
 import { installTool, runDiagnostics } from './diagnostics';
 import { projectEntries, writeZip } from './exportProject';
@@ -14,9 +15,10 @@ import { COVER_FORMATS, coversToSend, type CoverVariant } from '@shared/covers';
 import { uploadedAs } from '@shared/finalVideo';
 import { clearMonitor, errorDetail, monitor, monitorFile, onMonitor, readMonitor } from './monitor';
 import type { MonitorEntry } from '@shared/monitor';
-import { episodeConfig, loadConfig, sectionStatus } from './playbook';
-import { sourceInfos } from './sources';
-import { cachedTeam, checkTeamConnection, createTeamEpisode, deliverEpisode, fetchTeamEpisode, suggestTeamEpisode, teamBusinessTypes, fetchTeamIdentity, fetchTeamUser, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
+import { episodeConfig, loadConfig, playbookOutline } from './playbook';
+import { businessTypes, createEpisode, sourceInfos, suggestEpisode } from './sources';
+import { brandView, refreshOwnPlaybook, saveBrand, setBrandImage } from './ownPlaybook';
+import { cachedTeam, checkTeamConnection, deliverEpisode, fetchTeamEpisode, fetchTeamIdentity, fetchTeamUser, listCovers, listFinalVideos, TEAM_TOKEN_SECRET, uploadCovers, uploadFinalVideo } from './sources/teamAdmin';
 import { codexUsage, refreshCodexUsage } from './brain/codexLimits';
 import { PROVIDERS, SECRET_LABELS, estimate } from './providers/registry';
 import { listVoices, voiceById, voiceSample } from './providers/voices';
@@ -24,7 +26,7 @@ import { elevenSubscription } from './providers/elevenlabs';
 import { cachedMcpBalances, mcpServers, readMcpBalances } from './providers/mcpUsage';
 import { getSecrets, secretStatus, setSecret } from './secrets';
 import { GROQ_SECRET, transcribe } from './providers/groq';
-import { activePlaybook, episodesDir, getDataDir, initStore, loadSettings, saveSettings } from './store';
+import { activePlaybook, getDataDir, initStore, loadSettings, saveSettings } from './store';
 import { syncTeamPlaybook, teamPlaybookStatus } from './teamPlaybook';
 import { checkForUpdates, downloadUpdate, restartToUpdate, setAutoUpdate, startAutoUpdates, updateState } from './updater';
 import { claudeUsage, initClaudeLimits, limitsFetched, needsReading, setRefreshing, showAccount, signedInAccount } from './brain/claudeLimits';
@@ -226,7 +228,7 @@ function registerIpc() {
   handle('estimate', (id: string, units: number, model?: string) => estimate(id, units, model));
   handle('diagnostics', () => runDiagnostics(loadSettings()));
   handle('installTool', (id: string) => installTool(id));
-  handle('playbookSections', () => sectionStatus(activePlaybook(loadSettings())));
+  handle('playbookOutline', () => playbookOutline(activePlaybook(loadSettings())));
   handle('playbookFormats', () => formatList(loadConfig(activePlaybook(loadSettings())).config));
   handle('playbookConfigOrigin', () => { const c = loadConfig(activePlaybook(loadSettings())); return { origin: c.origin, error: c.error }; });
   handle('episodeSources', () => sourceInfos());
@@ -238,16 +240,40 @@ function registerIpc() {
     try {
       const me = await checkTeamConnection();
       const after = loadSettings();
-      saveSettings({ ...after, team: { ...after.team, userName: me.name } });
+      saveSettings({ ...after, team: { ...after.team, userName: me.name }, episodeSource: 'produccion-redes' });
       void syncTeamPlaybook();
       return me;
     } finally {
       broadcast('teamConnection', null);
     }
   });
+  // One's own playbook: the brand over AdFlow's base.
+  handle('brand', () => brandView());
+  handle('saveBrand', (brand: Brand) => {
+    const first = !brandView().brand;
+    saveBrand(brand);
+    if (first) saveSettings({ ...loadSettings(), episodeSource: 'local' });
+    return brandView();
+  });
+  handle('useOwnPlaybook', (own: boolean) => {
+    saveSettings({ ...loadSettings(), episodeSource: own ? 'local' : 'produccion-redes' });
+    return brandView();
+  });
+  handle('brandImage', async (kind: BrandImage, remove?: boolean) => {
+    if (remove) setBrandImage(kind, null);
+    else {
+      const r = await dialog.showOpenDialog(win!, { title: kind === 'logo' ? 'Elige el logo' : 'Elige la imagen de la mascota', properties: ['openFile'], filters: [{ name: 'Imagen PNG o JPG', extensions: ['png', 'jpg', 'jpeg'] }] });
+      if (!r.canceled) {
+        const img = nativeImage.createFromPath(r.filePaths[0]);
+        if (img.isEmpty()) throw new Error('No se pudo leer esa imagen: usa un PNG o un JPG.');
+        setBrandImage(kind, (img.getSize().width > 1600 ? img.resize({ width: 1600, quality: 'best' }) : img).toPNG());
+      }
+    }
+    return brandView();
+  });
   handle('playbookStatus', () => teamPlaybookStatus());
   handle('playbookSync', () => syncTeamPlaybook());
-  handle('storagePath', () => episodesDir(loadSettings()));
+  handle('storagePath', () => activePlaybook(loadSettings()).episodesRoot);
   handle('adCopy', (id: string) => pipeline.adCopy(id));
   handle('finalVideo', (id: string) => pipeline.finalVideo(id));
   handle('feedVideo', (id: string) => pipeline.feedVideo(id));
@@ -387,15 +413,11 @@ function registerIpc() {
   }
   handle('renderReport', (id: string) => pipeline.renderReport(id));
   handle('library', () => pipeline.library());
-  // «Nuevo episodio»: only Producción de redes has a panel where episodes are registered.
-  const needTeam = () => {
-    if (loadSettings().episodeSource !== 'produccion-redes') throw new Error('Los episodios nuevos se registran en Producción de redes: elígela como fuente en Ajustes.');
-  };
-  handle('newEpisodeBusinessTypes', () => (needTeam(), teamBusinessTypes()));
-  handle('suggestNewEpisode', (businessType: string, idea: string, format?: string) => (needTeam(), suggestTeamEpisode(businessType, idea, format)));
+  // «Nuevo episodio»: registered in the panel or, with one's own playbook, on this computer.
+  handle('newEpisodeBusinessTypes', () => businessTypes());
+  handle('suggestNewEpisode', (businessType: string, idea: string, format?: string) => suggestEpisode(businessType, idea, format));
   handle('createSourceEpisode', async ({ visualStyle, ...input }: NewEpisodeInput) => {
-    needTeam();
-    const id = await createTeamEpisode(input);
+    const id = await createEpisode(input);
     if (visualStyle && visualStyle !== 'normal') pipeline.rememberStyle(id, visualStyle);
     return id;
   });
@@ -485,7 +507,10 @@ function registerIpc() {
   handle('mcpBalances', () => cachedMcpBalances(getDataDir()));
   handle('refreshMcpBalances', () => readMcpBalances(getDataDir()));
   handle('teamIdentity', async () => {
-    if (loadSettings().episodeSource !== 'produccion-redes') return null;
+    if (loadSettings().episodeSource === 'local') {
+      const b = brandView();
+      return { name: b.brand?.name || 'Mi playbook', logo: b.logo ?? null, own: true };
+    }
     return fetchTeamIdentity().catch(() => cachedTeam());
   });
   handle('teamUser', () => fetchTeamUser());
@@ -603,6 +628,7 @@ void app.whenReady().then(() => {
     autoUpload: (id, variant) => autoUpload(id, variant),
   });
   registerIpc();
+  refreshOwnPlaybook();
   void runMcp(pipeline, app.getVersion());
   createWindow();
   startAutoUpdates((u) => broadcast('update', u), loadSettings().autoUpdate);

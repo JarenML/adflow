@@ -133,6 +133,8 @@ export interface AdLinkData {
   demo: string | null;
   industry: string | null;
   utmContent: string;
+  /** The web of one's own playbook, where the links go instead (null: none). */
+  web?: string | null;
 }
 
 /** Pure: the link data of an episode (the brief's own values win, then what the episode says). */
@@ -147,14 +149,14 @@ export function adLinkData(raw: string, ep: EpisodeRef): AdLinkData {
 }
 
 /** What only Publicación needs: the data of the ad (its links are built by AdFlow: see adLink). */
-export function adReference(raw: string, ep: EpisodeRef): string {
+export function adReference(raw: string, ep: EpisodeRef, web?: string | null): string {
   const p = parseBrief(raw);
   const link = adLinkData(raw, ep);
   const rows: [string, string | undefined][] = [
     ['Solución', ep.solution],
     ['Tipo de negocio', ep.businessType],
     ['Demo', p.demo],
-    ['Página de destino', link.variant ? `robles.ai/get-started, variante «${link.variant}»` : link.demo ? `robles.ai${link.demo} (una demo que existe: invita a probarla si el video trata de eso)` : 'robles.ai/get-started (landing general)'],
+    ['Página de destino', web !== undefined ? web ?? 'ninguna' : link.variant ? `robles.ai/get-started, variante «${link.variant}»` : link.demo ? `robles.ai${link.demo} (una demo que existe: invita a probarla si el video trata de eso)` : 'robles.ai/get-started (landing general)'],
     ['FRASE', p.phrase],
     ['PALABRAS_CLAVE', p.keywords],
     ['ETIQUETAS', p.tags],

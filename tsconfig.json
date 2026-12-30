@@ -19,5 +19,6 @@
       "@/*": ["src/renderer/*"]
     }
   },
-  "include": ["src", "scripts/*.d.ts"]
+  "include": ["src", "scripts/*.d.ts"],
+  "exclude": ["src/estilos/piezas", "src/playbook-base"]
 }

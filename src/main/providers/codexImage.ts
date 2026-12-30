@@ -19,6 +19,8 @@ export interface ImageJob {
   styleReferences?: string[];
   /** The official Robly (absolute path), for an image where the robot appears. */
   roblyReference?: string;
+  /** That image is another brand's mascot: its name. */
+  mascot?: string;
   /** How Codex is asked to frame it (default portrait 9:16, at least 1080x1920). */
   shape?: string;
   /** The agent model and effort (default: the ones in Ajustes → Proveedores → Codex). */
@@ -93,7 +95,9 @@ export async function generateWithCodex(job: ImageJob): Promise<{ ok: boolean; e
     'Generate exactly one image with your image generation tool, using the prompt below verbatim.',
     `Save it as a PNG at ${job.file.replace(/\\/g, '/')} (${job.shape ?? 'portrait 9:16, at least 1080x1920'}).`,
     refs.length ? `The first ${refs.length} attached image(s) are references: keep the same people, clothes and objects.` : '',
-    robly.length
+    robly.length && job.mascot
+      ? `Attached image ${refs.length + 1} is ${job.mascot}, the brand's official mascot: draw it exactly like that (shape, face, colors and details); only its pose and the light of the scene may change.`
+      : robly.length
       ? `Attached image ${refs.length + 1} is Robly, the brand's official robot: draw the robot exactly like it (head and visor shape, cyan eyes, blue ear discs, «R» badge on the chest, colors), as a 3D character lit like the scene; only its pose may change.`
       : '',
     styles.length

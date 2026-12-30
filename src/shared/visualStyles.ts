@@ -1,10 +1,10 @@
-import { LIFE_STYLES } from './life';
+import { canHaveLife, LIFE_STYLES, MAX_LIFE } from './life';
 import { sceneDuration, type Scene } from './schemas';
 
 /**
  * Visual styles of a video (owner's request, Dec 2026): how the video looks. Each style needs AdFlow
- * code (a tool, a preview, its notes), so the list lives here; what a style changes in the script and
- * the montage of a brand (sections, references) is the playbook's `styles`.
+ * code (a tool, a preview, its notes), so the list lives here. Their rules and Remotion pieces are in
+ * src/estilos/ and work for any brand; a playbook can replace a style with its own `styles`.
  */
 export const VISUAL_STYLES = [
   { id: 'normal', label: 'Normal', short: 'Acercamientos suaves y animación 2D.', description: 'Imágenes con acercamiento suave y animaciones 2D. El de siempre.' },
@@ -32,6 +32,7 @@ export const VISUAL_STYLES = [
   { id: 'recortes', label: 'Recortes', short: 'Papel recortado en stop-motion.', description: 'Piezas de papel recortado con borde blanco y sombra sobre un papel tapiz, que se mueven a saltos como stop-motion: un muñeco de papel con chinches, objetos que entran y un título con cada letra en un color.' },
   { id: 'manguera', label: 'Manguera', short: 'Dibujo animado de los años 30.', description: 'Película en blanco y negro con grano, rayas y parpadeo: Robly en versión años 30, con brazos de manguera y guantes, baila al compás junto a objetos que también bailan, con carteles de cine mudo y cierre en iris.' },
   { id: 'lowpoly', label: 'Low poly', short: 'Mundo 3D de juego de los 90.', description: 'Un mundo 3D de polígonos planos a media resolución, como un juego de los 90: Robly en bloques recorre colinas, árboles y el local, con monedas que giran como logros y un título cromado de época.' },
+  { id: 'voxel', label: 'Vóxel', short: 'Maqueta de cubitos que se arma.', description: 'Una maqueta 3D de cubitos, como pixel art con volumen, que se arma pieza por pieza mientras gira: el local con su letrero, Robly y los clientes que caminan y saludan, y cada logro que cae en su lugar (moneda, check, corazón).' },
   { id: 'maniqui', label: 'Maniquí', short: 'Documental con maniquíes 3D sin cara.', description: 'Figuras 3D de maniquí gris mate sin cara actúan la historia en escenarios mínimos del negocio, con luz de estudio cálida y tono de documental: todo se cuenta con la pose y el gesto, y el mismo personaje se ve igual en todas las escenas.' },
   { id: 'mural', label: 'Mural', short: 'Tablero de investigación con hilo rojo.', description: 'Un tablero de corcho con fotos, recortes, notas y un mapa unidos por un hilo rojo: la cámara viaja de una pieza a otra sin cortes, sellos y resaltador caen en la palabra, y al final se aleja y se entiende todo el caso. Puede usar fotos de archivo reales de dominio público.' },
 ] as const;
@@ -42,11 +43,11 @@ export const STYLE_GROUPS: readonly { label: string; hint: string; styles: reado
   { label: 'Clásicos', hint: 'El video de siempre: solo cambian la cámara y el acabado.', styles: ['normal', '25d', '3d', 'cine'] },
   { label: 'Personajes con vida', hint: 'Dibujos cuyo personaje respira, parpadea y puede saludar. Viene activado; se quita en Preparación.', styles: LIFE_STYLES },
   { label: 'Personajes en 3D', hint: 'Imágenes 3D hechas con IA.', styles: ['caricatura', 'realista', 'maniqui'] },
-  { label: 'Dibujos animados', hint: 'Los dibuja y anima AdFlow, sin imágenes de IA.', styles: ['palitos', 'mascota', 'manguera', 'recortes', 'silueta', 'tinta', 'pixel', 'lowpoly'] },
+  { label: 'Dibujos animados', hint: 'Los dibuja y anima AdFlow, sin imágenes de IA.', styles: ['palitos', 'mascota', 'manguera', 'recortes', 'silueta', 'tinta', 'pixel', 'lowpoly', 'voxel'] },
   { label: 'Para explicar', hint: 'Diagramas, datos, mapas y pasos.', styles: ['pizarra', 'minimal', 'plano', 'terminal', 'iso', 'desarme', 'mapa', 'mural'] },
 ];
 /** Styles that change the script and the images, not only the montage: chosen before Preparación is approved. */
-export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly', 'maniqui', 'mural'];
+export const SCRIPT_STYLES: readonly VisualStyle[] = ['iso', 'caricatura', 'ilustrado', 'minimal', 'palitos', 'desarme', 'mapa', 'realista', 'mascota', 'pixel', 'pizarra', 'comic', 'afiche', 'caricatura2d', 'tinta', 'terminal', 'plano', 'silueta', 'recortes', 'manguera', 'lowpoly', 'voxel', 'maniqui', 'mural'];
 
 /** The styles approved for the playbook's own Episodio for now (owner's call, Dec 2026); the rest only for the video formats. */
 export const EPISODE_STYLES: readonly VisualStyle[] = ['normal', 'cine'];
@@ -55,7 +56,7 @@ export interface StyleShape { skipSteps?: readonly string[]; template?: string; 
 
 /**
  * Whether a style can be used by a format with that shape. A format with its own template (Presentador)
- * keeps its look; the drawn styles (Isométrico, Minimalista, Palitos, Desarme 3D, Mapa 3D, Mascota, Pixel, Pizarra, Tinta, Terminal, Plano, Silueta, Recortes, Manguera, Low poly) need no images,
+ * keeps its look; the drawn styles (Isométrico, Minimalista, Palitos, Desarme 3D, Mapa 3D, Mascota, Pixel, Pizarra, Tinta, Terminal, Plano, Silueta, Recortes, Manguera, Low poly, Vóxel) need no images,
  * Cinemático is a look over any montage, and Caricatura 3D, Ilustrado, 3D realista, Cómic, Afiche, Caricatura 2D, Maniquí and Mural bring their own
  * images (the playbook's needsSteps); only 2.5D and 3D work on the format's images.
  */
@@ -75,6 +76,44 @@ export function stylesFor(shape: StyleShape, opts: { locked?: boolean; current?:
   if (opts.current && SCRIPT_STYLES.includes(opts.current)) return [];
   return ok.filter((id) => !SCRIPT_STYLES.includes(id));
 }
+/**
+ * The AI images and clips a script style asks for in the playbook (its scriptNote); one that is not here is drawn in code.
+ * `ifFormat`: the clips are optional, so there are none in a format that skips them («Solo 2D»).
+ */
+const STYLE_MEDIA: Partial<Record<VisualStyle, { clips?: string; ifFormat?: boolean }>> = {
+  caricatura: { clips: 'Hasta 2 clips', ifFormat: true },
+  ilustrado: { clips: 'De 2 a 4 clips' },
+  realista: { clips: 'De 2 a 4 clips' },
+  caricatura2d: { clips: 'De 2 a 4 clips' },
+  maniqui: { clips: 'De 2 a 4 clips' },
+  comic: {},
+  afiche: {},
+  mural: {},
+};
+export interface StyleUse { id: 'images' | 'clips' | 'claude'; label: string; detail: string }
+
+/** Pure: what a style uses (and spends) in a format with that shape: AI images, AI clips, or only Claude. */
+export function styleUses(style: VisualStyle, shape: StyleShape): StyleUse[] {
+  const own = STYLE_MEDIA[style];
+  const drawn = SCRIPT_STYLES.includes(style);
+  const skips = (step: string) => !!shape.skipSteps?.includes(step);
+  const images = drawn ? !!own : !skips('images');
+  const clips = drawn ? (own?.ifFormat && skips('videos') ? undefined : own?.clips) : skips('videos') ? undefined : 'Clips en algunas escenas';
+  const uses: StyleUse[] = [];
+  if (images) {
+    const extra = [
+      canHaveLife(style) && ` Con «Personajes con vida», hasta ${MAX_LIFE} imágenes más.`,
+      style === 'mural' && ' También puede traer fotos de archivo de dominio público, gratis.',
+    ].filter(Boolean).join('');
+    uses.push({ id: 'images', label: 'Imágenes IA', detail: `Las hace Codex, incluido en tu plan: cerca de 1 minuto por imagen.${extra}` });
+  }
+  if (clips) uses.push({ id: 'clips', label: 'Clips IA', detail: `${clips} de 4 s. Gastan créditos de ElevenLabs, o los subes tú (por ejemplo, hechos en Firefly).` });
+  if (!uses.length) {
+    uses.push({ id: 'claude', label: 'Solo Claude', detail: `Claude lo dibuja y lo anima con código, sin imágenes ni clips de IA.${style === 'mapa' ? ' El mapa sale de OpenStreetMap, gratis; necesita internet.' : ''}` });
+  }
+  return uses;
+}
+
 /** Why a style is missing for a format with that shape (the «i» table of the style picker). */
 export function styleMissingWhy(shape: StyleShape): string {
   if (shape.only) return `Por ahora solo ${shape.only.map(styleLabel).join(' y ')}: los demás estilos son para los tipos de video.`;
@@ -93,7 +132,11 @@ export const STYLE_NEEDS: Partial<Record<VisualStyle, { packages: readonly strin
   cine: { packages: ['@remotion/light-leaks', '@remotion/motion-blur'], webgl: true },
   desarme: { packages: ['@remotion/three', 'three', '@react-three/fiber'], webgl: true },
   mapa: { packages: ['@remotion/three', 'three', '@react-three/fiber'], webgl: true },
+  voxel: { packages: ['ply2d'], webgl: false },
 };
+
+/** Versions of those packages, for a template that does not bring them. The @remotion ones follow the project's Remotion. */
+export const STYLE_PACKAGE_VERSIONS: Record<string, string> = { three: '0.170.0', '@react-three/fiber': '8.18.0', ply2d: '0.1.1' };
 
 /** Camera moves of the 2.5D tool (herramientas/parallax_25d.py). */
 export const MOVES_25D = ['empuje', 'paneo', 'orbita', 'subida', 'alejar'] as const;

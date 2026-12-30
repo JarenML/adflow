@@ -1,13 +1,13 @@
 // A post as each network shows it in its feed (dark mode): who posts, the text cut where the network
 // puts «más», the media and the actions. The phone width is fixed, so the cut falls in the same place
 // for everyone, whatever their screen.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, Ellipsis, Globe, Heart, MessageCircle, MessageCircleMore, Music2, Play, Repeat2, Send, Share2, ThumbsUp } from 'lucide-react';
 import type { Network } from '@shared/adCopy';
 import { cx } from './ui';
 
-/** The account that publishes (the links all go to robles.ai). */
-const BRAND = { name: 'Robles.AI', handle: 'robles.ai' };
+/** The account that publishes: the team's, unless the episode is of one's own playbook. */
+export const PostAccount = createContext({ name: 'Robles.AI', handle: 'robles.ai' });
 
 export type PostMedia = { image?: string; video?: string };
 
@@ -84,20 +84,22 @@ function Media({ media, ratio, play = true }: { media: PostMedia; ratio: string;
 }
 
 function Avatar({ size = 'size-8' }: { size?: string }) {
+  const { name } = useContext(PostAccount);
   return (
     <span className={cx('brand-gradient grid shrink-0 place-items-center rounded-full text-[12px] font-bold text-white', size)} aria-hidden="true">
-      R
+      {name[0]}
     </span>
   );
 }
 
 /** The first comment, under the post, as the page's own reply. */
 function FirstComment({ text, bubble, accent }: { text: string; bubble: string; accent: string }) {
+  const account = useContext(PostAccount);
   return (
     <div className="flex items-start gap-2 px-3 pb-3">
       <Avatar size="size-7" />
       <div className={cx('min-w-0 rounded-2xl px-3 py-2', bubble)}>
-        <p className="text-[12px] font-semibold">{BRAND.name}</p>
+        <p className="text-[12px] font-semibold">{account.name}</p>
         <p className="selectable whitespace-pre-wrap break-words text-[12.5px] leading-snug">
           <Rich text={text} accent={accent} />
         </p>
@@ -110,12 +112,13 @@ const frame = 'mx-auto w-full max-w-[360px] overflow-hidden rounded-2xl border b
 
 /** The post of one network, as it reads in that network's feed. */
 export function PostMockup({ network, text, comment, media }: { network: Network; text: string; comment?: string; media: PostMedia }) {
+  const account = useContext(PostAccount);
   if (network === 'instagram')
     return (
       <div className={cx(frame, 'bg-black text-[#f5f5f5]')}>
         <div className="flex items-center gap-2.5 px-3 py-2.5">
           <Avatar />
-          <p className="flex-1 text-[13px] font-semibold">{BRAND.handle}</p>
+          <p className="flex-1 text-[13px] font-semibold">{account.handle}</p>
           <Ellipsis className="size-4" aria-hidden="true" />
         </div>
         <Media media={media} ratio="4 / 5" />
@@ -126,7 +129,7 @@ export function PostMockup({ network, text, comment, media }: { network: Network
           <Bookmark className="ml-auto size-[22px]" />
         </div>
         <Clamped className="px-3 pb-3" lines={2} more="más" fade="bg-gradient-to-r from-transparent via-black to-black text-[#a8a8a8]">
-          <span className="font-semibold">{BRAND.handle}</span> <Rich text={text} accent="text-[#e0f1ff]" />
+          <span className="font-semibold">{account.handle}</span> <Rich text={text} accent="text-[#e0f1ff]" />
         </Clamped>
       </div>
     );
@@ -145,12 +148,12 @@ export function PostMockup({ network, text, comment, media }: { network: Network
             <Share2 className="size-7" />
           </div>
           <div className="absolute inset-x-3 bottom-3 pr-12">
-            <p className="text-[14px] font-semibold">{BRAND.handle}</p>
+            <p className="text-[14px] font-semibold">{account.handle}</p>
             <Clamped className="mt-1 text-[13px]" lines={2} more="más" fade="bg-gradient-to-r from-transparent via-black/90 to-black/90 font-semibold">
               <Rich text={text} accent="font-semibold" />
             </Clamped>
             <p className="mt-2 flex items-center gap-1.5 text-[12px]" aria-hidden="true">
-              <Music2 className="size-3.5" /> sonido original · {BRAND.name}
+              <Music2 className="size-3.5" /> sonido original · {account.name}
             </p>
           </div>
         </div>
@@ -163,7 +166,7 @@ export function PostMockup({ network, text, comment, media }: { network: Network
         <div className="flex items-center gap-2.5 px-3 pt-3">
           <Avatar size="size-9" />
           <div className="flex-1">
-            <p className="text-[13.5px] font-semibold">{BRAND.name}</p>
+            <p className="text-[13.5px] font-semibold">{account.name}</p>
             <p className="flex items-center gap-1 text-[11.5px] text-[#b0b3b8]">
               Ahora · <Globe className="size-3" aria-hidden="true" />
             </p>
@@ -188,7 +191,7 @@ export function PostMockup({ network, text, comment, media }: { network: Network
       <div className="flex items-start gap-2.5 px-3 pt-3">
         <Avatar size="size-10 rounded-md" />
         <div className="flex-1">
-          <p className="text-[13.5px] font-semibold">{BRAND.name}</p>
+          <p className="text-[13.5px] font-semibold">{account.name}</p>
           <p className="text-[11.5px] text-[#a0a0a0]">Empresa</p>
           <p className="flex items-center gap-1 text-[11.5px] text-[#a0a0a0]">
             Ahora · <Globe className="size-3" aria-hidden="true" />
